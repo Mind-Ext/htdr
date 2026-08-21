@@ -74,6 +74,18 @@ export function getPapersDir(archiveDir: string): string {
  * Helper to get path to a specific paper directory
  */
 export function getPaperDir(archiveDir: string, paperId: string): string {
+  try {
+    const standard = join(archiveDir, PAPERS_DIR_NAME, paperId)
+    if (Deno.statSync(standard).isDirectory) return standard
+  } catch {
+    // ignore
+  }
+  try {
+    const direct = join(archiveDir, paperId)
+    if (Deno.statSync(direct).isDirectory) return direct
+  } catch {
+    // ignore
+  }
   return join(archiveDir, PAPERS_DIR_NAME, paperId)
 }
 

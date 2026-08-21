@@ -26,6 +26,9 @@
       "src/",
       "tests/"
     ],
+    "exclude": [
+      "src/static/"
+    ],
     "rules": {
       "tags": [
         "recommended"
@@ -37,6 +40,9 @@
       "src/",
       "tests/",
       "deno.json"
+    ],
+    "exclude": [
+      "src/static/"
     ],
     "useTabs": false,
     "lineWidth": 100,
