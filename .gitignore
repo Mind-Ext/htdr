@@ -1,0 +1,17 @@
+# Archive and local storage
+archive/
+.shared_assets/
+
+# Temporary and build artifacts
+*.tmp
+*.log
+htdr
+.coverage/
+cov_profile/
+
+# Node / JS artifacts (if any tools generate them)
+node_modules/
+
+# OS artifacts
+.DS_Store
+Thumbs.db
