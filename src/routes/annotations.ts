@@ -1,28 +1,36 @@
 import { Hono } from "@hono/hono"
 import { join } from "@std/path"
-import { ANNOTATIONS_JSON_FILE, getPaperDir } from "../config.ts"
-import { readJsonFile, writeJsonFileAtomic } from "../core/indexer.ts"
+import { getDocumentDir, HTDR_DATA_JS_FILE } from "../config.ts"
+import {
+  readHtdrDataFile,
+  serializeHtdrData,
+  type W3CAnnotation,
+  writeTextFileAtomic,
+} from "../core/indexer.ts"
 
 export function createAnnotationsRouter(getArchiveDir: () => string) {
   const router = new Hono()
 
-  router.get("/:paperId", async (c) => {
-    const paperId = c.req.param("paperId")
-    if (!paperId || paperId.includes("..") || paperId.includes("/")) {
-      return c.json({ error: "Invalid paper ID" }, 400)
+  router.get("/:docId", async (c) => {
+    const docId = c.req.param("docId")
+    if (!docId || docId.includes("..") || docId.includes("/")) {
+      return c.json({ error: "Invalid document ID" }, 400)
     }
 
     const archiveDir = getArchiveDir()
-    const filePath = join(getPaperDir(archiveDir, paperId), ANNOTATIONS_JSON_FILE)
-    const annotations = await readJsonFile<unknown[]>(filePath, [])
+    const filePath = join(getDocumentDir(archiveDir, docId), HTDR_DATA_JS_FILE)
+    const htdrData = await readHtdrDataFile(filePath, {
+      metadata: { id: docId },
+      annotations: [],
+    })
 
-    return c.json(annotations)
+    return c.json(htdrData.annotations ?? [])
   })
 
-  router.put("/:paperId", async (c) => {
-    const paperId = c.req.param("paperId")
-    if (!paperId || paperId.includes("..") || paperId.includes("/")) {
-      return c.json({ error: "Invalid paper ID" }, 400)
+  router.put("/:docId", async (c) => {
+    const docId = c.req.param("docId")
+    if (!docId || docId.includes("..") || docId.includes("/")) {
+      return c.json({ error: "Invalid document ID" }, 400)
     }
 
     let payload: unknown
@@ -32,34 +40,47 @@ export function createAnnotationsRouter(getArchiveDir: () => string) {
       return c.json({ error: "Invalid JSON body" }, 400)
     }
 
-    const annotations = Array.isArray(payload) ? payload : [payload]
-    const archiveDir = getArchiveDir()
-    const filePath = join(getPaperDir(archiveDir, paperId), ANNOTATIONS_JSON_FILE)
+    const incoming: W3CAnnotation[] = Array.isArray(payload)
+      ? (payload as W3CAnnotation[])
+      : [payload as W3CAnnotation]
 
-    await writeJsonFileAtomic(filePath, annotations)
+    const archiveDir = getArchiveDir()
+    const filePath = join(getDocumentDir(archiveDir, docId), HTDR_DATA_JS_FILE)
+    const htdrData = await readHtdrDataFile(filePath, {
+      metadata: { id: docId },
+      annotations: [],
+    })
+
+    htdrData.annotations = incoming
+    await writeTextFileAtomic(filePath, serializeHtdrData(htdrData))
 
     return c.json({
       ok: true,
-      count: annotations.length,
-      paperId,
+      count: htdrData.annotations.length,
+      docId,
     })
   })
 
-  router.delete("/:paperId", async (c) => {
-    const paperId = c.req.param("paperId")
-    if (!paperId || paperId.includes("..") || paperId.includes("/")) {
-      return c.json({ error: "Invalid paper ID" }, 400)
+  router.delete("/:docId", async (c) => {
+    const docId = c.req.param("docId")
+    if (!docId || docId.includes("..") || docId.includes("/")) {
+      return c.json({ error: "Invalid document ID" }, 400)
     }
 
     const archiveDir = getArchiveDir()
-    const filePath = join(getPaperDir(archiveDir, paperId), ANNOTATIONS_JSON_FILE)
+    const filePath = join(getDocumentDir(archiveDir, docId), HTDR_DATA_JS_FILE)
+    const htdrData = await readHtdrDataFile(filePath, {
+      metadata: { id: docId },
+      annotations: [],
+    })
 
-    await writeJsonFileAtomic(filePath, [])
+    htdrData.annotations = []
+    await writeTextFileAtomic(filePath, serializeHtdrData(htdrData))
 
     return c.json({
       ok: true,
       count: 0,
-      paperId,
+      docId,
     })
   })
 

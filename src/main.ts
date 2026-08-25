@@ -1,27 +1,26 @@
 import { parseArgs } from "@std/cli/parse-args"
 import { DEFAULT_HOST, DEFAULT_PORT, getDefaultArchiveDir } from "./config.ts"
 import { startServer } from "./server.ts"
-import { injectPaperFile } from "./core/annotator.ts"
+import { injectDocumentFile } from "./core/annotator.ts"
 
 export const VERSION = "0.1.0"
 
 export function printHelp(): void {
   console.log(`htdr — HyperText Do Read (v${VERSION})
-Local-First Deduplicated Web Paper Archiver
+Local-First Deduplicated Web Document Archiver
 
 USAGE:
   htdr [command] [options]
 
 COMMANDS:
   serve [options]           Start local ingestion and reading daemon (default)
-  inject <path> [paperId]   Inject annotation scripts into a paper directory or HTML file
-  list                      List archived papers
+  inject <path> [docId]     Inject annotation scripts into a document directory or HTML file
   help                      Show this help message
 
 OPTIONS:
   -p, --port <number>      Port to bind daemon to (default: ${DEFAULT_PORT})
   -H, --host <string>      Host address to bind (default: ${DEFAULT_HOST})
-  -d, --archive-dir <path> Root archive directory (default: ~/archive)
+  -d, --archive-dir <path> Root archive directory (default: ~/htdr-library)
   -h, --help               Show help
   -v, --version            Show version
 `)
@@ -76,15 +75,15 @@ if (import.meta.main) {
 
   if (args.command === "inject") {
     if (!args.targetPath) {
-      console.error("Error: Path to paper directory or index.html is required.")
-      console.error("Usage: htdr inject <path> [paperId]")
+      console.error("Error: Path to document directory or index.html is required.")
+      console.error("Usage: htdr inject <path> [docId]")
       Deno.exit(1)
     }
 
     try {
-      const res = await injectPaperFile(args.targetPath, args.extraArg)
+      const res = await injectDocumentFile(args.targetPath, args.extraArg)
       console.log(`[htdr] Successfully injected annotation scripts into: ${res.filePath}`)
-      console.log(`[htdr] Paper ID: ${res.paperId}`)
+      console.log(`[htdr] Document ID: ${res.docId}`)
       Deno.exit(0)
     } catch (err) {
       console.error(`[htdr] Failed to inject annotation script:`, err)

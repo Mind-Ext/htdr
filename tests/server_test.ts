@@ -19,39 +19,39 @@ Deno.test("server - health check endpoint and CORS headers", async () => {
 Deno.test("server - dynamic HTML injection and file preservation on disk", async () => {
   const tmpDir = await Deno.makeTempDir()
   try {
-    const paperDir = join(tmpDir, "papers", "paper_xyz")
-    await Deno.mkdir(paperDir, { recursive: true })
+    const documentDir = join(tmpDir, "documents", "doc_xyz")
+    await Deno.mkdir(documentDir, { recursive: true })
     const diskContent =
-      "<!DOCTYPE html><html><head><title>Test</title></head><body><h1>Paper XYZ</h1></body></html>"
-    await Deno.writeTextFile(join(paperDir, "index.html"), diskContent)
+      "<!DOCTYPE html><html><head><title>Test</title></head><body><h1>Document XYZ</h1></body></html>"
+    await Deno.writeTextFile(join(documentDir, "index.html"), diskContent)
 
     // Also write a CSS file with query params in its disk filename
     await Deno.writeTextFile(
-      join(paperDir, "style.css?v=123.css"),
+      join(documentDir, "style.css?v=123.css"),
       "body { background: #fff; }",
     )
 
     const app = createApp({ archiveDir: tmpDir })
 
-    // 1. Redirect /papers/paper_xyz to /papers/paper_xyz/
-    const redirectRes = await app.request("http://localhost/papers/paper_xyz")
+    // 1. Redirect /read/doc_xyz to /read/doc_xyz/
+    const redirectRes = await app.request("http://localhost/read/doc_xyz")
     assertEquals(redirectRes.status, 301)
-    assertEquals(redirectRes.headers.get("location"), "/papers/paper_xyz/")
+    assertEquals(redirectRes.headers.get("location"), "/read/doc_xyz/")
 
-    // 2. Serving /papers/paper_xyz/ returns dynamically injected HTML
-    const paperRes = await app.request("http://localhost/papers/paper_xyz/")
-    assertEquals(paperRes.status, 200)
-    const servedHtml = await paperRes.text()
-    assertStringIncludes(servedHtml, '<meta name="htdr-paper-id" content="paper_xyz"')
+    // 2. Serving /read/doc_xyz/ returns dynamically injected HTML
+    const docRes = await app.request("http://localhost/read/doc_xyz/")
+    assertEquals(docRes.status, 200)
+    const servedHtml = await docRes.text()
+    assertStringIncludes(servedHtml, '<meta name="htdr-doc-id" content="doc_xyz"')
     assertStringIncludes(servedHtml, "/static/recogito/text-annotator.umd.js")
     assertStringIncludes(servedHtml, "/static/htdr-annotator.js")
 
     // 3. Verify file on disk is completely untouched!
-    const fileOnDiskAfter = await Deno.readTextFile(join(paperDir, "index.html"))
+    const fileOnDiskAfter = await Deno.readTextFile(join(documentDir, "index.html"))
     assertEquals(fileOnDiskAfter, diskContent)
 
     // 4. Test query-string-suffixed asset resolution
-    const cssRes = await app.request("http://localhost/papers/paper_xyz/style.css?v=123.css")
+    const cssRes = await app.request("http://localhost/read/doc_xyz/style.css?v=123.css")
     assertEquals(cssRes.status, 200)
     assertEquals(await cssRes.text(), "body { background: #fff; }")
     assertEquals(cssRes.headers.get("content-type"), "text/css; charset=utf-8")

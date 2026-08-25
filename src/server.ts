@@ -6,7 +6,7 @@ import {
   DEFAULT_HOST,
   DEFAULT_PORT,
   getDefaultArchiveDir,
-  getPaperDir,
+  getDocumentDir,
   SHARED_ASSETS_DIR_NAME,
 } from "./config.ts"
 import { createAnnotationsRouter } from "./routes/annotations.ts"
@@ -34,23 +34,23 @@ export function getContentType(filePath: string, requestPath: string): string {
   return "application/octet-stream"
 }
 
-export function resolvePaperAssetFile(
-  paperDir: string,
+export function resolveDocumentAssetFile(
+  documentDir: string,
   subPath: string,
   search: string,
 ): { filePath: string; isHtml: boolean } | null {
   // If subPath is empty or index.html, look for index.html or first .html file
   if (!subPath || subPath === "index.html") {
-    const indexPath = join(paperDir, "index.html")
+    const indexPath = join(documentDir, "index.html")
     try {
       if (Deno.statSync(indexPath).isFile) {
         return { filePath: indexPath, isHtml: true }
       }
     } catch {
       try {
-        for (const entry of Deno.readDirSync(paperDir)) {
+        for (const entry of Deno.readDirSync(documentDir)) {
           if (entry.isFile && entry.name.endsWith(".html")) {
-            return { filePath: join(paperDir, entry.name), isHtml: true }
+            return { filePath: join(documentDir, entry.name), isHtml: true }
           }
         }
       } catch {
@@ -60,13 +60,13 @@ export function resolvePaperAssetFile(
   }
 
   const candidates = [
-    join(paperDir, subPath),
-    join(paperDir, subPath + search),
-    join(paperDir, subPath + search + ".css"),
-    join(paperDir, subPath.replace(/\.css$/, "") + search),
-    join(paperDir, subPath.replace(/\.css$/, "") + search + ".css"),
-    join(paperDir, decodeURIComponent(subPath)),
-    join(paperDir, decodeURIComponent(subPath + search)),
+    join(documentDir, subPath),
+    join(documentDir, subPath + search),
+    join(documentDir, subPath + search + ".css"),
+    join(documentDir, subPath.replace(/\.css$/, "") + search),
+    join(documentDir, subPath.replace(/\.css$/, "") + search + ".css"),
+    join(documentDir, decodeURIComponent(subPath)),
+    join(documentDir, decodeURIComponent(subPath + search)),
   ]
 
   for (const candidate of candidates) {
@@ -120,26 +120,26 @@ export function createApp(options?: { archiveDir?: string }): Hono {
     }),
   )
 
-  // 5. Dynamic HTML injection & static serving for archived papers (/papers/*)
-  app.get("/papers/:paperId", (c) => {
-    const paperId = c.req.param("paperId")
-    return c.redirect(`/papers/${paperId}/`, 301)
+  // 5. Dynamic HTML injection & static serving for archived documents (/read/*)
+  app.get("/read/:docId", (c) => {
+    const docId = c.req.param("docId")
+    return c.redirect(`/read/${docId}/`, 301)
   })
 
-  app.get("/papers/:paperId/*", async (c) => {
-    const paperId = c.req.param("paperId")
+  app.get("/read/:docId/*", async (c) => {
+    const docId = c.req.param("docId")
     const url = new URL(c.req.url)
-    const subPath = url.pathname.replace(new RegExp(`^/papers/${paperId}/?`), "")
-    const paperDir = getPaperDir(archiveDir, paperId)
+    const subPath = url.pathname.replace(/^\/read\/[^/]+\/?/, "")
+    const documentDir = getDocumentDir(archiveDir, docId)
 
-    const resolved = resolvePaperAssetFile(paperDir, subPath, url.search)
+    const resolved = resolveDocumentAssetFile(documentDir, subPath, url.search)
     if (!resolved) {
       return c.text("File not found", 404)
     }
 
     if (resolved.isHtml) {
       const rawHtml = await Deno.readTextFile(resolved.filePath)
-      const injectedHtml = injectAnnotationScript(rawHtml, { paperId })
+      const injectedHtml = injectAnnotationScript(rawHtml, { docId })
       return c.html(injectedHtml)
     }
 
@@ -170,7 +170,7 @@ export function createApp(options?: { archiveDir?: string }): Hono {
 <html>
 <head>
   <meta charset="utf-8">
-  <title>htdr — Local Paper Workspace</title>
+  <title>htdr — Local Document Workspace</title>
   <style>
     body { font-family: ui-sans-serif, system-ui, sans-serif; max-width: 800px; margin: 40px auto; padding: 0 20px; line-height: 1.6; color: #18181b; }
     h1 { color: #09090b; }
@@ -178,10 +178,10 @@ export function createApp(options?: { archiveDir?: string }): Hono {
   </style>
 </head>
 <body>
-  <h1>htdr — Local Paper Workspace</h1>
+  <h1>htdr — Local Document Workspace</h1>
   <p>Ingestion and reading daemon is active.</p>
   <p>Archive directory: <code>${archiveDir}</code></p>
-  <p>Papers are served at <code>/papers/&lt;paper-id&gt;/index.html</code></p>
+  <p>Documents are served at <code>/read/&lt;doc-id&gt;/</code></p>
 </body>
 </html>`)
   })

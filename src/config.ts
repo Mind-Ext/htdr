@@ -10,11 +10,9 @@ export const DEFAULT_HOST = "127.0.0.1"
  * Standard archive layout constants
  */
 export const SHARED_ASSETS_DIR_NAME = ".shared_assets"
-export const PAPERS_DIR_NAME = "papers"
+export const DOCUMENTS_DIR_NAME = "documents"
 export const ASSETS_JSON_FILE = "assets.json"
-export const PAPERS_JSON_FILE = "papers.json"
-export const META_JSON_FILE = "meta.json"
-export const ANNOTATIONS_JSON_FILE = "annotations.json"
+export const HTDR_DATA_JS_FILE = "htdr-data.js"
 export const INDEX_HTML_FILE = "index.html"
 
 /**
@@ -40,7 +38,7 @@ export const MIME_EXTENSION_MAP: Record<string, string> = {
 
 /**
  * Resolves the default archive directory.
- * Priority: HTDR_ARCHIVE_DIR env var -> ~/archive -> ./archive fallback
+ * Priority: HTDR_ARCHIVE_DIR env var -> ~/htdr-library -> ./htdr-library fallback
  */
 export function getDefaultArchiveDir(): string {
   const envDir = Deno.env.get("HTDR_ARCHIVE_DIR")
@@ -50,10 +48,10 @@ export function getDefaultArchiveDir(): string {
 
   const home = Deno.env.get("HOME") ?? Deno.env.get("USERPROFILE")
   if (home) {
-    return join(home, "archive")
+    return join(home, "htdr-library")
   }
 
-  return "./archive"
+  return "./htdr-library"
 }
 
 /**
@@ -64,29 +62,23 @@ export function getSharedAssetsDir(archiveDir: string): string {
 }
 
 /**
- * Helper to get path to papers directory
+ * Helper to get path to documents directory
  */
-export function getPapersDir(archiveDir: string): string {
-  return join(archiveDir, PAPERS_DIR_NAME)
+export function getDocumentsDir(archiveDir: string): string {
+  return join(archiveDir, DOCUMENTS_DIR_NAME)
 }
 
 /**
- * Helper to get path to a specific paper directory
+ * Helper to get path to a specific document directory
  */
-export function getPaperDir(archiveDir: string, paperId: string): string {
+export function getDocumentDir(archiveDir: string, docId: string): string {
   try {
-    const standard = join(archiveDir, PAPERS_DIR_NAME, paperId)
+    const standard = join(archiveDir, DOCUMENTS_DIR_NAME, docId)
     if (Deno.statSync(standard).isDirectory) return standard
   } catch {
     // ignore
   }
-  try {
-    const direct = join(archiveDir, paperId)
-    if (Deno.statSync(direct).isDirectory) return direct
-  } catch {
-    // ignore
-  }
-  return join(archiveDir, PAPERS_DIR_NAME, paperId)
+  return join(archiveDir, DOCUMENTS_DIR_NAME, docId)
 }
 
 /**
@@ -94,11 +86,4 @@ export function getPaperDir(archiveDir: string, paperId: string): string {
  */
 export function getAssetsJsonPath(archiveDir: string): string {
   return join(archiveDir, ASSETS_JSON_FILE)
-}
-
-/**
- * Helper to get path to papers.json
- */
-export function getPapersJsonPath(archiveDir: string): string {
-  return join(archiveDir, PAPERS_JSON_FILE)
 }

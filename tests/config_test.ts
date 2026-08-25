@@ -2,26 +2,32 @@ import { assertEquals } from "@std/assert"
 import {
   DEFAULT_HOST,
   DEFAULT_PORT,
+  DOCUMENTS_DIR_NAME,
   getAssetsJsonPath,
   getDefaultArchiveDir,
-  getPaperDir,
-  getPapersDir,
-  getPapersJsonPath,
+  getDocumentDir,
+  getDocumentsDir,
   getSharedAssetsDir,
+  HTDR_DATA_JS_FILE,
+  INDEX_HTML_FILE,
   MIME_EXTENSION_MAP,
+  SHARED_ASSETS_DIR_NAME,
 } from "../src/config.ts"
 import { parseCliArgs, VERSION } from "../src/main.ts"
 
 Deno.test("config - default constants and path resolution", () => {
   assertEquals(DEFAULT_PORT, 23742)
   assertEquals(DEFAULT_HOST, "127.0.0.1")
+  assertEquals(DOCUMENTS_DIR_NAME, "documents")
+  assertEquals(SHARED_ASSETS_DIR_NAME, ".shared_assets")
+  assertEquals(HTDR_DATA_JS_FILE, "htdr-data.js")
+  assertEquals(INDEX_HTML_FILE, "index.html")
 
-  const archiveDir = "/test/archive"
-  assertEquals(getSharedAssetsDir(archiveDir), "/test/archive/.shared_assets")
-  assertEquals(getPapersDir(archiveDir), "/test/archive/papers")
-  assertEquals(getPaperDir(archiveDir, "arxiv_1234"), "/test/archive/papers/arxiv_1234")
-  assertEquals(getAssetsJsonPath(archiveDir), "/test/archive/assets.json")
-  assertEquals(getPapersJsonPath(archiveDir), "/test/archive/papers.json")
+  const archiveDir = "/test/library"
+  assertEquals(getSharedAssetsDir(archiveDir), "/test/library/.shared_assets")
+  assertEquals(getDocumentsDir(archiveDir), "/test/library/documents")
+  assertEquals(getDocumentDir(archiveDir, "arxiv_1234"), "/test/library/documents/arxiv_1234")
+  assertEquals(getAssetsJsonPath(archiveDir), "/test/library/assets.json")
 })
 
 Deno.test("config - MIME type mappings", () => {

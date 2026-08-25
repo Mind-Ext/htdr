@@ -5,17 +5,26 @@
   if (window.__HTDR_ANNOTATOR_LOADED__) return
   window.__HTDR_ANNOTATOR_LOADED__ = true
 
-  function getPaperId() {
-    const metaTag = document.querySelector('meta[name="htdr-paper-id"]')
+  function getDocId() {
+    const metaTag = document.querySelector('meta[name="htdr-doc-id"]')
     if (metaTag && metaTag.getAttribute("content")) {
       return metaTag.getAttribute("content")
     }
 
-    const docAttr = document.documentElement.dataset.paperId || document.body.dataset.paperId
+    const docAttr = document.documentElement.dataset.docId || document.body.dataset.docId
     if (docAttr) return docAttr
 
-    const match = window.location.pathname.match(/\/papers\/([^/]+)/)
+    const match = window.location.pathname.match(/\/read\/([^/]+)/)
     if (match && match[1]) return match[1]
+
+    if (
+      typeof window.__HTDR_DATA__ !== "undefined" &&
+      window.__HTDR_DATA__ &&
+      window.__HTDR_DATA__.metadata &&
+      window.__HTDR_DATA__.metadata.id
+    ) {
+      return window.__HTDR_DATA__.metadata.id
+    }
 
     return null
   }
@@ -334,7 +343,7 @@
       return
     }
 
-    const paperId = getPaperId()
+    const docId = getDocId()
     const isHttp = window.location.protocol.startsWith("http")
     const container =
       document.querySelector("article") ||
@@ -390,14 +399,14 @@
     }
 
     async function syncToServer() {
-      if (!isHttp || !paperId) return
+      if (!isHttp || !docId) return
 
       statusWidget.setStatus("Saving annotations...", "#f59e0b")
       try {
         const rawAnnotations = anno.getAnnotations()
         const w3cPayload = serializeAnnotations(rawAnnotations)
 
-        const res = await fetch(`/api/annotations/${encodeURIComponent(paperId)}`, {
+        const res = await fetch(`/api/annotations/${encodeURIComponent(docId)}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(w3cPayload),
@@ -459,10 +468,10 @@
     anno.on("deleteAnnotation", () => queueSync())
 
     // Initial load
-    if (isHttp && paperId) {
+    if (isHttp && docId) {
       statusWidget.setStatus("Loading annotations...", "#60a5fa")
       try {
-        const res = await fetch(`/api/annotations/${encodeURIComponent(paperId)}`)
+        const res = await fetch(`/api/annotations/${encodeURIComponent(docId)}`)
         if (res.ok) {
           const data = await res.json()
           const count = loadAnnotationsIntoAnnotator(data)
@@ -473,18 +482,49 @@
         }
       } catch (err) {
         console.warn("[htdr] Could not load initial annotations from API:", err)
-        statusWidget.setStatus("htdr: offline mode", "#9ca3af")
+        if (
+          typeof window.__HTDR_DATA__ !== "undefined" &&
+          window.__HTDR_DATA__ &&
+          Array.isArray(window.__HTDR_DATA__.annotations)
+        ) {
+          const count = loadAnnotationsIntoAnnotator(window.__HTDR_DATA__.annotations)
+          statusWidget.setStatus(
+            `htdr: ${count} annotation${count === 1 ? "" : "s"} loaded (offline)`,
+            "#9ca3af",
+          )
+        } else {
+          statusWidget.setStatus("htdr: offline mode", "#9ca3af")
+        }
       }
     } else if (window.location.protocol === "file:") {
       statusWidget.setStatus("htdr: standalone view (file://)", "#9ca3af")
-      try {
-        const res = await fetch("./annotations.json")
-        if (res.ok) {
-          const data = await res.json()
-          loadAnnotationsIntoAnnotator(data)
-        }
-      } catch {
+      if (
+        typeof window.__HTDR_DATA__ !== "undefined" &&
+        window.__HTDR_DATA__ &&
+        Array.isArray(window.__HTDR_DATA__.annotations)
+      ) {
+        const count = loadAnnotationsIntoAnnotator(window.__HTDR_DATA__.annotations)
+        statusWidget.setStatus(
+          `htdr: ${count} annotation${count === 1 ? "" : "s"} loaded (offline)`,
+          "#9ca3af",
+        )
+      } else {
+        try {
+          const res = await fetch("./htdr-data.js")
+          if (res.ok) {
+            const text = await res.text()
+            const header = "window.__HTDR_DATA__ ="
+            const jsonStr = text.trim().startsWith(header)
+              ? text.trim().slice(header.length).trim().replace(/;\s*$/, "")
+              : text.trim().replace(/;\s*$/, "")
+            const data = JSON.parse(jsonStr)
+            if (data && Array.isArray(data.annotations)) {
+              loadAnnotationsIntoAnnotator(data.annotations)
+            }
+          }
+        } catch {
         // file:// fetch restrictions are normal in some browsers
+        }
       }
     }
   }

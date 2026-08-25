@@ -1,24 +1,56 @@
 import { assertEquals } from "@std/assert"
 import { join } from "@std/path"
-import { readJsonFile, writeJsonFileAtomic } from "../src/core/indexer.ts"
+import {
+  parseHtdrData,
+  readHtdrDataFile,
+  serializeHtdrData,
+  writeTextFileAtomic,
+} from "../src/core/indexer.ts"
 
-Deno.test("indexer - read and write atomic JSON", async () => {
+Deno.test("indexer - write text file atomically", async () => {
   const tmpDir = await Deno.makeTempDir()
   try {
-    const filePath = join(tmpDir, "subfolder", "data.json")
+    const filePath = join(tmpDir, "nested", "atomic.txt")
+    await writeTextFileAtomic(filePath, "Hello Atomic World")
+    const content = await Deno.readTextFile(filePath)
+    assertEquals(content, "Hello Atomic World")
+  } finally {
+    await Deno.remove(tmpDir, { recursive: true })
+  }
+})
 
-    // Default value when file does not exist
-    const defaultData = await readJsonFile<{ count: number; title?: string }>(filePath, {
-      count: 0,
-    })
-    assertEquals(defaultData, { count: 0 })
+Deno.test("indexer - parse, serialize, read and write htdr-data.js", async () => {
+  const tmpDir = await Deno.makeTempDir()
+  try {
+    const filePath = join(tmpDir, "subfolder", "htdr-data.js")
 
-    // Write data atomically
-    await writeJsonFileAtomic(filePath, { count: 42, title: "Test Paper" })
+    const initialData = {
+      metadata: {
+        id: "arxiv_2607.13639v1",
+        title: "Sample Paper Title",
+        authors: ["Author A", "Author B"],
+      },
+      annotations: [
+        {
+          id: "urn:uuid:123",
+          body: [{ type: "TextualBody", value: "Insight" }],
+        },
+      ],
+    }
 
-    // Read updated data
-    const savedData = await readJsonFile<{ count: number; title?: string }>(filePath, { count: 0 })
-    assertEquals(savedData, { count: 42, title: "Test Paper" })
+    const serialized = serializeHtdrData(initialData)
+    assertEquals(serialized.startsWith("window.__HTDR_DATA__ =\n"), true)
+
+    // parse serialized
+    const parsed = parseHtdrData(serialized)
+    assertEquals(parsed.metadata.title, "Sample Paper Title")
+    assertEquals(parsed.annotations.length, 1)
+
+    // write and read file using writeTextFileAtomic
+    await writeTextFileAtomic(filePath, serializeHtdrData(initialData))
+    const readBack = await readHtdrDataFile(filePath)
+    assertEquals(readBack.metadata.id, "arxiv_2607.13639v1")
+    assertEquals(readBack.annotations[0].id, "urn:uuid:123")
   } finally {
     await Deno.remove(tmpDir, { recursive: true })
   }

@@ -2,7 +2,7 @@ import { basename, dirname, join } from "@std/path"
 import { INDEX_HTML_FILE } from "../config.ts"
 
 export interface InjectOptions {
-  paperId?: string
+  docId?: string
   recogitoJsPath?: string
   recogitoCssPath?: string
   annotatorJsPath?: string
@@ -11,7 +11,7 @@ export interface InjectOptions {
 const HTDR_MARKER = 'data-htdr="true"'
 
 /**
- * Injects RecogitoJS and HTDR annotation script into paper HTML.
+ * Injects RecogitoJS and HTDR annotation script into document HTML.
  */
 export function injectAnnotationScript(html: string, options?: InjectOptions): string {
   if (html.includes(HTDR_MARKER)) {
@@ -22,9 +22,8 @@ export function injectAnnotationScript(html: string, options?: InjectOptions): s
   const recogitoJs = options?.recogitoJsPath ?? "/static/recogito/text-annotator.umd.js"
   const annotatorJs = options?.annotatorJsPath ?? "/static/htdr-annotator.js"
 
-  const metaTag = options?.paperId
-    ? `  <meta name="htdr-paper-id" content="${options.paperId}" ${HTDR_MARKER}>\n`
-    : ""
+  const docId = options?.docId
+  const metaTag = docId ? `  <meta name="htdr-doc-id" content="${docId}" ${HTDR_MARKER}>\n` : ""
   const cssTag = `  <link rel="stylesheet" href="${recogitoCss}" ${HTDR_MARKER}>\n`
 
   const jsTags = `
@@ -57,17 +56,17 @@ export function injectAnnotationScript(html: string, options?: InjectOptions): s
 /**
  * Injects annotation scripts into an index.html file on disk.
  */
-export async function injectPaperFile(
+export async function injectDocumentFile(
   pathOnDisk: string,
-  explicitPaperId?: string,
-): Promise<{ success: boolean; filePath: string; paperId: string }> {
+  explicitDocId?: string,
+): Promise<{ success: boolean; filePath: string; docId: string }> {
   const stat = await Deno.stat(pathOnDisk)
   let targetFile = pathOnDisk
-  let paperId = explicitPaperId
+  let docId = explicitDocId
 
   if (stat.isDirectory) {
-    if (!paperId) {
-      paperId = basename(pathOnDisk)
+    if (!docId) {
+      docId = basename(pathOnDisk)
     }
 
     const defaultIndex = join(pathOnDisk, INDEX_HTML_FILE)
@@ -91,19 +90,19 @@ export async function injectPaperFile(
       }
     }
   } else {
-    if (!paperId) {
-      paperId = basename(dirname(pathOnDisk))
+    if (!docId) {
+      docId = basename(dirname(pathOnDisk))
     }
   }
 
   const rawHtml = await Deno.readTextFile(targetFile)
-  const injected = injectAnnotationScript(rawHtml, { paperId })
+  const injected = injectAnnotationScript(rawHtml, { docId })
 
   if (injected !== rawHtml) {
     await Deno.writeTextFile(targetFile, injected)
   }
 
-  // If we injected a non-index HTML file inside a paper directory and index.html doesn't exist, create index.html
+  // If we injected a non-index HTML file inside a document directory and index.html doesn't exist, create index.html
   if (stat.isDirectory && basename(targetFile) !== INDEX_HTML_FILE) {
     const indexPath = join(pathOnDisk, INDEX_HTML_FILE)
     try {
@@ -116,6 +115,6 @@ export async function injectPaperFile(
   return {
     success: true,
     filePath: targetFile,
-    paperId: paperId || "unknown",
+    docId: docId || "unknown",
   }
 }
