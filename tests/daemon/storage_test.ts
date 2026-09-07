@@ -5,7 +5,7 @@ import {
   readHtdrDataFile,
   serializeHtdrData,
   writeTextFileAtomic,
-} from "../src/daemon/storage.ts"
+} from "../../src/daemon/storage.ts"
 
 Deno.test("indexer - write text file atomically", async () => {
   const tmpDir = await Deno.makeTempDir()

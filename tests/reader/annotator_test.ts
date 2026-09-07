@@ -1,6 +1,6 @@
 import { assertEquals, assertStringIncludes } from "@std/assert"
 import { join } from "@std/path"
-import { injectAnnotationScript, injectDocumentFile } from "../src/daemon/ingest.ts"
+import { injectAnnotationScript, injectDocumentFile } from "../../src/daemon/ingest.ts"
 
 Deno.test("annotator - injectAnnotationScript injects CSS and JS into standard HTML", () => {
   const html = `<!DOCTYPE html>

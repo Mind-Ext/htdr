@@ -1,6 +1,6 @@
 import { assertEquals } from "@std/assert"
 import { join } from "@std/path"
-import { createApp } from "../src/daemon/server.ts"
+import { createApp } from "../../src/daemon/server.ts"
 
 Deno.test("annotations route - GET /api/annotations/:docId returns empty array initially", async () => {
   const tmpDir = await Deno.makeTempDir()

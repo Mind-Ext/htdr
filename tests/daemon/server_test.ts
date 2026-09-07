@@ -1,6 +1,6 @@
 import { assertEquals, assertStringIncludes } from "@std/assert"
 import { join } from "@std/path"
-import { createApp } from "../src/daemon/server.ts"
+import { createApp } from "../../src/daemon/server.ts"
 
 Deno.test("server - health check endpoint and CORS headers", async () => {
   const tmpDir = await Deno.makeTempDir()
