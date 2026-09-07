@@ -345,8 +345,7 @@
 
     const docId = getDocId()
     const isHttp = window.location.protocol.startsWith("http")
-    const container =
-      document.querySelector("article") ||
+    const container = document.querySelector("article") ||
       document.querySelector(".ltx_document") ||
       document.querySelector(".arxiv-article") ||
       document.querySelector("main") ||
@@ -523,7 +522,7 @@
             }
           }
         } catch {
-        // file:// fetch restrictions are normal in some browsers
+          // file:// fetch restrictions are normal in some browsers
         }
       }
     }

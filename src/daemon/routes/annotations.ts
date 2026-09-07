@@ -1,12 +1,8 @@
 import { Hono } from "@hono/hono"
 import { join } from "@std/path"
 import { getDocumentDir, HTDR_DATA_JS_FILE } from "../config.ts"
-import {
-  readHtdrDataFile,
-  serializeHtdrData,
-  type W3CAnnotation,
-  writeTextFileAtomic,
-} from "../core/indexer.ts"
+import { readHtdrDataFile, serializeHtdrData, writeTextFileAtomic } from "../storage.ts"
+import type { W3CAnnotation } from "../../shared/types.ts"
 
 export function createAnnotationsRouter(getArchiveDir: () => string) {
   const router = new Hono()

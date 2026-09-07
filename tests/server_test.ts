@@ -1,6 +1,6 @@
 import { assertEquals, assertStringIncludes } from "@std/assert"
 import { join } from "@std/path"
-import { createApp } from "../src/server.ts"
+import { createApp } from "../src/daemon/server.ts"
 
 Deno.test("server - health check endpoint and CORS headers", async () => {
   const tmpDir = await Deno.makeTempDir()
@@ -56,15 +56,10 @@ Deno.test("server - dynamic HTML injection and file preservation on disk", async
     assertEquals(await cssRes.text(), "body { background: #fff; }")
     assertEquals(cssRes.headers.get("content-type"), "text/css; charset=utf-8")
 
-    // 5. Test static vendor JS serving
-    const staticRes = await app.request("http://localhost/static/recogito/text-annotator.umd.js")
-    assertEquals(staticRes.status, 200)
-    assertStringIncludes(await staticRes.text(), "RecogitoJS")
-
-    // 6. Test client annotator script serving
-    const annotatorRes = await app.request("http://localhost/static/htdr-annotator.js")
-    assertEquals(annotatorRes.status, 200)
-    assertStringIncludes(await annotatorRes.text(), "__HTDR_ANNOTATOR_LOADED__")
+    // 5. Test static reader client serving
+    const clientRes = await app.request("http://localhost/static/htdr-reader.js")
+    assertEquals(clientRes.status, 200)
+    assertStringIncludes(await clientRes.text(), "htdr reader bundle")
   } finally {
     await Deno.remove(tmpDir, { recursive: true })
   }

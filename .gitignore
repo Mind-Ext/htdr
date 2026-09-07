@@ -6,6 +6,7 @@ archive/
 *.tmp
 *.log
 htdr
+dist/
 .coverage/
 cov_profile/
 
@@ -15,3 +16,5 @@ node_modules/
 # OS artifacts
 .DS_Store
 Thumbs.db
+
+*.md

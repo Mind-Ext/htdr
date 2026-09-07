@@ -12,8 +12,8 @@ import {
   INDEX_HTML_FILE,
   MIME_EXTENSION_MAP,
   SHARED_ASSETS_DIR_NAME,
-} from "../src/config.ts"
-import { parseCliArgs, VERSION } from "../src/main.ts"
+} from "../src/daemon/config.ts"
+import { parseCliArgs, VERSION } from "../src/daemon/main.ts"
 
 Deno.test("config - default constants and path resolution", () => {
   assertEquals(DEFAULT_PORT, 23742)

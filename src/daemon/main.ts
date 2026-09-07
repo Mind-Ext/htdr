@@ -1,7 +1,7 @@
 import { parseArgs } from "@std/cli/parse-args"
 import { DEFAULT_HOST, DEFAULT_PORT, getDefaultArchiveDir } from "./config.ts"
 import { startServer } from "./server.ts"
-import { injectDocumentFile } from "./core/annotator.ts"
+import { injectDocumentFile } from "./ingest.ts"
 
 export const VERSION = "0.1.0"
 

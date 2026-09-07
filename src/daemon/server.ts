@@ -10,7 +10,7 @@ import {
   SHARED_ASSETS_DIR_NAME,
 } from "./config.ts"
 import { createAnnotationsRouter } from "./routes/annotations.ts"
-import { injectAnnotationScript } from "./core/annotator.ts"
+import { injectAnnotationScript } from "./ingest.ts"
 
 export interface ServerOptions {
   port?: number
@@ -110,7 +110,7 @@ export function createApp(options?: { archiveDir?: string }): Hono {
 
   // 4. Serve internal static assets (/static/*)
   const currentModuleDir = fromFileUrl(new URL(".", import.meta.url))
-  const staticFilesRoot = join(currentModuleDir, "static")
+  const staticFilesRoot = join(currentModuleDir, "../../dist")
 
   app.use(
     "/static/*",

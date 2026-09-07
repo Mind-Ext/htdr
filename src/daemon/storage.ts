@@ -1,36 +1,14 @@
 import { dirname, join } from "@std/path"
 import { ensureDir } from "@std/fs"
+import {
+  HTDR_DATA_HEADER,
+  type HtdrData,
+  type HtdrMetadata,
+  type W3CAnnotation,
+} from "../shared/types.ts"
 
-export interface HtdrMetadata {
-  id?: string
-  title?: string
-  authors?: string[]
-  date?: string
-  doi?: string
-  arxivId?: string
-  abstract?: string
-  sourceUrl?: string
-  capturedAt?: string
-  [key: string]: unknown
-}
-
-export interface W3CAnnotation {
-  "@context"?: string
-  id?: string
-  type?: string
-  created?: string
-  modified?: string
-  target?: unknown
-  body?: unknown
-  [key: string]: unknown
-}
-
-export interface HtdrData {
-  metadata: HtdrMetadata
-  annotations: W3CAnnotation[]
-}
-
-export const HTDR_DATA_HEADER = "window.__HTDR_DATA__ ="
+export type { HtdrData, HtdrMetadata, W3CAnnotation }
+export { HTDR_DATA_HEADER }
 
 /**
  * Parses htdr-data.js content.

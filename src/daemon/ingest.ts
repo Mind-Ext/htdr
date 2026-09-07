@@ -1,5 +1,5 @@
 import { basename, dirname, join } from "@std/path"
-import { INDEX_HTML_FILE } from "../config.ts"
+import { INDEX_HTML_FILE } from "./config.ts"
 
 export interface InjectOptions {
   docId?: string
