@@ -52,17 +52,53 @@ export interface PreflightResponse {
 }
 
 /**
+ * Client-submitted metadata (optional hints from userscript/caller).
+ * Daemon authoritatively manages id, sourceUrl, and capturedAt.
+ */
+export interface IngestClientMetadata {
+  title?: string
+  authors?: string[]
+  date?: string
+  doi?: string
+  arxivId?: string
+  abstract?: string
+  [key: string]: unknown
+}
+
+/**
  * Ingestion request metadata and response
  */
 export interface IngestMetadataPart {
   url: string
   html: string
-  metadata: HtdrMetadata
+  metadata?: IngestClientMetadata
   assetManifest: PreflightAssetManifestItem[]
 }
 
-export interface IngestResponse {
-  success: boolean
+export interface IngestSuccessResponse {
+  success: true
   docId: string
   readerUrl: string
+}
+
+export interface IngestErrorResponse {
+  success: false
+  error: string
+}
+
+export type IngestResponse = IngestSuccessResponse | IngestErrorResponse
+
+export interface IngestNewAssetBlob {
+  hash: string
+  contentType?: string
+  name?: string
+  dataBase64?: string
+}
+
+export interface IngestPayloadJSON {
+  url: string
+  html: string
+  metadata?: IngestClientMetadata
+  assetManifest: PreflightAssetManifestItem[]
+  newAssetBlobs?: IngestNewAssetBlob[]
 }

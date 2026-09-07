@@ -10,6 +10,8 @@ import {
   SHARED_ASSETS_DIR_NAME,
 } from "./config.ts"
 import { createAnnotationsRouter } from "./routes/annotations.ts"
+import { createIngestRouter } from "./routes/ingest.ts"
+import { cleanupStagingDirectories, IngestionService } from "./ingest_service.ts"
 import { injectAnnotationScript } from "./ingest.ts"
 
 export interface ServerOptions {
@@ -86,9 +88,20 @@ export function resolveDocumentAssetFile(
   return null
 }
 
-export function createApp(options?: { archiveDir?: string }): Hono {
+export function createApp(options?: {
+  archiveDir?: string
+  host?: string
+  port?: number
+  ingestService?: IngestionService
+}): Hono {
   const app = new Hono()
   const archiveDir = options?.archiveDir ?? getDefaultArchiveDir()
+  const ingestService = options?.ingestService ??
+    new IngestionService({
+      archiveDir,
+      host: options?.host,
+      port: options?.port,
+    })
 
   // 1. Enable CORS for all routes
   app.use(
@@ -108,7 +121,10 @@ export function createApp(options?: { archiveDir?: string }): Hono {
   // 3. Mount Annotations API
   app.route("/api/annotations", createAnnotationsRouter(() => archiveDir))
 
-  // 4. Serve internal static assets (/static/*)
+  // 4. Mount Ingestion API (/api/preflight, /api/ingest)
+  app.route("/api", createIngestRouter(() => ingestService))
+
+  // 5. Serve internal static assets (/static/*)
   const currentModuleDir = fromFileUrl(new URL(".", import.meta.url))
   const staticFilesRoot = join(currentModuleDir, "../../dist")
 
@@ -120,7 +136,7 @@ export function createApp(options?: { archiveDir?: string }): Hono {
     }),
   )
 
-  // 5. Dynamic HTML injection & static serving for archived documents (/read/*)
+  // 6. Dynamic HTML injection & static serving for archived documents (/read/*)
   app.get("/read/:docId", (c) => {
     const docId = c.req.param("docId")
     return c.redirect(`/read/${docId}/`, 301)
@@ -154,7 +170,7 @@ export function createApp(options?: { archiveDir?: string }): Hono {
     })
   })
 
-  // 6. Serve central shared assets (/.shared_assets/*)
+  // 7. Serve central shared assets (/.shared_assets/*)
   const sharedAssetsRoot = join(archiveDir, SHARED_ASSETS_DIR_NAME)
   app.use(
     `/${SHARED_ASSETS_DIR_NAME}/*`,
@@ -164,7 +180,7 @@ export function createApp(options?: { archiveDir?: string }): Hono {
     }),
   )
 
-  // 7. Root redirect / welcome
+  // 8. Root redirect / welcome
   app.get("/", (c) => {
     return c.html(`<!DOCTYPE html>
 <html>
@@ -228,7 +244,13 @@ export function startServer(options?: ServerOptions) {
     console.warn(`[htdr] Port ${targetPort} is occupied. Falling back to port ${port}.`)
   }
 
-  const app = createApp({ archiveDir })
+  const app = createApp({ archiveDir, host, port })
+
+  cleanupStagingDirectories(archiveDir).then((count) => {
+    if (count > 0) {
+      console.log(`[htdr] Cleaned up ${count} orphaned staging/trash directories.`)
+    }
+  }).catch(() => {})
 
   console.log(`[htdr] Daemon active at http://${host}:${port}`)
   console.log(`[htdr] Archive path: ${archiveDir}`)

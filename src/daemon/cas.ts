@@ -1,0 +1,312 @@
+import { dirname, fromFileUrl, join } from "@std/path"
+import { ensureDir } from "@std/fs"
+import { computeSha256Hex } from "./normalize.ts"
+import { getAssetsJsonPath, getSharedAssetsDir, MIME_EXTENSION_MAP } from "./config.ts"
+import { writeTextFileAtomic } from "./storage.ts"
+
+export const UNIFIED_SIZE_THRESHOLD_BYTES = 8192 // 8 KB rule
+
+/**
+ * Computes 16-hex character SHA-256 prefix for an asset buffer or string.
+ */
+export async function computeHash16(data: string | Uint8Array): Promise<string> {
+  return await computeSha256Hex(data, 16)
+}
+
+/**
+ * Inspects initial magic bytes of a buffer to detect common formats.
+ */
+export function detectMagicExtension(data: Uint8Array): string | null {
+  if (data.length >= 4) {
+    // PNG: \x89PNG (0x89, 0x50, 0x4e, 0x47)
+    if (data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4e && data[3] === 0x47) {
+      return ".png"
+    }
+    // GIF: GIF8 (0x47, 0x49, 0x46, 0x38)
+    if (data[0] === 0x47 && data[1] === 0x49 && data[2] === 0x46 && data[3] === 0x38) {
+      return ".gif"
+    }
+    // WOFF: wOFF (0x77, 0x4f, 0x46, 0x46)
+    if (data[0] === 0x77 && data[1] === 0x4f && data[2] === 0x46 && data[3] === 0x46) {
+      return ".woff"
+    }
+    // WOFF2: wOF2 (0x77, 0x4f, 0x46, 0x32)
+    if (data[0] === 0x77 && data[1] === 0x4f && data[2] === 0x46 && data[3] === 0x32) {
+      return ".woff2"
+    }
+    // PDF: %PDF (0x25, 0x50, 0x44, 0x46)
+    if (data[0] === 0x25 && data[1] === 0x50 && data[2] === 0x44 && data[3] === 0x46) {
+      return ".pdf"
+    }
+  }
+
+  if (data.length >= 3) {
+    // JPEG: \xFF\xD8\xFF
+    if (data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) {
+      return ".jpg"
+    }
+  }
+
+  if (data.length >= 12) {
+    // WebP: RIFF....WEBP
+    if (
+      data[0] === 0x52 && data[1] === 0x49 && data[2] === 0x46 && data[3] === 0x46 &&
+      data[8] === 0x57 && data[9] === 0x45 && data[10] === 0x42 && data[11] === 0x50
+    ) {
+      return ".webp"
+    }
+  }
+
+  // SVG text sniffing
+  if (data.length >= 5) {
+    const headText = new TextDecoder().decode(data.slice(0, Math.min(data.length, 512))).trim()
+      .toLowerCase()
+    if (
+      headText.startsWith("<svg") || (headText.startsWith("<?xml") && headText.includes("<svg"))
+    ) {
+      return ".svg"
+    }
+  }
+
+  return null
+}
+
+/**
+ * Resolves appropriate file extension based on MIME type, magic bytes, and URL/filename hint.
+ */
+export function resolveAssetExtension(
+  contentType?: string,
+  data?: Uint8Array,
+  urlOrName?: string,
+): string {
+  if (contentType) {
+    const cleanMime = contentType.split(";")[0].trim().toLowerCase()
+    if (MIME_EXTENSION_MAP[cleanMime]) {
+      return MIME_EXTENSION_MAP[cleanMime]
+    }
+    if (cleanMime.includes("css")) return ".css"
+    if (cleanMime.includes("woff2")) return ".woff2"
+    if (cleanMime.includes("woff")) return ".woff"
+    if (cleanMime.includes("ttf")) return ".ttf"
+    if (cleanMime.includes("otf")) return ".otf"
+    if (cleanMime.includes("javascript")) return ".js"
+    if (cleanMime.includes("svg")) return ".svg"
+    if (cleanMime.includes("png")) return ".png"
+    if (cleanMime.includes("jpeg") || cleanMime.includes("jpg")) return ".jpg"
+    if (cleanMime.includes("webp")) return ".webp"
+    if (cleanMime.includes("icon")) return ".ico"
+  }
+
+  if (data) {
+    const magicExt = detectMagicExtension(data)
+    if (magicExt) return magicExt
+  }
+
+  if (urlOrName) {
+    try {
+      const parsedPath = urlOrName.startsWith("http") ? new URL(urlOrName).pathname : urlOrName
+      const match = parsedPath.match(/\.([a-zA-Z0-9]{2,5})(?:[?#]|$)/)
+      if (match) {
+        return `.${match[1].toLowerCase()}`
+      }
+    } catch {
+      // ignore URL parse errors
+    }
+  }
+
+  return ".bin"
+}
+
+/**
+ * Asset classification heuristic governed by the Unified 8 KB Rule (PLAN_ingestion.md section 13).
+ *
+ * Shared Assets (.shared_assets/<16-hex-hash>.<ext>):
+ *   - Stylesheets: text/css (.css) - always shared
+ *   - WebFonts: font/*, application/font-*, etc. - always shared
+ *   - Favicons & Emblems: rel contains icon or favicon name - always shared
+ *   - Small External Images & Logos (<= 8 KB)
+ *
+ * Document-Specific Assets (documents/<docId>/assets/):
+ *   - External Images & Media (> 8 KB)
+ *   - Extracted dynamic canvas snapshots & ephemeral blob: URLs
+ */
+export function isSharedAsset(options: {
+  contentType?: string
+  size: number
+  urlOrName?: string
+  isCanvasOrBlob?: boolean
+}): boolean {
+  if (options.isCanvasOrBlob) {
+    return false
+  }
+
+  const mime = (options.contentType ?? "").toLowerCase()
+  const name = (options.urlOrName ?? "").toLowerCase()
+
+  // 1. Stylesheets: always shared
+  if (mime.includes("text/css") || name.endsWith(".css")) {
+    return true
+  }
+
+  // 2. WebFonts: always shared
+  if (
+    mime.startsWith("font/") ||
+    mime.includes("font") ||
+    /\.(woff2?|ttf|otf|eot)(\?.*)?$/i.test(name)
+  ) {
+    return true
+  }
+
+  // 3. Favicons & Emblems: always shared
+  if (
+    mime === "image/x-icon" ||
+    mime === "image/vnd.microsoft.icon" ||
+    mime.includes("icon") ||
+    name.includes("favicon") ||
+    (/\.(ico|svg)(\?.*)?$/i.test(name) && options.size <= UNIFIED_SIZE_THRESHOLD_BYTES)
+  ) {
+    return true
+  }
+
+  // 4. Small External Images & Logos (<= 8 KB)
+  if (
+    options.size <= UNIFIED_SIZE_THRESHOLD_BYTES &&
+    (mime.startsWith("image/") || /\.(png|jpe?g|webp|gif|svg)(\?.*)?$/i.test(name))
+  ) {
+    return true
+  }
+
+  return false
+}
+
+/**
+ * Links a file from source to target. Falls back to physical copy if hardlinks fail
+ * (e.g. cross-device link, FAT32/exFAT, or NTFS 1024 ceiling).
+ */
+export async function linkOrCopyAsset(
+  sourcePath: string,
+  targetPath: string,
+): Promise<"link" | "copy"> {
+  const targetDir = dirname(targetPath)
+  await ensureDir(targetDir)
+
+  // Remove existing target if present to prevent link collisions
+  try {
+    await Deno.remove(targetPath)
+  } catch {
+    // ignore
+  }
+
+  try {
+    await Deno.link(sourcePath, targetPath)
+    return "link"
+  } catch {
+    await Deno.copyFile(sourcePath, targetPath)
+    return "copy"
+  }
+}
+
+/**
+ * Reads assets.json mapping (URL -> CAS filename).
+ */
+export async function readAssetsJson(archiveDir: string): Promise<Record<string, string>> {
+  const filePath = getAssetsJsonPath(archiveDir)
+  try {
+    const text = await Deno.readTextFile(filePath)
+    return JSON.parse(text)
+  } catch (error) {
+    if (error instanceof Deno.errors.NotFound) {
+      return {}
+    }
+    throw error
+  }
+}
+
+/**
+ * Atomically updates assets.json mapping.
+ */
+export async function updateAssetsJson(
+  archiveDir: string,
+  newEntries: Record<string, string>,
+): Promise<void> {
+  const current = await readAssetsJson(archiveDir)
+  const merged = { ...current, ...newEntries }
+  const filePath = getAssetsJsonPath(archiveDir)
+  await writeTextFileAtomic(filePath, JSON.stringify(merged, null, 2) + "\n")
+}
+
+/**
+ * Checks if a CAS asset with the given 16-hex hash exists in .shared_assets/.
+ * Returns the matching filename (e.g. "e2fc714c4e01a067.css") or null.
+ */
+export async function findSharedAssetByHash(
+  archiveDir: string,
+  hash: string,
+): Promise<string | null> {
+  const sharedDir = getSharedAssetsDir(archiveDir)
+  try {
+    for await (const entry of Deno.readDir(sharedDir)) {
+      if (entry.isFile && entry.name.startsWith(hash)) {
+        return entry.name
+      }
+    }
+  } catch {
+    // dir doesn't exist yet
+  }
+  return null
+}
+
+/**
+ * Saves a shared asset buffer to .shared_assets/<hash><ext>.
+ * Returns the saved filename.
+ */
+export async function saveSharedAsset(
+  archiveDir: string,
+  hash: string,
+  ext: string,
+  data: Uint8Array,
+): Promise<string> {
+  const sharedDir = getSharedAssetsDir(archiveDir)
+  await ensureDir(sharedDir)
+  const cleanExt = ext.startsWith(".") ? ext : `.${ext}`
+  const filename = `${hash}${cleanExt}`
+  const filePath = join(sharedDir, filename)
+
+  try {
+    await Deno.stat(filePath)
+    // Already exists
+    return filename
+  } catch {
+    // Write new CAS asset
+    await Deno.writeFile(filePath, data)
+    return filename
+  }
+}
+
+/**
+ * Ensures named static reader bundle exists at .shared_assets/htdr-reader.js.
+ */
+export async function ensureSharedReaderBundle(archiveDir: string): Promise<string> {
+  const sharedDir = getSharedAssetsDir(archiveDir)
+  await ensureDir(sharedDir)
+  const targetPath = join(sharedDir, "htdr-reader.js")
+
+  try {
+    await Deno.stat(targetPath)
+    return targetPath
+  } catch {
+    // Check if dist/htdr-reader.js exists in the repo
+    const currentModuleDir = fromFileUrl(new URL(".", import.meta.url))
+    const distPath = join(currentModuleDir, "../../dist/htdr-reader.js")
+    try {
+      const content = await Deno.readFile(distPath)
+      await Deno.writeFile(targetPath, content)
+      return targetPath
+    } catch {
+      // Fallback standalone bundle content
+      const fallback = `// htdr reader runtime bundle\nwindow.__HTDR_READER_ACTIVE__ = true;\n`
+      await Deno.writeTextFile(targetPath, fallback)
+      return targetPath
+    }
+  }
+}
