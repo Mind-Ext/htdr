@@ -12,6 +12,7 @@ export const DEFAULT_HOST = "127.0.0.1"
 export const SHARED_ASSETS_DIR_NAME = ".shared_assets"
 export const DOCUMENTS_DIR_NAME = "documents"
 export const ASSETS_JSON_FILE = "assets.json"
+export const SETTINGS_JSON_FILE = "settings.json"
 export const HTDR_DATA_JS_FILE = "htdr-data.js"
 export const INDEX_HTML_FILE = "index.html"
 
@@ -86,4 +87,11 @@ export function getDocumentDir(archiveDir: string, docId: string): string {
  */
 export function getAssetsJsonPath(archiveDir: string): string {
   return join(archiveDir, ASSETS_JSON_FILE)
+}
+
+/**
+ * Helper to get path to settings.json
+ */
+export function getSettingsJsonPath(archiveDir: string): string {
+  return join(archiveDir, SETTINGS_JSON_FILE)
 }

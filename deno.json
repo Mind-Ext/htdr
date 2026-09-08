@@ -21,6 +21,7 @@
     "@std/path": "jsr:@std/path@^1.0.8",
     "css-tree": "npm:css-tree@^2.3.1",
     "esbuild": "npm:esbuild@^0.24.2",
+    "parse5": "npm:parse5@^8.0.1",
     "preact": "npm:preact@^10.26.4"
   },
   "compilerOptions": {

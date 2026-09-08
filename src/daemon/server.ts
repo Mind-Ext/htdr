@@ -61,13 +61,21 @@ export function resolveDocumentAssetFile(
     }
   }
 
+  const cleanSubPath = subPath
+    .replace(/^shared_assets\/shared_assets\//, "shared_assets/")
+    .replace(/^assets\/assets\//, "assets/")
+    .replace(/^shared_assets\/assets\//, "assets/")
+
   const candidates = [
     join(documentDir, subPath),
+    join(documentDir, cleanSubPath),
     join(documentDir, subPath + search),
+    join(documentDir, cleanSubPath + search),
     join(documentDir, subPath + search + ".css"),
     join(documentDir, subPath.replace(/\.css$/, "") + search),
     join(documentDir, subPath.replace(/\.css$/, "") + search + ".css"),
     join(documentDir, decodeURIComponent(subPath)),
+    join(documentDir, decodeURIComponent(cleanSubPath)),
     join(documentDir, decodeURIComponent(subPath + search)),
   ]
 

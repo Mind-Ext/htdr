@@ -1,8 +1,8 @@
-import { assertEquals } from "@std/assert"
+import { assertEquals, assertStringIncludes } from "@std/assert"
 import { join } from "@std/path"
 import { createApp } from "../../src/daemon/server.ts"
 import { cleanupStagingDirectories, IngestionService } from "../../src/daemon/ingest_service.ts"
-import { computeHash16, saveSharedAsset } from "../../src/daemon/cas.ts"
+import { computeHash16, saveSharedAsset, updateAssetsJson } from "../../src/daemon/cas.ts"
 import {
   readHtdrDataFile,
   serializeHtdrData,
@@ -343,6 +343,222 @@ Deno.test("ingest route - returns 413 when Content-Length exceeds 128 MB", async
     assertEquals(res.status, 413)
     const json = await res.json()
     assertEquals(json.error.includes("128 MB"), true)
+  } finally {
+    await Deno.remove(tmpDir, { recursive: true })
+  }
+})
+
+Deno.test("ingest service - Step 3 end-to-end: asset URL rewriting, script neutralization, Highwire metadata, and CSS CoW", async () => {
+  const tmpDir = await Deno.makeTempDir()
+  try {
+    const service = new IngestionService({ archiveDir: tmpDir })
+
+    const fontBytes = new Uint8Array([0x77, 0x4f, 0x46, 0x32, 0xaa, 0xbb, 0xcc])
+    const fontHash = await computeHash16(fontBytes)
+    const fontUrl = "https://arxiv.org/browse/0.3.4/fonts/KaTeX_Math.woff2"
+
+    const rawCss = `
+@font-face {
+  font-family: 'KaTeX_Math';
+  src: url("${fontUrl}") format("woff2");
+}
+.hero { background: #fff; }`
+    const cssBytes = new TextEncoder().encode(rawCss)
+    const cssHash = await computeHash16(cssBytes)
+    const cssUrl = "https://arxiv.org/browse/0.3.4/css/arxiv.css"
+
+    // Figure image (> 8 KB)
+    const figureBytes = new Uint8Array(9500).fill(88)
+    const figureHash = await computeHash16(figureBytes)
+    const figureUrl = "https://arxiv.org/html/paper/figures/perf.png"
+
+    let figBinaryStr = ""
+    for (let i = 0; i < figureBytes.length; i++) {
+      figBinaryStr += String.fromCharCode(figureBytes[i])
+    }
+
+    let fontBinaryStr = ""
+    for (let i = 0; i < fontBytes.length; i++) {
+      fontBinaryStr += String.fromCharCode(fontBytes[i])
+    }
+
+    const html = `<!DOCTYPE html>
+<html>
+<head>
+  <title>Deep Residual Learning</title>
+  <link rel="stylesheet" href="${cssUrl}">
+</head>
+<body>
+  <h1>Deep Residual Learning</h1>
+  <img src="${figureUrl}" alt="Performance">
+  <script>window.__TRACKER = true;</script>
+  <script src="https://telemetry.example.com/log.js" type="module"></script>
+  <script src="https://arxiv.org/browse/0.3.4/js/accordion.js"></script>
+</body>
+</html>`
+
+    const res = await service.ingest({
+      url: "https://arxiv.org/html/paper/",
+      html,
+      metadata: {
+        title: "Deep Residual Learning for Image Recognition",
+        authors: ["Kaiming He", "Xiangyu Zhang"],
+        date: "2015-12-10",
+        doi: "10.1109/CVPR.2016.90",
+        arxivId: "1512.03385v1",
+        abstract: "Deeper neural networks are more difficult to train.",
+      },
+      assetManifest: [
+        { url: cssUrl, hash: cssHash, contentType: "text/css" },
+        { url: fontUrl, hash: fontHash, contentType: "font/woff2" },
+        { url: figureUrl, hash: figureHash, contentType: "image/png", name: "perf.png" },
+      ],
+      jsonBlobs: [
+        { hash: cssHash, contentType: "text/css", dataBase64: btoa(rawCss) },
+        { hash: fontHash, contentType: "font/woff2", dataBase64: btoa(fontBinaryStr) },
+        {
+          hash: figureHash,
+          contentType: "image/png",
+          dataBase64: btoa(figBinaryStr),
+          name: "perf.png",
+        },
+      ],
+    })
+
+    assertEquals(res.success, true)
+    assertEquals(res.docId, "arxiv.org_html_paper")
+
+    const docDir = join(tmpDir, "documents", "arxiv.org_html_paper")
+
+    // 1. Check index.html DOM rewriting
+    const indexHtml = await Deno.readTextFile(join(docDir, "index.html"))
+
+    // Stylesheet rewritten
+    assertStringIncludes(indexHtml, `href="./shared_assets/${cssHash}.css"`)
+    assertStringIncludes(indexHtml, `data-htdr-original-href="${cssUrl}"`)
+    assertStringIncludes(indexHtml, 'data-htdr-modified="true"')
+
+    // Image rewritten to natural filename perf.png
+    assertStringIncludes(indexHtml, 'src="./assets/perf.png"')
+    assertStringIncludes(indexHtml, `data-htdr-original-src="${figureUrl}"`)
+
+    // Inline script neutralized
+    assertStringIncludes(
+      indexHtml,
+      '<script type="text/plain" data-htdr-modified="true" data-htdr-original-type="">window.__TRACKER = true;</script>',
+    )
+
+    // Third-party telemetry script neutralized
+    assertStringIncludes(indexHtml, 'type="text/plain"')
+    assertStringIncludes(indexHtml, 'data-htdr-original-type="module"')
+    assertStringIncludes(indexHtml, 'data-htdr-original-src="https://telemetry.example.com/log.js"')
+
+    // Whitelisted arXiv script retains its type
+    assertStringIncludes(
+      indexHtml,
+      '<script src="https://arxiv.org/browse/0.3.4/js/accordion.js"></script>',
+    )
+
+    // Highwire Press metadata tags injected into <head>
+    assertStringIncludes(
+      indexHtml,
+      '<meta name="citation_title" content="Deep Residual Learning for Image Recognition" data-htdr-injected="true">',
+    )
+    assertStringIncludes(
+      indexHtml,
+      '<meta name="citation_author" content="Kaiming He" data-htdr-injected="true">',
+    )
+    assertStringIncludes(
+      indexHtml,
+      '<meta name="citation_author" content="Xiangyu Zhang" data-htdr-injected="true">',
+    )
+    assertStringIncludes(
+      indexHtml,
+      '<meta name="citation_arxiv_id" content="1512.03385v1" data-htdr-injected="true">',
+    )
+
+    // Portable scripts injected before </body>
+    assertStringIncludes(
+      indexHtml,
+      '<script src="./htdr-data.js" data-htdr-injected="true"></script>',
+    )
+    assertStringIncludes(
+      indexHtml,
+      '<script src="./shared_assets/htdr-reader.js" data-htdr-injected="true"></script>',
+    )
+
+    // 2. Check CSS Copy-on-Write (CoW) in staging/doc shared_assets vs master in .shared_assets
+    const docCssPath = join(docDir, "shared_assets", `${cssHash}.css`)
+    const docCss = await Deno.readTextFile(docCssPath)
+
+    // In doc shared_assets, the CSS url was rewritten to point to font and has provenance comment
+    assertStringIncludes(docCss, `url("./${fontHash}.woff2")`)
+    assertStringIncludes(docCss, `/* htdr-original: ${fontUrl} */`)
+    assertStringIncludes(docCss, `/* [htdr-modified] original-source: ${cssUrl} */`)
+
+    // Master CAS in .shared_assets/ remains pristine (unmodified)!
+    const masterCasCssPath = join(tmpDir, ".shared_assets", `${cssHash}.css`)
+    const masterCasCss = await Deno.readTextFile(masterCasCssPath)
+    assertEquals(masterCasCss, rawCss)
+  } finally {
+    await Deno.remove(tmpDir, { recursive: true })
+  }
+})
+
+Deno.test("ingest service - CSS subresource lookup reuses existing assets.json mapping without re-fetching", async () => {
+  const tmpDir = await Deno.makeTempDir()
+  try {
+    const service = new IngestionService({ archiveDir: tmpDir })
+
+    // 1. Seed .shared_assets/ with an existing cached font and record in assets.json
+    const fontBytes = new TextEncoder().encode("cached font data woff2")
+    const fontHash = await computeHash16(fontBytes)
+    const fontFilename = await saveSharedAsset(tmpDir, fontHash, ".woff2", fontBytes)
+    const fontUrl = "https://fonts.example.org/cached-roboto.woff2"
+    await updateAssetsJson(tmpDir, {
+      [fontUrl]: fontFilename,
+    })
+
+    // 2. Ingest a paper that contains a stylesheet referencing fontUrl
+    const cssContent = `@font-face { font-family: Roboto; src: url("${fontUrl}"); }`
+    const cssBytes = new TextEncoder().encode(cssContent)
+    const cssHash = await computeHash16(cssBytes)
+
+    const res = await service.ingest({
+      url: "https://arxiv.org/html/paper-with-cached-subresource",
+      html:
+        `<!DOCTYPE html><html><head><link rel="stylesheet" href="style.css"></head><body>Hello</body></html>`,
+      assetManifest: [
+        {
+          name: "style.css",
+          url: "https://arxiv.org/html/style.css",
+          hash: cssHash,
+          contentType: "text/css",
+        },
+      ],
+      jsonBlobs: [
+        {
+          name: "style.css",
+          contentType: "text/css",
+          dataBase64: btoa(cssContent),
+          hash: cssHash,
+        },
+      ],
+    })
+
+    assertEquals(res.success, true)
+
+    // 3. Verify that the document's shared_assets/ contains the cached font file
+    const docDir = join(tmpDir, "documents", res.docId)
+    const linkedFontPath = join(docDir, "shared_assets", fontFilename)
+    const linkedFontStat = await Deno.stat(linkedFontPath)
+    assertEquals(linkedFontStat.isFile, true)
+
+    // 4. Verify that rewritten style.css in the document points to ./${fontFilename}
+    const rewrittenCssPath = join(docDir, "shared_assets", `${cssHash}.css`)
+    const rewrittenCss = await Deno.readTextFile(rewrittenCssPath)
+    assertStringIncludes(rewrittenCss, `url("./${fontFilename}")`)
+    assertStringIncludes(rewrittenCss, `/* htdr-original: ${fontUrl} */`)
   } finally {
     await Deno.remove(tmpDir, { recursive: true })
   }

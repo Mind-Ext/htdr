@@ -1,0 +1,708 @@
+import * as parse5 from "parse5"
+import { computeHash16, resolveAssetExtension } from "./cas.ts"
+import { rewriteCss } from "./css_rewrite.ts"
+import { isScriptWhitelisted } from "./settings.ts"
+import type { HtdrMetadata } from "../shared/types.ts"
+
+export interface ExtractedDataUriAsset {
+  hash: string
+  filename: string
+  ext: string
+  data: Uint8Array
+  contentType: string
+  originalDataUri: string
+  relativePath: string
+}
+
+export interface RewriteDomOptions {
+  pageUrl: string
+  metadata?: HtdrMetadata
+  assetMap?: Map<string, string> // maps full URL or raw URL to relative path (e.g. ./shared_assets/... or ./assets/...)
+  scriptWhitelist?: string[]
+}
+
+export interface RewriteDomResult {
+  html: string
+  extractedDataUris: ExtractedDataUriAsset[]
+  modifiedCount: number
+}
+
+/**
+ * Escapes characters for HTML attribute values.
+ */
+export function escapeHtmlAttr(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+}
+
+/**
+ * Resolves an asset URL against page URL and checks the asset map.
+ */
+export function lookupAssetRelativePath(
+  rawUrl: string,
+  pageUrl: string,
+  assetMap?: Map<string, string>,
+): string | null {
+  if (!assetMap || !rawUrl) {
+    return null
+  }
+
+  const trimmed = rawUrl.trim()
+  if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("javascript:")) {
+    return null
+  }
+
+  // 1. Direct match on raw string
+  if (assetMap.has(trimmed)) {
+    return assetMap.get(trimmed)!
+  }
+
+  // 2. Absolute URL match
+  try {
+    const absUrl = new URL(trimmed, pageUrl).href
+    if (assetMap.has(absUrl)) {
+      return assetMap.get(absUrl)!
+    }
+
+    // 3. Match without query/hash
+    const parsed = new URL(trimmed, pageUrl)
+    const cleanUrl = parsed.origin + parsed.pathname
+    if (assetMap.has(cleanUrl)) {
+      return assetMap.get(cleanUrl)!
+    }
+  } catch {
+    // ignore URL parsing errors
+  }
+
+  return null
+}
+
+/**
+ * Extracts large data: URIs (> 8 KB) from an HTML attribute value and converts them to binary assets.
+ */
+export async function processDataUri(
+  dataUri: string,
+  extractedMap: Map<string, ExtractedDataUriAsset>,
+): Promise<{ relativePath: string; asset?: ExtractedDataUriAsset } | null> {
+  const trimmed = dataUri.trim()
+  if (!trimmed.startsWith("data:")) {
+    return null
+  }
+
+  // Check if already extracted
+  if (extractedMap.has(trimmed)) {
+    return { relativePath: extractedMap.get(trimmed)!.relativePath }
+  }
+
+  const match = trimmed.match(/^data:([^;,]+)?(?:;charset=[^;,]+)?;base64,([\s\S]+)$/i)
+  if (!match) {
+    return null
+  }
+
+  const mime = match[1] || "application/octet-stream"
+  const base64Str = match[2].replace(/\s+/g, "")
+
+  // Unified 8 KB rule: only extract if > 8,192 bytes
+  const approxBytes = Math.floor(base64Str.length * 0.75)
+  if (approxBytes <= 8192) {
+    return null
+  }
+
+  try {
+    const binaryString = atob(base64Str)
+    const len = binaryString.length
+    if (len <= 8192) {
+      return null
+    }
+
+    const bytes = new Uint8Array(len)
+    for (let i = 0; i < len; i++) {
+      bytes[i] = binaryString.charCodeAt(i)
+    }
+
+    const hash = await computeHash16(bytes)
+    const ext = resolveAssetExtension(mime, bytes)
+    const filename = `${hash}${ext}`
+    const relativePath = `./assets/${filename}`
+
+    const asset: ExtractedDataUriAsset = {
+      hash,
+      filename,
+      ext,
+      data: bytes,
+      contentType: mime,
+      originalDataUri: trimmed,
+      relativePath,
+    }
+
+    extractedMap.set(trimmed, asset)
+    return { relativePath, asset }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Injects missing Highwire Press metadata tags (<meta name="citation_*">) into <head>.
+ */
+export function injectHighwireMetadata(html: string, metadata?: HtdrMetadata): string {
+  if (!metadata) {
+    return html
+  }
+
+  const tagsToInject: string[] = []
+
+  const hasCitationTag = (name: string, contentSubstr?: string): boolean => {
+    const pattern = new RegExp(
+      `<meta\\s+[^>]*name=["']citation_${name}["'][^>]*>`,
+      "i",
+    )
+    if (!pattern.test(html)) {
+      const revPattern = new RegExp(
+        `<meta\\s+[^>]*content=[^>]*name=["']citation_${name}["'][^>]*>`,
+        "i",
+      )
+      if (!revPattern.test(html)) return false
+    }
+    if (contentSubstr) {
+      return html.includes(contentSubstr)
+    }
+    return true
+  }
+
+  // 1. citation_title
+  if (metadata.title && !hasCitationTag("title")) {
+    tagsToInject.push(
+      `<meta name="citation_title" content="${
+        escapeHtmlAttr(metadata.title)
+      }" data-htdr-injected="true">`,
+    )
+  }
+
+  // 2. citation_author (one per author)
+  if (Array.isArray(metadata.authors)) {
+    for (const author of metadata.authors) {
+      if (author && !hasCitationTag("author", author)) {
+        tagsToInject.push(
+          `<meta name="citation_author" content="${
+            escapeHtmlAttr(author)
+          }" data-htdr-injected="true">`,
+        )
+      }
+    }
+  }
+
+  // 3. citation_date
+  if (metadata.date && !hasCitationTag("date") && !hasCitationTag("publication_date")) {
+    tagsToInject.push(
+      `<meta name="citation_date" content="${
+        escapeHtmlAttr(metadata.date)
+      }" data-htdr-injected="true">`,
+    )
+  }
+
+  // 4. citation_doi
+  if (metadata.doi && !hasCitationTag("doi")) {
+    tagsToInject.push(
+      `<meta name="citation_doi" content="${
+        escapeHtmlAttr(metadata.doi)
+      }" data-htdr-injected="true">`,
+    )
+  }
+
+  // 5. citation_arxiv_id
+  if (metadata.arxivId && !hasCitationTag("arxiv_id")) {
+    tagsToInject.push(
+      `<meta name="citation_arxiv_id" content="${
+        escapeHtmlAttr(metadata.arxivId)
+      }" data-htdr-injected="true">`,
+    )
+  }
+
+  // 6. citation_abstract
+  if (metadata.abstract && !hasCitationTag("abstract")) {
+    tagsToInject.push(
+      `<meta name="citation_abstract" content="${
+        escapeHtmlAttr(metadata.abstract)
+      }" data-htdr-injected="true">`,
+    )
+  }
+
+  if (tagsToInject.length === 0) {
+    return html
+  }
+
+  const injectionBlock = "  " + tagsToInject.join("\n  ") + "\n"
+
+  if (html.includes("</head>")) {
+    return html.replace("</head>", `${injectionBlock}</head>`)
+  } else if (html.includes("<head>")) {
+    return html.replace("<head>", `<head>\n${injectionBlock}`)
+  } else {
+    return `<head>\n${injectionBlock}</head>\n${html}`
+  }
+}
+
+/**
+ * Injects portable container scripts (htdr-data.js and htdr-reader.js) before </body>.
+ */
+export function injectPortableScripts(html: string): string {
+  if (html.includes("./htdr-data.js") && html.includes("data-htdr-injected")) {
+    return html
+  }
+
+  const scriptBlock = `
+  <!-- htdr portable data & reader runtime -->
+  <script src="./htdr-data.js" data-htdr-injected="true"></script>
+  <script src="./shared_assets/htdr-reader.js" data-htdr-injected="true"></script>
+`
+
+  if (html.includes("</body>")) {
+    return html.replace("</body>", `${scriptBlock}</body>`)
+  } else {
+    return `${html}${scriptBlock}`
+  }
+}
+
+export interface SliceReplacement {
+  start: number
+  end: number
+  replacement: string
+}
+
+/**
+ * Applies a list of slice replacements to an HTML string safely:
+ * 1. Validates that no non-zero ranges overlap with each other, logging a warning and discarding overlapping edits.
+ * 2. Merges multiple zero-width insertions occurring at the exact same character offset.
+ * 3. Applies the merged replacements in descending order by start offset so character positions remain strictly valid.
+ */
+export function applySliceReplacements(
+  html: string,
+  replacements: SliceReplacement[],
+): string {
+  if (replacements.length === 0) return html
+
+  // 1. Sort by start ascending; for equal start, sort by end ascending
+  const sorted = [...replacements].sort((a, b) => {
+    if (a.start !== b.start) return a.start - b.start
+    return a.end - b.end
+  })
+
+  // 2. Validate non-overlapping ranges and merge zero-width insertions at same offset
+  const merged: SliceReplacement[] = []
+  for (const current of sorted) {
+    if (current.start < 0 || current.end < current.start) {
+      console.warn(
+        `[htdr] Warning: Invalid slice replacement range [${current.start}, ${current.end}], skipping.`,
+      )
+      continue
+    }
+
+    if (merged.length > 0) {
+      const prev = merged[merged.length - 1]
+      // If prev is a range (prev.end > prev.start) and overlaps with current (prev.end > current.start)
+      if (prev.end > prev.start && prev.end > current.start) {
+        console.warn(
+          `[htdr] Warning: Overlapping slice replacement detected at [${current.start}, ${current.end}] with [${prev.start}, ${prev.end}]. Skipping conflicting replacement.`,
+        )
+        continue
+      }
+      // If both are zero-width insertions at the exact same location, merge them
+      if (
+        prev.start === current.start && prev.end === current.end && current.start === current.end
+      ) {
+        prev.replacement += current.replacement
+        continue
+      }
+    }
+    merged.push({ ...current })
+  }
+
+  // 3. Apply merged replacements in reverse order (descending by start offset)
+  merged.sort((a, b) => {
+    if (b.start !== a.start) return b.start - a.start
+    return b.end - a.end
+  })
+
+  let output = html
+  for (const rep of merged) {
+    output = output.slice(0, rep.start) + rep.replacement + output.slice(rep.end)
+  }
+  return output
+}
+
+/**
+ * Finds the offset right before the closing `>` or `/>` of a start tag,
+ * skipping any trailing whitespace before the closing characters.
+ */
+function getTagCloseOffset(
+  html: string,
+  startTagLoc: { startOffset: number; endOffset: number },
+): number {
+  let idx = startTagLoc.endOffset - 1
+  if (html[idx] === ">") {
+    idx--
+    if (html[idx] === "/") {
+      idx--
+    }
+  }
+  while (idx >= startTagLoc.startOffset && /\s/.test(html[idx])) {
+    idx--
+  }
+  return idx + 1
+}
+
+/**
+ * Rewrites the DOM using WHATWG HTML5 compliant AST parsing (parse5) with exact source offset replacements.
+ * Guarantees 0% re-serialization of unaffected markup, leaving LaTeX, MathML, SVG, comments, and layout intact.
+ */
+export async function rewriteDom(
+  html: string,
+  options: RewriteDomOptions,
+): Promise<RewriteDomResult> {
+  const extractedMap = new Map<string, ExtractedDataUriAsset>()
+  let modifiedCount = 0
+
+  const replacements: SliceReplacement[] = []
+
+  let doc: parse5.DefaultTreeAdapterMap["document"]
+  try {
+    doc = parse5.parse(html, { sourceCodeLocationInfo: true })
+  } catch {
+    return { html, extractedDataUris: [], modifiedCount: 0 }
+  }
+
+  const visitNode = async (node: parse5.DefaultTreeAdapterMap["node"]): Promise<void> => {
+    if (!("tagName" in node) || !node.sourceCodeLocation) {
+      if ("childNodes" in node && node.childNodes) {
+        for (const child of node.childNodes) {
+          await visitNode(child)
+        }
+      }
+      return
+    }
+
+    const elem = node as parse5.DefaultTreeAdapterMap["element"]
+    const startTagLoc = elem.sourceCodeLocation?.startTag
+    if (!startTagLoc) {
+      if (elem.childNodes) {
+        for (const child of elem.childNodes) {
+          await visitNode(child)
+        }
+      }
+      return
+    }
+
+    const tagName = elem.tagName.toLowerCase()
+    const tagAttrsMap = elem.sourceCodeLocation?.attrs ?? {}
+
+    // Skip if already processed by HTDR
+    if (elem.attrs.some((a) => a.name === "data-htdr-modified")) {
+      if (elem.childNodes) {
+        for (const child of elem.childNodes) {
+          await visitNode(child)
+        }
+      }
+      return
+    }
+
+    // 1. <style> tags
+    if (tagName === "style") {
+      if (elem.childNodes && elem.childNodes[0] && "value" in elem.childNodes[0]) {
+        const textNode = elem.childNodes[0] as parse5.DefaultTreeAdapterMap["textNode"]
+        const textLoc = textNode.sourceCodeLocation
+        if (textLoc) {
+          const styleText = html.slice(textLoc.startOffset, textLoc.endOffset)
+          const res = rewriteCss(styleText, {
+            cssSourceUrl: options.pageUrl,
+            isInline: true,
+            context: "stylesheet",
+            resolveRelativePath: (resolvedUrl, rawUrl) => {
+              return lookupAssetRelativePath(resolvedUrl, options.pageUrl, options.assetMap) ||
+                lookupAssetRelativePath(rawUrl, options.pageUrl, options.assetMap)
+            },
+          })
+
+          if (res.modified) {
+            modifiedCount++
+            replacements.push({
+              start: textLoc.startOffset,
+              end: textLoc.endOffset,
+              replacement: res.css,
+            })
+            const closePos = getTagCloseOffset(html, startTagLoc)
+            replacements.push({
+              start: closePos,
+              end: closePos,
+              replacement: ' data-htdr-modified="true"',
+            })
+          }
+        }
+      }
+      return
+    }
+
+    // 2. <script> tags
+    if (tagName === "script") {
+      const isInjected = elem.attrs.some((a) =>
+        a.name === "data-htdr-injected" && a.value === "true"
+      )
+      if (isInjected) {
+        return
+      }
+
+      const srcAttr = elem.attrs.find((a) => a.name === "src")
+      const typeAttr = elem.attrs.find((a) => a.name === "type")
+      const originalType = typeAttr ? typeAttr.value : ""
+      const typeLoc = tagAttrsMap["type"]
+      const srcLoc = tagAttrsMap["src"]
+
+      if (!srcAttr) {
+        // Inline script -> unconditionally neutralize
+        modifiedCount++
+        if (typeLoc) {
+          replacements.push({
+            start: typeLoc.startOffset,
+            end: typeLoc.endOffset,
+            replacement: `type="text/plain" data-htdr-modified="true" data-htdr-original-type="${
+              escapeHtmlAttr(originalType)
+            }"`,
+          })
+        } else {
+          const closePos = getTagCloseOffset(html, startTagLoc)
+          replacements.push({
+            start: closePos,
+            end: closePos,
+            replacement: ' type="text/plain" data-htdr-modified="true" data-htdr-original-type=""',
+          })
+        }
+      } else {
+        // External script -> check whitelist
+        const rawSrc = srcAttr.value
+        let absSrc = rawSrc
+        try {
+          absSrc = new URL(rawSrc, options.pageUrl).href
+        } catch {
+          // ignore
+        }
+
+        const whitelisted = isScriptWhitelisted(absSrc, options.scriptWhitelist) ||
+          isScriptWhitelisted(rawSrc, options.scriptWhitelist)
+
+        const relPath = lookupAssetRelativePath(rawSrc, options.pageUrl, options.assetMap)
+
+        if (whitelisted) {
+          if (relPath && srcLoc) {
+            modifiedCount++
+            replacements.push({
+              start: srcLoc.startOffset,
+              end: srcLoc.endOffset,
+              replacement: `src="${escapeHtmlAttr(relPath)}" data-htdr-original-src="${
+                escapeHtmlAttr(rawSrc)
+              }"`,
+            })
+            const closePos = getTagCloseOffset(html, startTagLoc)
+            replacements.push({
+              start: closePos,
+              end: closePos,
+              replacement: ' data-htdr-modified="true"',
+            })
+          }
+        } else {
+          // Neutralize author script
+          modifiedCount++
+          if (typeLoc) {
+            replacements.push({
+              start: typeLoc.startOffset,
+              end: typeLoc.endOffset,
+              replacement: `type="text/plain" data-htdr-original-type="${
+                escapeHtmlAttr(originalType)
+              }"`,
+            })
+          }
+          if (srcLoc) {
+            const newSrc = relPath || rawSrc
+            replacements.push({
+              start: srcLoc.startOffset,
+              end: srcLoc.endOffset,
+              replacement: `src="${escapeHtmlAttr(newSrc)}" data-htdr-original-src="${
+                escapeHtmlAttr(rawSrc)
+              }"`,
+            })
+          }
+          const closePos = getTagCloseOffset(html, startTagLoc)
+          if (!typeLoc) {
+            replacements.push({
+              start: closePos,
+              end: closePos,
+              replacement:
+                ' type="text/plain" data-htdr-original-type="" data-htdr-modified="true"',
+            })
+          } else {
+            replacements.push({
+              start: closePos,
+              end: closePos,
+              replacement: ' data-htdr-modified="true"',
+            })
+          }
+        }
+      }
+      return
+    }
+
+    // 3. Subresource elements (<link>, <img>, <video>, <audio>, <source>, <object>, <embed>, inline style)
+    let tagModified = false
+
+    const rewriteAttr = (attrName: string) => {
+      const attr = elem.attrs.find((a) => a.name === attrName)
+      const loc = tagAttrsMap[attrName]
+      if (!attr || !loc || !attr.value) return
+
+      const origVal = attr.value
+      const relPath = lookupAssetRelativePath(origVal, options.pageUrl, options.assetMap)
+      if (relPath) {
+        tagModified = true
+        replacements.push({
+          start: loc.startOffset,
+          end: loc.endOffset,
+          replacement: `${attrName}="${escapeHtmlAttr(relPath)}" data-htdr-original-${attrName}="${
+            escapeHtmlAttr(origVal)
+          }"`,
+        })
+      }
+    }
+
+    const rewriteSrcset = () => {
+      const srcsetAttr = elem.attrs.find((a) => a.name === "srcset")
+      const loc = tagAttrsMap["srcset"]
+      if (!srcsetAttr || !loc || !srcsetAttr.value) return
+
+      const origVal = srcsetAttr.value
+      const candidates = origVal.split(/,\s+/)
+      let srcsetModified = false
+      const rewrittenCandidates = candidates.map((cand) => {
+        const parts = cand.trim().split(/\s+/)
+        const candUrl = parts[0]
+        const relPath = lookupAssetRelativePath(candUrl, options.pageUrl, options.assetMap)
+        if (relPath) {
+          srcsetModified = true
+          parts[0] = relPath
+          return parts.join(" ")
+        }
+        return cand
+      })
+
+      if (srcsetModified) {
+        tagModified = true
+        const newSrcset = rewrittenCandidates.join(", ")
+        replacements.push({
+          start: loc.startOffset,
+          end: loc.endOffset,
+          replacement: `srcset="${escapeHtmlAttr(newSrcset)}" data-htdr-original-srcset="${
+            escapeHtmlAttr(origVal)
+          }"`,
+        })
+      }
+    }
+
+    const rewriteStyleAttr = () => {
+      const styleAttr = elem.attrs.find((a) => a.name === "style")
+      const loc = tagAttrsMap["style"]
+      if (!styleAttr || !loc || !styleAttr.value || !styleAttr.value.includes("url(")) return
+
+      const origStyle = styleAttr.value
+      const res = rewriteCss(origStyle, {
+        cssSourceUrl: options.pageUrl,
+        isInline: true,
+        context: "declarationList",
+        resolveRelativePath: (resolvedUrl, rawUrl) => {
+          return lookupAssetRelativePath(resolvedUrl, options.pageUrl, options.assetMap) ||
+            lookupAssetRelativePath(rawUrl, options.pageUrl, options.assetMap)
+        },
+      })
+
+      if (res.modified) {
+        tagModified = true
+        replacements.push({
+          start: loc.startOffset,
+          end: loc.endOffset,
+          replacement: `style="${escapeHtmlAttr(res.css)}" data-htdr-original-style="${
+            escapeHtmlAttr(origStyle)
+          }"`,
+        })
+      }
+    }
+
+    if (tagName === "link") {
+      const relAttr = elem.attrs.find((a) => a.name === "rel")
+      const rel = relAttr ? relAttr.value.toLowerCase() : ""
+      if (rel.includes("stylesheet") || rel.includes("icon")) {
+        rewriteAttr("href")
+      }
+    } else if (tagName === "img") {
+      const srcAttr = elem.attrs.find((a) => a.name === "src")
+      const loc = tagAttrsMap["src"]
+      if (srcAttr && loc && srcAttr.value) {
+        const origSrc = srcAttr.value
+        if (origSrc.startsWith("data:")) {
+          const dataResult = await processDataUri(origSrc, extractedMap)
+          if (dataResult) {
+            tagModified = true
+            replacements.push({
+              start: loc.startOffset,
+              end: loc.endOffset,
+              replacement: `src="${
+                escapeHtmlAttr(dataResult.relativePath)
+              }" data-htdr-original-src="${escapeHtmlAttr(origSrc)}"`,
+            })
+          }
+        } else {
+          rewriteAttr("src")
+        }
+      }
+      rewriteSrcset()
+    } else if (tagName === "source") {
+      rewriteAttr("src")
+      rewriteSrcset()
+    } else if (tagName === "video" || tagName === "audio" || tagName === "embed") {
+      rewriteAttr("src")
+    } else if (tagName === "object") {
+      rewriteAttr("data")
+    }
+
+    rewriteStyleAttr()
+
+    if (tagModified) {
+      modifiedCount++
+      const closePos = getTagCloseOffset(html, startTagLoc)
+      replacements.push({
+        start: closePos,
+        end: closePos,
+        replacement: ' data-htdr-modified="true"',
+      })
+    }
+
+    if (elem.childNodes) {
+      for (const child of elem.childNodes) {
+        await visitNode(child)
+      }
+    }
+  }
+
+  await visitNode(doc)
+
+  let output = applySliceReplacements(html, replacements)
+
+  // 4. Inject Highwire Press metadata into <head>
+  output = injectHighwireMetadata(output, options.metadata)
+
+  // 5. Inject portable scripts before </body>
+  output = injectPortableScripts(output)
+
+  return {
+    html: output,
+    extractedDataUris: Array.from(extractedMap.values()),
+    modifiedCount,
+  }
+}

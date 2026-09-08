@@ -14,6 +14,7 @@ import {
   findSharedAssetByHash,
   isSharedAsset,
   linkOrCopyAsset,
+  readAssetsJson,
   resolveAssetExtension,
   saveSharedAsset,
   updateAssetsJson,
@@ -30,6 +31,53 @@ import {
 } from "../shared/types.ts"
 import { readHtdrDataFile, serializeHtdrData } from "./storage.ts"
 import { extractCanonicalUrlFromHtml, extractDocumentMetadata } from "./metadata.ts"
+import { loadSettings } from "./settings.ts"
+import { computeCssRelativePath, extractCssUrls, rewriteCss } from "./css_rewrite.ts"
+import { lookupAssetRelativePath, rewriteDom } from "./dom_rewrite.ts"
+
+/**
+ * Resolves a clean, filesystem-safe filename for document-specific assets.
+ * Preserves original natural filenames (e.g. "performance.png"), falling back to
+ * <hash>_<filename> on collision, or <hash>.<ext> for anonymous assets.
+ */
+export function resolveDocAssetFilename(
+  urlOrName: string | undefined,
+  hash: string,
+  ext: string,
+  usedFilenames: Set<string>,
+): string {
+  let baseName = ""
+  if (urlOrName) {
+    try {
+      const clean = urlOrName.startsWith("http")
+        ? new URL(urlOrName).pathname
+        : urlOrName.split(/[?#]/)[0]
+      const parts = clean.split("/").filter((p) => p.length > 0)
+      if (parts.length > 0) {
+        baseName = parts[parts.length - 1]
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // If baseName is invalid or contains path separators or has no extension, fallback
+  if (!baseName || baseName.includes("\\") || baseName.length < 2) {
+    baseName = `${hash}${ext}`
+  } else if (!baseName.includes(".")) {
+    baseName += ext
+  }
+
+  // Disambiguate on collision
+  if (!usedFilenames.has(baseName)) {
+    usedFilenames.add(baseName)
+    return baseName
+  }
+
+  const disambiguated = `${hash}_${baseName}`
+  usedFilenames.add(disambiguated)
+  return disambiguated
+}
 
 export interface UploadedBlobItem {
   hash?: string
@@ -143,6 +191,11 @@ export class IngestionService {
       }
     }
 
+    const settings = await loadSettings(this.archiveDir)
+    const assetMap = new Map<string, string>()
+    const usedDocFilenames = new Set<string>()
+    const cssFilesToProcess: Array<{ path: string; sourceUrl?: string; isShared: boolean }> = []
+
     try {
       // 1. Process uploaded blobs (multipart parts or JSON blobs)
       const blobsToProcess: UploadedBlobItem[] = []
@@ -204,15 +257,47 @@ export class IngestionService {
           const targetPath = join(stagingSharedDir, savedCasFilename)
           await linkOrCopyAsset(sourceCasPath, targetPath)
 
+          assetMap.set(savedCasFilename, `./shared_assets/${savedCasFilename}`)
           if (manifestItem?.url) {
             newAssetsJsonEntries[manifestItem.url] = savedCasFilename
+            assetMap.set(manifestItem.url, `./shared_assets/${savedCasFilename}`)
+          }
+          if (name) {
+            assetMap.set(name, `./shared_assets/${savedCasFilename}`)
+          }
+          if (savedCasFilename.endsWith(".css")) {
+            cssFilesToProcess.push({
+              path: targetPath,
+              sourceUrl: manifestItem?.url,
+              isShared: true,
+            })
           }
         } else {
           // Document-specific asset
-          const filename = name && !name.includes("/") && !name.includes("\\")
-            ? name
-            : `${hash}${ext}`
-          await Deno.writeFile(join(stagingAssetsDir, filename), blob.data)
+          const filename = resolveDocAssetFilename(
+            name || manifestItem?.name || manifestItem?.url,
+            hash,
+            ext,
+            usedDocFilenames,
+          )
+          const targetPath = join(stagingAssetsDir, filename)
+          await Deno.writeFile(targetPath, blob.data)
+
+          const relPath = `./assets/${filename}`
+          assetMap.set(filename, relPath)
+          if (manifestItem?.url) {
+            assetMap.set(manifestItem.url, relPath)
+          }
+          if (name) {
+            assetMap.set(name, relPath)
+          }
+          if (filename.endsWith(".css")) {
+            cssFilesToProcess.push({
+              path: targetPath,
+              sourceUrl: manifestItem?.url,
+              isShared: false,
+            })
+          }
         }
       }
 
@@ -226,6 +311,19 @@ export class IngestionService {
           const targetPath = join(stagingSharedDir, existingFilename)
           await linkOrCopyAsset(sourceCasPath, targetPath)
           newAssetsJsonEntries[item.url] = existingFilename
+
+          assetMap.set(item.url, `./shared_assets/${existingFilename}`)
+          assetMap.set(existingFilename, `./shared_assets/${existingFilename}`)
+          if (item.name) {
+            assetMap.set(item.name, `./shared_assets/${existingFilename}`)
+          }
+          if (existingFilename.endsWith(".css")) {
+            cssFilesToProcess.push({
+              path: targetPath,
+              sourceUrl: item.url,
+              isShared: true,
+            })
+          }
         } else if (item.url && /^https?:\/\//i.test(item.url)) {
           // Fallback fetcher for secondary subresources or missing blobs
           try {
@@ -248,14 +346,154 @@ export class IngestionService {
                 const targetPath = join(stagingSharedDir, savedCasFilename)
                 await linkOrCopyAsset(sourceCasPath, targetPath)
                 newAssetsJsonEntries[item.url] = savedCasFilename
+
+                assetMap.set(item.url, `./shared_assets/${savedCasFilename}`)
+                assetMap.set(savedCasFilename, `./shared_assets/${savedCasFilename}`)
+                if (item.name) {
+                  assetMap.set(item.name, `./shared_assets/${savedCasFilename}`)
+                }
+                if (savedCasFilename.endsWith(".css")) {
+                  cssFilesToProcess.push({
+                    path: targetPath,
+                    sourceUrl: item.url,
+                    isShared: true,
+                  })
+                }
               } else {
-                const filename = item.name || `${hash}${ext}`
-                await Deno.writeFile(join(stagingAssetsDir, filename), buffer)
+                const filename = resolveDocAssetFilename(
+                  item.name || item.url,
+                  hash,
+                  ext,
+                  usedDocFilenames,
+                )
+                const targetPath = join(stagingAssetsDir, filename)
+                await Deno.writeFile(targetPath, buffer)
+
+                const relPath = `./assets/${filename}`
+                assetMap.set(item.url, relPath)
+                if (item.name) {
+                  assetMap.set(item.name, relPath)
+                }
+                if (filename.endsWith(".css")) {
+                  cssFilesToProcess.push({
+                    path: targetPath,
+                    sourceUrl: item.url,
+                    isShared: false,
+                  })
+                }
               }
             }
           } catch (err) {
             console.warn(`[htdr] Fallback fetch failed for ${item.url}:`, err)
           }
+        }
+      }
+
+      // Secondary subresources in CSS & CSS AST rewriting (Copy-on-Write)
+      const existingAssetsJson = await readAssetsJson(this.archiveDir)
+
+      for (const cssEntry of cssFilesToProcess) {
+        try {
+          const cssText = await Deno.readTextFile(cssEntry.path)
+          const discovered = extractCssUrls(cssText, cssEntry.sourceUrl)
+          for (const disc of discovered) {
+            if (!assetMap.has(disc.resolvedUrl) && !assetMap.has(disc.rawUrl)) {
+              let casFilename = newAssetsJsonEntries[disc.resolvedUrl] ||
+                existingAssetsJson[disc.resolvedUrl] ||
+                null
+
+              if (casFilename) {
+                const sourcePath = join(this.archiveDir, ".shared_assets", casFilename)
+                try {
+                  const stat = await Deno.stat(sourcePath)
+                  if (stat.isFile) {
+                    const targetPath = join(stagingSharedDir, casFilename)
+                    await linkOrCopyAsset(sourcePath, targetPath)
+                    assetMap.set(disc.resolvedUrl, `./shared_assets/${casFilename}`)
+                    assetMap.set(disc.rawUrl, `./shared_assets/${casFilename}`)
+                  } else {
+                    casFilename = null
+                  }
+                } catch {
+                  casFilename = null
+                }
+              }
+
+              if (!casFilename && /^https?:\/\//i.test(disc.resolvedUrl)) {
+                try {
+                  const resp = await fetch(disc.resolvedUrl, { signal: AbortSignal.timeout(15000) })
+                  if (resp.ok) {
+                    const buf = new Uint8Array(await resp.arrayBuffer())
+                    const h = await computeHash16(buf)
+                    const mime = resp.headers.get("content-type") || undefined
+                    const ext = resolveAssetExtension(mime, buf, disc.resolvedUrl)
+                    const isShared = isSharedAsset({
+                      contentType: mime,
+                      size: buf.byteLength,
+                      urlOrName: disc.resolvedUrl,
+                    })
+
+                    if (isShared) {
+                      casFilename = await saveSharedAsset(this.archiveDir, h, ext, buf)
+                      const sourcePath = join(this.archiveDir, ".shared_assets", casFilename)
+                      const targetPath = join(stagingSharedDir, casFilename)
+                      await linkOrCopyAsset(sourcePath, targetPath)
+                      newAssetsJsonEntries[disc.resolvedUrl] = casFilename
+                      assetMap.set(disc.resolvedUrl, `./shared_assets/${casFilename}`)
+                      assetMap.set(disc.rawUrl, `./shared_assets/${casFilename}`)
+                    } else {
+                      const docFilename = resolveDocAssetFilename(
+                        disc.resolvedUrl,
+                        h,
+                        ext,
+                        usedDocFilenames,
+                      )
+                      await Deno.writeFile(join(stagingAssetsDir, docFilename), buf)
+                      assetMap.set(disc.resolvedUrl, `./assets/${docFilename}`)
+                      assetMap.set(disc.rawUrl, `./assets/${docFilename}`)
+                    }
+                  }
+                } catch (err) {
+                  console.warn(
+                    `[htdr] Secondary CSS subresource fetch failed for ${disc.resolvedUrl}:`,
+                    err,
+                  )
+                }
+              }
+            }
+          }
+
+          const rewriteRes = rewriteCss(cssText, {
+            cssSourceUrl: cssEntry.sourceUrl,
+            isInline: false,
+            resolveRelativePath: (resolvedUrl, rawUrl) => {
+              const docRelPath = lookupAssetRelativePath(
+                resolvedUrl,
+                cssEntry.sourceUrl || params.url,
+                assetMap,
+              ) ||
+                lookupAssetRelativePath(
+                  rawUrl,
+                  cssEntry.sourceUrl || params.url,
+                  assetMap,
+                )
+              if (!docRelPath) return null
+              const cssDir = cssEntry.isShared ? "shared_assets" : "assets"
+              return computeCssRelativePath(docRelPath, cssDir)
+            },
+          })
+
+          if (rewriteRes.modified) {
+            // Copy-on-Write: remove hardlink first so master CAS file in .shared_assets is not modified
+            try {
+              await Deno.remove(cssEntry.path)
+            } catch {
+              // ignore
+            }
+            await Deno.writeTextFile(cssEntry.path, rewriteRes.css)
+          }
+        } catch (err) {
+          console.warn(`[htdr] Could not rewrite CSS file ${cssEntry.path}:`, err)
         }
       }
 
@@ -294,9 +532,23 @@ export class IngestionService {
         join(stagingDir, HTDR_DATA_JS_FILE),
         serializeHtdrData(htdrData),
       )
+
+      // DOM Rewriting & synthetic provenance auditing
+      const domResult = await rewriteDom(params.html, {
+        pageUrl: params.url,
+        metadata: htdrData.metadata,
+        assetMap,
+        scriptWhitelist: settings.scriptWhitelist,
+      })
+
+      // Save any extracted large data: URIs to assets/
+      for (const extracted of domResult.extractedDataUris) {
+        await Deno.writeFile(join(stagingAssetsDir, extracted.filename), extracted.data)
+      }
+
       await Deno.writeTextFile(
         join(stagingDir, INDEX_HTML_FILE),
-        params.html,
+        domResult.html,
       )
 
       // 6. Update assets.json atomically if new mappings exist
