@@ -9,7 +9,8 @@
     "lint": "deno lint",
     "fmt": "deno fmt",
     "check": "deno check src/**/*.ts tests/**/*.ts",
-    "compile": "deno compile --allow-net --allow-read --allow-write --allow-env --output htdr src/daemon/main.ts"
+    "compile": "deno compile --allow-net --allow-read --allow-write --allow-env --output htdr src/daemon/main.ts",
+    "build:connector": "deno run --allow-read --allow-write --allow-env --allow-run scripts/build_connector.ts"
   },
   "imports": {
     "@hono/hono": "jsr:@hono/hono@^4.7.0",
@@ -21,11 +22,18 @@
     "@std/path": "jsr:@std/path@^1.0.8",
     "css-tree": "npm:css-tree@^2.3.1",
     "esbuild": "npm:esbuild@^0.24.2",
+    "happy-dom": "npm:happy-dom@^20.14.6",
     "parse5": "npm:parse5@^8.0.1",
     "preact": "npm:preact@^10.26.4"
   },
   "compilerOptions": {
     "strict": true,
+    "lib": [
+      "deno.ns",
+      "dom",
+      "dom.iterable",
+      "dom.asynciterable"
+    ],
     "jsx": "react-jsx",
     "jsxImportSource": "preact"
   },

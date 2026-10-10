@@ -184,10 +184,12 @@ export class IngestionService {
 
     const newAssetsJsonEntries: Record<string, string> = {}
     const manifest = params.assetManifest ?? []
-    const manifestMap = new Map<string, PreflightAssetManifestItem>()
+    const manifestItemsByHash = new Map<string, PreflightAssetManifestItem[]>()
     for (const item of manifest) {
       if (item.hash) {
-        manifestMap.set(item.hash, item)
+        const list = manifestItemsByHash.get(item.hash) || []
+        list.push(item)
+        manifestItemsByHash.set(item.hash, list)
       }
     }
 
@@ -236,16 +238,17 @@ export class IngestionService {
         processedHashes.add(hash)
 
         // Manifest lookup for url or content-type hints
-        const manifestItem = manifestMap.get(hash)
-        const contentType = blob.contentType || manifestItem?.contentType
-        const name = blob.name || manifestItem?.name
+        const matchingItems = manifestItemsByHash.get(hash) || []
+        const firstItem = matchingItems[0]
+        const contentType = blob.contentType || firstItem?.contentType
+        const name = blob.name || firstItem?.name
         const ext = resolveAssetExtension(contentType, blob.data, name)
         const size = blob.data.byteLength
 
         const isShared = isSharedAsset({
           contentType,
           size,
-          urlOrName: name || manifestItem?.url,
+          urlOrName: name || firstItem?.url,
           isCanvasOrBlob: name?.startsWith("blob_") || name?.startsWith("canvas_"),
         })
 
@@ -258,9 +261,11 @@ export class IngestionService {
           await linkOrCopyAsset(sourceCasPath, targetPath)
 
           assetMap.set(savedCasFilename, `./shared_assets/${savedCasFilename}`)
-          if (manifestItem?.url) {
-            newAssetsJsonEntries[manifestItem.url] = savedCasFilename
-            assetMap.set(manifestItem.url, `./shared_assets/${savedCasFilename}`)
+          for (const item of matchingItems) {
+            if (item.url) {
+              newAssetsJsonEntries[item.url] = savedCasFilename
+              assetMap.set(item.url, `./shared_assets/${savedCasFilename}`)
+            }
           }
           if (name) {
             assetMap.set(name, `./shared_assets/${savedCasFilename}`)
@@ -268,14 +273,14 @@ export class IngestionService {
           if (savedCasFilename.endsWith(".css")) {
             cssFilesToProcess.push({
               path: targetPath,
-              sourceUrl: manifestItem?.url,
+              sourceUrl: firstItem?.url,
               isShared: true,
             })
           }
         } else {
           // Document-specific asset
           const filename = resolveDocAssetFilename(
-            name || manifestItem?.name || manifestItem?.url,
+            name || firstItem?.name || firstItem?.url,
             hash,
             ext,
             usedDocFilenames,
@@ -285,8 +290,10 @@ export class IngestionService {
 
           const relPath = `./assets/${filename}`
           assetMap.set(filename, relPath)
-          if (manifestItem?.url) {
-            assetMap.set(manifestItem.url, relPath)
+          for (const item of matchingItems) {
+            if (item.url) {
+              assetMap.set(item.url, relPath)
+            }
           }
           if (name) {
             assetMap.set(name, relPath)
@@ -294,7 +301,7 @@ export class IngestionService {
           if (filename.endsWith(".css")) {
             cssFilesToProcess.push({
               path: targetPath,
-              sourceUrl: manifestItem?.url,
+              sourceUrl: firstItem?.url,
               isShared: false,
             })
           }

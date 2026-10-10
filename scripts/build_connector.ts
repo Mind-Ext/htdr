@@ -1,0 +1,53 @@
+/**
+ * Builds the htdr browser connector userscript using esbuild.
+ * Emits dist/htdr-connector.user.js with Tampermonkey/Violentmonkey headers.
+ */
+
+import * as esbuild from "esbuild"
+import { ensureDir } from "@std/fs"
+import { dirname, fromFileUrl, join } from "@std/path"
+
+const USERSCRIPT_BANNER = `// ==UserScript==
+// @name         htdr Connector
+// @namespace    https://github.com/htdr/htdr
+// @version      0.1.0
+// @description  High-fidelity 1-click web paper archiver & deduplicator for htdr
+// @match        *://*/*
+// @noframes
+// @grant        GM_xmlhttpRequest
+// @grant        GM_registerMenuCommand
+// @connect      127.0.0.1
+// @connect      localhost
+// @connect      *
+// @run-at       document-end
+// ==/UserScript==
+`
+
+async function build() {
+  const currentDir = dirname(fromFileUrl(import.meta.url))
+  const projectRoot = join(currentDir, "..")
+  const distDir = join(projectRoot, "dist")
+  await ensureDir(distDir)
+
+  const entryPoint = join(projectRoot, "src/connector/index.ts")
+  const outfile = join(distDir, "htdr-connector.user.js")
+
+  console.log(`[htdr] Building connector userscript: ${entryPoint} -> ${outfile}`)
+
+  await esbuild.build({
+    entryPoints: [entryPoint],
+    bundle: true,
+    outfile,
+    format: "iife",
+    banner: { js: USERSCRIPT_BANNER },
+    target: "es2022",
+    minify: false,
+  })
+
+  await esbuild.stop()
+  console.log(`[htdr] Successfully built ${outfile}`)
+}
+
+if (import.meta.main) {
+  await build()
+}
