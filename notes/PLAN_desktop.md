@@ -1,57 +1,70 @@
-# `htdr` Desktop Architecture & Distribution (`deno desktop`)
+# `htdr` CLI Daemon & Desktop Architecture (v1 Node CLI & v2 Tauri Tray Shell)
 
-This document outlines the desktop runtime, system tray lifecycle, native launcher integration, distribution formats, and auto-update mechanism using `deno desktop` (Deno 2.9+).
-
----
-
-## 1. Dual-Mode Desktop Lifecycle
-
-A single compiled binary serves two operational roles:
-* **CLI Utility Mode:** When invoked with arguments (`htdr prune`, `htdr init`), executes the command synchronously and exits immediately (`Deno.exit(0)`) with zero GUI overhead.
-* **Background Tray Daemon:** Default when launched without arguments. Binds `127.0.0.1:23742` and places an icon in the OS system tray (`Deno.Tray`). Falls back to headless server mode if no display server is detected.
-
-Reading and UI remain 100% inside the user's primary web browser (`http://127.0.0.1:23742/read/:docId/`).
+This document outlines the two-stage runtime, CLI lifecycle, OS service integration, and v2 native system tray packaging for `htdr` on Node.js (≥ 24 LTS).
 
 ---
 
-## 2. Packaging & Distribution Matrix
+## 1. Two-Stage Distribution Strategy
 
-`deno desktop` cross-compiles from any host into native distribution packages:
+Following the migration from Deno to Node.js ([`PLAN_migration.md`](./PLAN_migration.md)), desktop and CLI execution is split into two cleanly decoupled stages:
 
-| Platform | Format | Integration & Behavior |
-| :--- | :--- | :--- |
-| **macOS** | `htdr.app` | Standard bundle. Set `LSUIElement=true` in `Info.plist` so it lives in the menu bar without cluttering the Dock. (`.dmg` built via macOS CI). |
-| **Windows** | `htdr.msi` | Built in pure Rust on any host. Installs to `%ProgramFiles%`, registers Start Menu shortcut and uninstaller. |
-| **Linux** | App Directory | Standalone folder (`htdr` + `libdenort.so`). Ideal for lightweight user-space installation. |
+1. **v1 (Immediate Scope — Headless CLI Daemon):** A single `esbuild` ESM bundle (`dist/daemon.mjs` ~2 MB) executed by Node.js. It runs as a local HTTP server (`htdr serve`) or synchronous CLI utility (`htdr init`, `htdr prune`, `htdr inject`).
+2. **v2 (Phase 4 / Post-MVP — Native Tray Supervisor):** A minimal windowless Tauri v2 shell that spawns the v1 Node daemon as a sidecar process, watches `/api/health`, and provides a native system tray / menu bar icon, launch-on-startup toggle, and Ed25519-signed auto-updates.
 
----
-
-## 3. Installation & OS Launcher Integration (User-Level, No Sudo)
-
-### 1. Unified POSIX Installation Script (`install.sh`)
-A single `curl -fsSL https://releases.htdr.org/install.sh | bash` script handles Linux and macOS without root:
-* **macOS:** Extracts `htdr.app` directly into `~/Applications/`, runs `xattr -d com.apple.quarantine` to prevent Gatekeeper warnings, and symlinks `htdr` into `~/.local/bin/` for terminal access.
-* **Linux (Immutable-Friendly):** Extracts into `~/.local/share/htdr/`, symlinks `~/.local/bin/htdr`, and writes `~/.local/share/applications/htdr.desktop`. Avoids persistent FUSE mounts, multi-mount CLI collisions (`htdr prune`), root privileges, and ostree layering reboots.
-
-### 2. Windows: Native `.msi` is Sufficient
-A separate PowerShell script is unnecessary on Windows because `.msi` covers both worlds:
-* **GUI Users:** Standard double-click install wizard; automatically creates Start Menu shortcuts and uninstaller.
-* **CLI / Automation:** Supports silent command-line installation (`msiexec /i htdr.msi /quiet`) directly from the downloaded release, avoiding PowerShell execution policy hurdles.
+Reading, annotation, and library settings remain 100% inside the user's primary web browser (`http://127.0.0.1:23742/read/:docId/`).
 
 ---
 
-## 4. Binary-Diff Auto-Update (`Deno.autoUpdate`)
+## 2. v1 Architecture: Node CLI & Headless Daemon
 
-Background updates use Deno's native differential updater:
-* **Differential Patches (`bsdiff`):** Downloads compact patch files (hundreds of KB) instead of full binaries. Verified against SHA-256 hashes and optional Ed25519 manifest signatures.
-* **In-Place Staging:** Staged alongside the running dylib/so without interrupting active reader sessions. Swapped atomically on app restart.
-* **Self-Healing Rollback:** If a newly staged version crashes on boot (missing `.update-ok` sentinel), the launcher automatically reverts to `.backup`.
-* **Platform Support:** Fully operational on macOS `.app` and Linux directories. Windows in-place DLL replacement is planned for a future release.
+### 1. Unified ESM Bundle (`dist/daemon.mjs`)
+* Built with `esbuild` (`--bundle --platform=node --format=esm --outfile=dist/daemon.mjs`) with a `#!/usr/bin/env node` shebang and `createRequire(import.meta.url)` shim.
+* Inlines all runtime JS dependencies (`hono`, `@hono/node-server`, `parse5`, `css-tree`) so the bundle runs with **zero `node_modules` at runtime**.
+* Exposed as `"bin": { "htdr": "./dist/daemon.mjs" }` in `package.json` and wrapped by thin `htdr` (POSIX sh) / `htdr.cmd` (Windows) scripts in release archives.
+
+### 2. Dual Operational Modes (`src/daemon/main.ts`)
+* **Daemon Server Mode (`htdr` or `htdr serve`):**
+  * Binds strictly to `127.0.0.1:23742` (with automatic bind-and-retry port fallback).
+  * Scavenges orphaned `.staging_*` and `.trash_*` directories on startup.
+* **CLI Utility Mode (`htdr init`, `htdr prune`, `htdr inject <path> [docId]`):**
+  * Executes synchronously and exits (`process.exit(0)`) with zero background overhead.
+
+### 3. Background Autostart (v1 User-Level Services)
+* **Linux:** Standard `systemd --user` unit (`~/.config/systemd/user/htdr.service`).
+* **macOS:** Standard LaunchAgent plist (`~/Library/LaunchAgents/org.htdr.daemon.plist`).
+* **Windows:** Windows Startup folder shortcut or Task Scheduler entry.
+
+---
+
+## 3. v2 Architecture: Native Tray Supervisor (Tauri v2)
+
+For macOS and Windows users expecting a 1-click app bundle with a system tray / menu bar icon:
+
+* **Windowless Supervisor:** Tauri v2 runs without a WebView window (`LSUIElement=true` on macOS so it lives in the menu bar without cluttering the Dock).
+* **Sidecar Lifecycle:** Spawns `node dist/daemon.mjs serve` as a managed child process, polls `/api/health`, and cleanly terminates it on Quit.
+* **Tray Menu Controls:**
+  * `Open Library in Browser` (`http://127.0.0.1:23742/`)
+  * `Open Archive Folder` (`~/htdr-library`)
+  * `Launch on Startup` (via `tauri-plugin-autostart`)
+  * `Check for Updates...` (via `tauri-plugin-updater` using free Ed25519 minisign signatures)
+  * `Quit`
+* **Zero Daemon Changes:** Because the v1 daemon is a clean HTTP service on `127.0.0.1`, attaching the Tauri supervisor in v2 requires zero modifications to `src/daemon/`.
+
+---
+
+## 4. Packaging & Distribution Matrix
+
+| Stage | Platform | Format | Integration & Behavior |
+| :--- | :--- | :--- | :--- |
+| **v1 (CLI)** | All (Linux / macOS / Windows) | `pnpm` / `npm` global link or `dist/` tarball | Runs on system Node ≥ 24 (`htdr serve`, `htdr prune`, `htdr init`). |
+| **v2 (Desktop)** | **macOS** | `htdr.dmg` / `htdr.app` | Menu bar app (`LSUIElement=true`) bundling Node sidecar + `dist/`. |
+| **v2 (Desktop)** | **Windows** | `htdr-setup.exe` / `.msi` | NSIS / WiX installer bundling Node sidecar + `dist/`, Start Menu & tray icon. |
+| **v2 (Desktop)** | **Linux** | `.deb` / `.rpm` / `AppImage` | Native package or user-space tarball in `~/.local/share/htdr/`. |
 
 ---
 
 ## 5. Cross-Platform Testing Strategy
 
-* **CI Matrix:** GitHub Actions running `deno test` across `ubuntu-latest`, `windows-latest`, and `macos-latest`.
-* **Interactive macOS Debugging:** Use `mxschmitt/action-tmate` in GitHub Actions for live SSH access to real Mac environments.
-* **Local Verification:** Pure path and URL sanitization tests run platform-agnostically on Linux; VM testing (Quickemu / VMware) for full kernel fidelity.
+* **CI Matrix:** GitHub Actions running `pnpm fmt:check && pnpm lint && pnpm check && pnpm test` across `ubuntu-latest`, `windows-latest`, and `macos-latest` on Node 24+.
+* **Interactive macOS Debugging:** Use `mxschmitt/action-tmate` in GitHub Actions for live SSH access to real Mac environments when needed.
+* **Local Verification:** Pure path, CAS hardlink/copy fallback, and URL sanitization tests run platform-agnostically on Linux; VM testing (Quickemu / VMware) for full OS fidelity.

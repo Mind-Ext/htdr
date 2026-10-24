@@ -146,7 +146,7 @@ Captured Webpage URL
   `<link rel="stylesheet">` loaded from another origin (throws `SecurityError`).
 - **Solution:**
   - The userscript collects the `<link rel="stylesheet" href="...">` URLs from the DOM.
-  - The daemon fetches the raw stylesheet text directly over HTTP (zero CORS restrictions in Deno
+  - The daemon fetches the raw stylesheet text directly over HTTP (zero CORS restrictions in the Node
     backend), parses the AST using a CSS parser, and extracts all nested `@font-face`, `@import`,
     and `url(...)` declarations.
   - Alternatively, the userscript can fetch the CSS text using `GM_xmlhttpRequest` (which runs in
@@ -213,7 +213,7 @@ Captured Webpage URL
 - **Philosophy:** Regex is insufficient for CSS rewriting due to bare string `@import "style.css"`,
   comments containing URLs, and escaped parentheses in image paths.
 - **Solution:**
-  - The daemon uses the lightweight CSS AST parser `css-tree` (`npm:css-tree`) to accurately discover and
+  - The daemon uses the lightweight CSS AST parser `css-tree` to accurately discover and
     rewrite all `@import`, `@font-face`, and `url(...)` declarations without string collision risks.
 
 ### 8. Third-Party JavaScript Handling (Whitelist / Default-Block Policy)
@@ -482,8 +482,8 @@ interface IngestResponse {
 | Component                               | Source Location / Output                                                   | Responsibility                                                                                             | Tech / API                                                  |
 | :-------------------------------------- | :------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------- |
 | **Userscript Connector**               | `src/connector/` $\rightarrow$ `dist/htdr-connector.user.js`               | DOM snapshotting, canvas rasterization, metadata extraction, preflight check, session blob capture         | Tampermonkey / Violentmonkey (`GM_xmlhttpRequest`)          |
-| **Daemon Ingestion & Preflight APIs**   | `src/daemon/routes/ingest.ts`, `preflight.ts`                              | Fast 16-hex hash lookup, receives DOM + blobs, runs atomic staging swap                                    | Deno HTTP Server (`assets.json` CAS Map)                    |
-| **Daemon Fallback Fetcher**            | `src/daemon/ingest/`                                                       | Async fetcher for secondary CSS subresources (`@import`, deep fonts) or client-failed fetches             | Deno `fetch()` with connection pooling & timeouts           |
-| **CSS Parser & Rewriter**               | `src/daemon/ingest/css.ts`                                                 | AST traversal of CSS files to rewrite `@import`, `@font-face`, and `url(...)`                              | `css-tree` (`npm:css-tree`) in Deno                         |
-| **CAS Store & Hardlinker**              | `src/daemon/storage/`                                                      | 16-hex SHA-256 CAS deduplication + named static `htdr-reader.js` in `.shared_assets/` & doc hardlinks        | Deno `crypto.subtle.digest` & `Deno.link` / `Deno.copyFile` |
+| **Daemon Ingestion & Preflight APIs**   | `src/daemon/routes/ingest.ts`                                              | Fast 16-hex hash lookup, receives DOM + blobs, runs atomic staging swap                                    | Node HTTP Server (`hono`, `assets.json` CAS Map)            |
+| **Daemon Fallback Fetcher**            | `src/daemon/ingest_service.ts`                                             | Async fetcher for secondary CSS subresources (`@import`, deep fonts) or client-failed fetches             | Node `fetch()` with connection pooling & timeouts           |
+| **CSS Parser & Rewriter**               | `src/daemon/css_rewrite.ts`                                                | AST traversal of CSS files to rewrite `@import`, `@font-face`, and `url(...)`                              | `css-tree` in Node                                          |
+| **CAS Store & Hardlinker**              | `src/daemon/cas.ts`                                                        | 16-hex SHA-256 CAS deduplication + named static `htdr-reader.js` in `.shared_assets/` & doc hardlinks        | `crypto.subtle.digest` & `node:fs/promises` `link`/`copyFile` |
 | **Shared Data Contracts**               | `src/shared/types.ts`                                                      | Shared DTO interfaces (`PreflightRequest`, `IngestMetadataPart`, `IngestResponse`, `W3CAnnotation`)        | TypeScript Contracts                                        |

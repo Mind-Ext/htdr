@@ -66,10 +66,10 @@
                         │
  ┌──────────────────────▼───────────────────────┐
  │              Local htdr Daemon               │
- │             (Deno HTTP Server)               │
+ │             (Node HTTP Server)               │
  └──────────────┬───────────────────────────────┘
                 │
-Atomic File I/O │ Deno.watchFs()
+Atomic File I/O │ fs.watch() (dir-level, debounced)
 (.tmp + rename) │ (Detects external file edits)
                 │
  ┌──────────────▼───────────────────────────────┐
@@ -103,7 +103,7 @@ Atomic File I/O │ Deno.watchFs()
 
 ## 5. Live Synchronization & Error Resilience
 
-- **Hot Reloading via `Deno.watchFs`:** The daemon monitors `settings.json` for disk changes. When
+- **Hot Reloading via `fs.watch`:** The daemon monitors the library directory for changes to `settings.json` (watching the parent directory with debounce so atomic editor saves via rename are caught reliably). When
   modified externally, the daemon invalidates cached settings and dispatches a sync event via
   `BroadcastChannel("htdr_settings_sync")`, dynamically refreshing CSS variables in all open reader
   tabs without a page reload.

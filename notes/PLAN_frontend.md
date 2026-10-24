@@ -44,19 +44,19 @@ via settings and the in-text toolbar:
 
 ---
 
-## 3. Technology Stack & The Deno 2 TSX Advantage
+## 3. Technology Stack: Preact + Signals
 
-### Why Preact + Signals in Deno 2?
+### Why Preact + Signals?
 
 | Criteria                  | Preact + Signals                      | Svelte 5                               | Vanilla TS          |
 | :------------------------ | :------------------------------------ | :------------------------------------- | :------------------ |
 | **Runtime Overhead**      | **~3–4 KB**                           | ~15–25 KB                              | 0 KB                |
-| **Deno 2 Integration**    | **Native Zero-Config TSX**            | Requires external compiler/Vite plugin | Native TS           |
+| **TypeScript / esbuild**  | **Native Zero-Config TSX**            | Requires external compiler/Vite plugin | Native TS           |
 | **Reactivity Model**      | **Fine-grained Signals**              | Runes (`$state`)                       | Manual event bus    |
 | **Shadow DOM Support**    | **Native `render(<App />, shadow)`**  | Custom Element wrappers                | Manual DOM creation |
 | **Component Reusability** | **Shared across paper & `/settings`** | Shared across paper & `/settings`      | High boilerplate    |
 
-Configuration in `deno.json`:
+Configuration in `tsconfig.json`:
 
 ```json
 {
@@ -222,12 +222,12 @@ export const filteredAnnotations = computed(() => {
 
 With `esbuild` in place, we **eliminate manual vendoring** of Recogito in `src/static/recogito/`.
 
-- Managed directly as standard npm packages in `deno.json`:
+- Managed directly as standard npm packages in `package.json`:
   ```json
-  "imports": {
-    "@recogito/text-annotator": "npm:@recogito/text-annotator@^4.2.5",
-    "preact": "npm:preact@^10.26.4",
-    "@preact/signals": "npm:@preact/signals@^2.0.1"
+  "dependencies": {
+    "@recogito/text-annotator": "^4.3.0",
+    "preact": "^10.26.4",
+    "@preact/signals": "^2.0.1"
   }
   ```
 - Standard typed ES imports in source files:
@@ -239,16 +239,16 @@ With `esbuild` in place, we **eliminate manual vendoring** of Recogito in `src/s
   } from "@recogito/text-annotator"
   ```
 - **Benefits:**
-  - Upgrades and security patches are handled cleanly via semantic versioning and `deno.lock`.
+  - Upgrades and security patches are handled cleanly via semantic versioning and `pnpm-lock.yaml`.
   - Zero global `window.RecogitoJS` pollution.
   - Tree-shaking and automated dead-code elimination.
 
-### 2. On-Demand Startup Bundler (`npm:esbuild` in Deno):
+### 2. Prebuilt Reader Bundle (`dist/htdr-reader.js` via `esbuild`):
 
-- Fast execution time (~15ms).
+- Built at build time via `pnpm build:reader` (~15ms), so `esbuild` remains a dev-only dependency.
 - Packages `src/reader/index.tsx` + Preact + Recogito + Shadow DOM CSS into
   `dist/htdr-reader.js`.
-- **Portable Offline-First Ingestion:** During paper ingestion, `htdr-reader.js` is placed into
+- **Portable Offline-First Ingestion:** During paper ingestion, `htdr-reader.js` is copied from `dist/htdr-reader.js` into
   `.shared_assets/htdr-reader.js` and hardlinked into `documents/<docId>/shared_assets/htdr-reader.js`.
   `index.html` permanently bakes:
   ```html
@@ -256,7 +256,7 @@ With `esbuild` in place, we **eliminate manual vendoring** of Recogito in `src/s
   <script src="./shared_assets/htdr-reader.js" data-htdr-injected="true"></script>
   ```
   This guarantees 100% offline portability when opened directly via `file:///` or uploaded to a static host.
-- **Live Serving & Disk Updates:** On startup / update, the daemon writes the latest compiled `htdr-reader.js` to
+- **Live Serving & Disk Updates:** On startup / update, the daemon ensures the latest compiled `dist/htdr-reader.js` is written to
   `.shared_assets/htdr-reader.js` on disk. Because individual document folders hardlink to this master file,
   all documents are updated on disk simultaneously. The daemon simply serves `index.html` and its assets as
   standard static files without any virtual route interception or dynamic script injection.
@@ -266,16 +266,15 @@ With `esbuild` in place, we **eliminate manual vendoring** of Recogito in `src/s
   treated as optional (`data.field ?? default`). Using a canonical filename (`htdr-reader.js`) ensures daemon
   updates propagate across the library without modifying existing `index.html` files.
 
-### 3. Standalone Single-Binary Ready:
+### 3. Self-Contained `dist/` Distribution:
 
-- In production (`deno compile`), `htdr-reader.js` is embedded directly into the binary executable
-  and served from memory.
+- In production (`pnpm build`), `dist/htdr-reader.js` sits alongside `dist/daemon.mjs` and `dist/htdr-connector.user.js`, resolved relative to `import.meta.url` with zero `node_modules` required at runtime.
 
 ---
 
 ## 9. Step-by-Step Implementation Roadmap
 
-1. **Step 1:** Configure `deno.json` with Preact JSX settings and imports (`preact`,
+1. **Step 1:** Configure `package.json` and `tsconfig.json` with Preact JSX settings and dependencies (`preact`,
    `@preact/signals`, `@recogito/text-annotator`, `esbuild`). *(Done)*
 2. **Step 2:** Implement `src/reader/state.ts` (W3C types from `src/shared/types.ts`, Signals store, REST sync, configurable
    style settings).
@@ -284,7 +283,7 @@ With `esbuild` in place, we **eliminate manual vendoring** of Recogito in `src/s
 4. **Step 4:** Implement `src/reader/sidebar.tsx` (Floating Sticky Note Toggle, Side Strip
    Minimap, High-Density Sidebar Drawer) and `src/reader/banner.tsx` (Archival Banner).
 5. **Step 5:** Implement `src/reader/index.tsx` (Shadow DOM root & Recogito ES import bridge) and
-   `src/reader/build.ts` (esbuild bundler targeting `dist/htdr-reader.js`).
+   `scripts/build_reader.ts` (esbuild bundler targeting `dist/htdr-reader.js`).
 6. **Step 6:** Remove legacy vendor scripts and update `src/daemon/server.ts` to
    serve `dist/htdr-reader.js`. *(Done)*
 7. **Step 7:** Verify live with demo paper and run test suite.

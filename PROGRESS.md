@@ -5,18 +5,19 @@
 2. [v] Daemon Ingestion API & CAS deduplication (`POST /api/ingest`, staging directory, content-addressed fonts/CSS, hardlinks)
 3. [v] Asset URL rewriting & offline normalization (DOM rewriting, CSS URL rewrite, synthetic attributes `data-htdr-*`)
 4. [v] Browser Connector (`htdr-connector.user.js`: DOM cloning, cross-origin CSS extraction, 1-click capture & redirect)
+5. [ ] Runtime migration (`Deno` -> `Node.js` >= 24, `pnpm`, `Vitest`, `ESLint`, `Prettier`, `esbuild` CLI daemon bundle)
 
 ### Phase 2: Modular Reader Workspace
-5. [ ] In-paper reader engine (`htdr-reader.js`: selection toolbar, minimap side-strip, sidebar drawer, cross-tab sync)
+6. [ ] In-paper reader engine (`htdr-reader.js`: selection toolbar, minimap side-strip, sidebar drawer, cross-tab sync)
 
 ### Phase 3: Setup & Library Maintenance
-6. [ ] Onboarding & setup flow (`htdr init` CLI command and `/init` web page with 1-click userscript install)
-7. [ ] CAS storage maintenance (`htdr prune` to purge unreferenced asset blobs)
+7. [ ] Onboarding & setup flow (`htdr init` CLI command and `/init` web page with 1-click userscript install)
+8. [ ] CAS storage maintenance (`htdr prune` to purge unreferenced asset blobs)
 
-### Phase 4: Desktop Packaging & Ecosystem
-8. [ ] Desktop runtime & Tray Daemon (`deno desktop`, `Deno.Tray` with headless fallback, `Deno.autoUpdate`)
-9. [ ] OS installer integration (unified `install.sh` for Linux/macOS, native `.msi` for Windows)
-10. [ ] Zotero integration (connector link workflow & metadata sync)
+### Phase 4: Desktop Packaging & Ecosystem (v2)
+9. [ ] Desktop packaging & native tray shell (v2: Tauri supervisor + Node daemon sidecar)
+10. [ ] OS installer & packaging (Tauri bundles: MSI/NSIS for Windows, DMG/.app for macOS, Deb/AppImage for Linux)
+11. [ ] Zotero integration (connector link workflow & metadata sync)
 
 ---
 

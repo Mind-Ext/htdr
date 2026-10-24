@@ -63,7 +63,7 @@ src/
 ├── connector/       # Browser capture userscript (Tampermonkey / Violentmonkey)
 └── shared/          # Shared TypeScript types & contracts
 ```
-Build artifacts are compiled into top-level `dist/` (`dist/htdr-reader.js`, `dist/htdr-connector.user.js`).
+Build artifacts are compiled into top-level `dist/` (`dist/daemon.mjs`, `dist/htdr-reader.js`, `dist/htdr-connector.user.js`).
 
 ---
 
@@ -342,28 +342,27 @@ export const isLiveDaemon = window.location.protocol.startsWith("http") &&
 
 ---
 
-## 9. Desktop Runtime & Dual CLI/Tray Daemon (`deno desktop`)
+## 9. Runtime & Desktop Architecture (v1 Node CLI Daemon & v2 Tauri Tray Shell)
 
-`htdr` builds with `deno desktop` into a single self-contained binary that functions as both a CLI
-tool and a persistent background daemon. For comprehensive desktop packaging, OS launcher integration, distribution matrix, and `Deno.autoUpdate()` specifications, see **`PLAN_desktop.md`**.
+`htdr` runs on Node.js (≥ 24 LTS) as a bundled ESM CLI and persistent background daemon (`dist/daemon.mjs`), with a minimal Tauri v2 native system tray supervisor planned for v2. For comprehensive packaging, OS service integration, and distribution specifications, see **[`PLAN_desktop.md`](./PLAN_desktop.md)**.
 
 ### 1. Dual-Mode Lifecycle (`src/daemon/main.ts`)
 
-- **CLI Utility Mode (When invoked with arguments):**
-  - Commands like `htdr prune` or `htdr --help` execute synchronously in the
-    terminal and exit immediately (`Deno.exit(0)`) without spawning a GUI or tray icon.
-- **Background Tray Daemon (Default on launch):**
-  - When launched without arguments (or started at login), `htdr` starts the local HTTP daemon on
-    `127.0.0.1:23742` and places a lightweight status icon in the OS system tray (`Deno.Tray`).
-  - No terminal window needs to stay open.
+- **CLI Utility Mode (When invoked with subcommands):**
+  - Commands like `htdr prune`, `htdr init`, `htdr inject`, or `htdr --help` execute synchronously in the
+    terminal and exit immediately (`process.exit(0)`) without background overhead.
+- **Background HTTP Daemon (`htdr` or `htdr serve`):**
+  - Starts the local HTTP daemon on `127.0.0.1:23742`.
+  - In v1, managed via user-level OS services (`systemd --user`, `LaunchAgents`, Windows Startup); in v2, supervised by the Tauri system tray shell.
 
-### 2. System Tray Controls (`Deno.Tray`)
+### 2. System Tray Controls (v2 Tauri Shell)
 
 - **Tray Menu Actions:**
   - `Open Library in Browser` (Navigates default browser to `http://127.0.0.1:23742/`)
   - `Open Archive Folder` (Reveals `~/htdr-library` in Finder / File Manager)
-  - `Check for Updates...` (Checks for staged binary diff updates via `Deno.autoUpdate()`)
-  - `Quit` (Destroys tray icon and shuts down daemon)
+  - `Launch on Startup` (Toggles OS login item)
+  - `Check for Updates...` (Checks for Ed25519-signed updates via `tauri-plugin-updater`)
+  - `Quit` (Destroys tray icon and shuts down daemon sidecar)
 
 ### 3. Pure Browser Reading & Instant Transition
 
@@ -384,9 +383,10 @@ delegated to native OS tools (`ls`, `fzf`, `rg`, `trash-put`). The CLI exposes o
 
 | Command | Purpose |
 | :--- | :--- |
-| **`htdr [-d <path>] [-p <port>]`** | Starts the local HTTP daemon on `127.0.0.1:23742` (with `Deno.Tray` if desktop is present, or headless fallback). On very first run, automatically opens `/init` in browser. |
+| **`htdr [serve] [-d <path>] [-p <port>]`** | Starts the local HTTP daemon on `127.0.0.1:23742`. On very first run, automatically opens `/init` in browser. |
 | **`htdr init`** | Explicitly opens the onboarding page (`http://127.0.0.1:23742/init`) in your browser for introduction, userscript installation link, and library setup. |
 | **`htdr prune`** | Scans `.shared_assets/` (CAS) and purges unreferenced asset blobs after document directories are deleted in the file manager. |
+| **`htdr inject <path> [docId]`** | Injects annotation scripts into an existing document directory or HTML file on disk. |
 
 _(Note: A dedicated `export` CLI command is unnecessary for basic sharing because every document folder in `documents/<docId>/` is already a self-contained, portable offline website with automatic hardlink materialization.)_
 
@@ -402,7 +402,7 @@ _(Note: A dedicated `export` CLI command is unnecessary for basic sharing becaus
   - **Isolated Staging Sandbox:** Ingestion writes entirely into an ephemeral folder:
     `documents/.staging_<docId>_<timestamp>/`.
   - **Atomic Commit:** The document directory only becomes visible in `documents/<docId>/` via an
-    atomic directory rename (`Deno.renameSync`) after all assets are fully hashed, deduplicated, and
+    atomic directory rename (`fs.rename`) after all assets are fully hashed, deduplicated, and
     verified.
   - **Immediate Error Purge:** If the request drops or errors mid-stream, the daemon immediately
     deletes `.staging_...` leaving zero partial or corrupted documents.
@@ -426,7 +426,7 @@ _(Note: A dedicated `export` CLI command is unnecessary for basic sharing becaus
 
 ### 3. Windows Mandatory File Locking & Atomic Swap Retries
 
-- **Problem:** Unlike POSIX systems where open files can be unlinked or replaced seamlessly, Windows enforces mandatory file locking. Background indexing services (Windows Search), anti-virus scanners, or active reader file handles can trigger transient `EBUSY` or `EPERM` errors during atomic directory swaps (`Deno.rename`) or tmp-file replacements.
+- **Problem:** Unlike POSIX systems where open files can be unlinked or replaced seamlessly, Windows enforces mandatory file locking. Background indexing services (Windows Search), anti-virus scanners, or active reader file handles can trigger transient `EBUSY` or `EPERM` errors during atomic directory swaps (`fs.rename`) or tmp-file replacements.
 - **Mechanism:**
   - **Exponential Backoff Retry Loop:** Directory swap and atomic file replacement operations wrap in a non-blocking retry loop (e.g., 5 retries with 50ms–200ms exponential jitter backoff) before surfacing an error.
   - **Graceful Failure State:** If locks persist beyond the retry threshold, the operation fails cleanly without corrupting the existing target document or leaving half-written files.
