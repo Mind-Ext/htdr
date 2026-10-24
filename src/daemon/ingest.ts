@@ -1,4 +1,5 @@
-import { basename, dirname, join } from "@std/path"
+import { readdir, readFile, stat, writeFile } from "node:fs/promises"
+import { basename, dirname, join } from "node:path"
 import { INDEX_HTML_FILE } from "./config.ts"
 
 export interface InjectOptions {
@@ -60,11 +61,11 @@ export async function injectDocumentFile(
   pathOnDisk: string,
   explicitDocId?: string,
 ): Promise<{ success: boolean; filePath: string; docId: string }> {
-  const stat = await Deno.stat(pathOnDisk)
+  const fileStat = await stat(pathOnDisk)
   let targetFile = pathOnDisk
   let docId = explicitDocId
 
-  if (stat.isDirectory) {
+  if (fileStat.isDirectory()) {
     if (!docId) {
       docId = basename(pathOnDisk)
     }
@@ -73,11 +74,12 @@ export async function injectDocumentFile(
     let foundHtml: string | null = null
 
     try {
-      await Deno.stat(defaultIndex)
+      await stat(defaultIndex)
       targetFile = defaultIndex
     } catch {
-      for await (const entry of Deno.readDir(pathOnDisk)) {
-        if (entry.isFile && entry.name.endsWith(".html")) {
+      const entries = await readdir(pathOnDisk, { withFileTypes: true })
+      for (const entry of entries) {
+        if (entry.isFile() && entry.name.endsWith(".html")) {
           foundHtml = join(pathOnDisk, entry.name)
           break
         }
@@ -95,20 +97,20 @@ export async function injectDocumentFile(
     }
   }
 
-  const rawHtml = await Deno.readTextFile(targetFile)
+  const rawHtml = await readFile(targetFile, "utf8")
   const injected = injectAnnotationScript(rawHtml, { docId })
 
   if (injected !== rawHtml) {
-    await Deno.writeTextFile(targetFile, injected)
+    await writeFile(targetFile, injected, "utf8")
   }
 
   // If we injected a non-index HTML file inside a document directory and index.html doesn't exist, create index.html
-  if (stat.isDirectory && basename(targetFile) !== INDEX_HTML_FILE) {
+  if (fileStat.isDirectory() && basename(targetFile) !== INDEX_HTML_FILE) {
     const indexPath = join(pathOnDisk, INDEX_HTML_FILE)
     try {
-      await Deno.stat(indexPath)
+      await stat(indexPath)
     } catch {
-      await Deno.writeTextFile(indexPath, injected)
+      await writeFile(indexPath, injected, "utf8")
     }
   }
 

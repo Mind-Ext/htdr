@@ -1,4 +1,4 @@
-import { Hono } from "@hono/hono"
+import { Hono } from "hono"
 import { IngestionService, type UploadedBlobItem } from "../ingest_service.ts"
 import type { IngestMetadataPart, IngestPayloadJSON, PreflightRequest } from "../../shared/types.ts"
 
@@ -16,7 +16,7 @@ export function createIngestRouter(getIngestService: () => IngestionService) {
   router.post("/preflight", async (c) => {
     let body: PreflightRequest
     try {
-      body = await c.req.json()
+      body = await c.req.json<PreflightRequest>()
     } catch {
       return c.json({ error: "Invalid JSON body" }, 400)
     }
@@ -55,7 +55,7 @@ export function createIngestRouter(getIngestService: () => IngestionService) {
 
         let metaPart: IngestMetadataPart
         try {
-          metaPart = JSON.parse(metaField)
+          metaPart = JSON.parse(metaField) as IngestMetadataPart
         } catch {
           return c.json({ error: "Invalid JSON in metadata part" }, 400)
         }
@@ -101,7 +101,7 @@ export function createIngestRouter(getIngestService: () => IngestionService) {
         // Fallback: application/json
         let payload: IngestPayloadJSON
         try {
-          payload = await c.req.json()
+          payload = await c.req.json<IngestPayloadJSON>()
         } catch {
           return c.json({ error: "Invalid JSON body" }, 400)
         }

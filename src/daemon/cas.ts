@@ -1,7 +1,13 @@
-import { dirname, fromFileUrl, join } from "@std/path"
-import { ensureDir } from "@std/fs"
+import { copyFile, link, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
+import { dirname, join } from "node:path"
+import {
+  getAssetsJsonPath,
+  getSharedAssetsDir,
+  MIME_EXTENSION_MAP,
+  resolveDistDir,
+} from "./config.ts"
+import { ensureDir, isNotFound } from "./fs_util.ts"
 import { computeSha256Hex } from "./normalize.ts"
-import { getAssetsJsonPath, getSharedAssetsDir, MIME_EXTENSION_MAP } from "./config.ts"
 import { writeTextFileAtomic } from "./storage.ts"
 
 export const UNIFIED_SIZE_THRESHOLD_BYTES = 8192 // 8 KB rule
@@ -201,16 +207,16 @@ export async function linkOrCopyAsset(
 
   // Remove existing target if present to prevent link collisions
   try {
-    await Deno.remove(targetPath)
+    await rm(targetPath)
   } catch {
     // ignore
   }
 
   try {
-    await Deno.link(sourcePath, targetPath)
+    await link(sourcePath, targetPath)
     return "link"
   } catch {
-    await Deno.copyFile(sourcePath, targetPath)
+    await copyFile(sourcePath, targetPath)
     return "copy"
   }
 }
@@ -221,10 +227,10 @@ export async function linkOrCopyAsset(
 export async function readAssetsJson(archiveDir: string): Promise<Record<string, string>> {
   const filePath = getAssetsJsonPath(archiveDir)
   try {
-    const text = await Deno.readTextFile(filePath)
-    return JSON.parse(text)
+    const text = await readFile(filePath, "utf8")
+    return JSON.parse(text) as Record<string, string>
   } catch (error) {
-    if (error instanceof Deno.errors.NotFound) {
+    if (isNotFound(error)) {
       return {}
     }
     throw error
@@ -254,8 +260,9 @@ export async function findSharedAssetByHash(
 ): Promise<string | null> {
   const sharedDir = getSharedAssetsDir(archiveDir)
   try {
-    for await (const entry of Deno.readDir(sharedDir)) {
-      if (entry.isFile && entry.name.startsWith(hash)) {
+    const entries = await readdir(sharedDir, { withFileTypes: true })
+    for (const entry of entries) {
+      if (entry.isFile() && entry.name.startsWith(hash)) {
         return entry.name
       }
     }
@@ -282,12 +289,12 @@ export async function saveSharedAsset(
   const filePath = join(sharedDir, filename)
 
   try {
-    await Deno.stat(filePath)
+    await stat(filePath)
     // Already exists
     return filename
   } catch {
     // Write new CAS asset
-    await Deno.writeFile(filePath, data)
+    await writeFile(filePath, data)
     return filename
   }
 }
@@ -301,20 +308,19 @@ export async function ensureSharedReaderBundle(archiveDir: string): Promise<stri
   const targetPath = join(sharedDir, "htdr-reader.js")
 
   try {
-    await Deno.stat(targetPath)
+    await stat(targetPath)
     return targetPath
   } catch {
-    // Check if dist/htdr-reader.js exists in the repo
-    const currentModuleDir = fromFileUrl(new URL(".", import.meta.url))
-    const distPath = join(currentModuleDir, "../../dist/htdr-reader.js")
+    // Check if dist/htdr-reader.js exists
+    const distPath = join(resolveDistDir(), "htdr-reader.js")
     try {
-      const content = await Deno.readFile(distPath)
-      await Deno.writeFile(targetPath, content)
+      const content = await readFile(distPath)
+      await writeFile(targetPath, content)
       return targetPath
     } catch {
       // Fallback standalone bundle content
       const fallback = `// htdr reader runtime bundle\nwindow.__HTDR_READER_ACTIVE__ = true;\n`
-      await Deno.writeTextFile(targetPath, fallback)
+      await writeFile(targetPath, fallback, "utf8")
       return targetPath
     }
   }

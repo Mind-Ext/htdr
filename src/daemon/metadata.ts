@@ -151,7 +151,7 @@ export function extractGeneralMetaTags(html: string): Partial<HtdrMetadata> {
     let rawTitle = decodeHtmlEntities(titleMatch[1].trim())
     // Strip common site suffixes (e.g. " | arXiv", " - Nature")
     rawTitle = rawTitle
-      .replace(/\s*(\||\-)\s*(arXiv|Nature|ScienceDirect|SpringerLink|OpenReview).*$/i, "")
+      .replace(/\s*(\||-)\s*(arXiv|Nature|ScienceDirect|SpringerLink|OpenReview).*$/i, "")
       .trim()
     // Strip leading [2401.00001]
     rawTitle = rawTitle.replace(/^\[[0-9]{4}\.[0-9]{4,5}(?:v[0-9]+)?\]\s*/i, "").trim()

@@ -1,5 +1,6 @@
-import { dirname, join } from "@std/path"
-import { ensureDir } from "@std/fs"
+import { readFile, rename, rm, writeFile } from "node:fs/promises"
+import { dirname, join } from "node:path"
+import { ensureDir, isNotFound } from "./fs_util.ts"
 import {
   HTDR_DATA_HEADER,
   type HtdrData,
@@ -44,10 +45,10 @@ export async function readHtdrDataFile(
   defaultData?: HtdrData,
 ): Promise<HtdrData> {
   try {
-    const text = await Deno.readTextFile(filePath)
+    const text = await readFile(filePath, "utf8")
     return parseHtdrData(text)
   } catch (error) {
-    if (error instanceof Deno.errors.NotFound) {
+    if (isNotFound(error)) {
       return defaultData ?? { metadata: {}, annotations: [] }
     }
     throw error
@@ -64,11 +65,11 @@ export async function writeTextFileAtomic(filePath: string, content: string): Pr
   const tempPath = join(dir, `.tmp_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`)
 
   try {
-    await Deno.writeTextFile(tempPath, content)
-    await Deno.rename(tempPath, filePath)
+    await writeFile(tempPath, content, "utf8")
+    await rename(tempPath, filePath)
   } catch (error) {
     try {
-      await Deno.remove(tempPath)
+      await rm(tempPath)
     } catch {
       // ignore cleanup errors
     }

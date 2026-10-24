@@ -118,7 +118,7 @@ export async function normalizeDocId(url: string, canonicalUrl?: string): Promis
 
   // 5. Filesystem Safety & Length Cap
   // Replace unsafe characters (/ \ : * ? " < > | ^) with _
-  docId = docId.replace(/[\/\\:*?"<>|^]/g, "_")
+  docId = docId.replace(/[/\\:*?"<>|^]/g, "_")
 
   // Strip trailing dots and spaces
   docId = docId.replace(/[. ]+$/, "")

@@ -1,5 +1,5 @@
-import { Hono } from "@hono/hono"
-import { join } from "@std/path"
+import { Hono } from "hono"
+import { join } from "node:path"
 import { getDocumentDir, HTDR_DATA_JS_FILE } from "../config.ts"
 import { readHtdrDataFile, serializeHtdrData, writeTextFileAtomic } from "../storage.ts"
 import type { W3CAnnotation } from "../../shared/types.ts"

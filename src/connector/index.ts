@@ -20,7 +20,7 @@ declare const GM_registerMenuCommand: GMRegisterMenuCommandFunction | undefined
  */
 export function initConnector(): void {
   // Prevent execution inside iframes
-  if (typeof globalThis !== "undefined" && globalThis.top !== globalThis) {
+  if (typeof window !== "undefined" && window.top !== window.self) {
     return
   }
 

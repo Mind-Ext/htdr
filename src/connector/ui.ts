@@ -214,7 +214,9 @@ export function mountConnectorUi(options: MountUiOptions): ConnectorUiHandle {
     }
   }
 
-  pill.addEventListener("click", handleClick)
+  pill.addEventListener("click", () => {
+    void handleClick()
+  })
 
   if (doc.body) {
     doc.body.appendChild(host)

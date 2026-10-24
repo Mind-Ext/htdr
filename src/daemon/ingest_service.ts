@@ -1,5 +1,5 @@
-import { join } from "@std/path"
-import { ensureDir } from "@std/fs"
+import { readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises"
+import { join } from "node:path"
 import {
   DEFAULT_HOST,
   DEFAULT_PORT,
@@ -7,6 +7,7 @@ import {
   HTDR_DATA_JS_FILE,
   INDEX_HTML_FILE,
 } from "./config.ts"
+import { ensureDir } from "./fs_util.ts"
 import { normalizeDocId } from "./normalize.ts"
 import {
   computeHash16,
@@ -287,7 +288,7 @@ export class IngestionService {
             usedDocFilenames,
           )
           const targetPath = join(stagingAssetsDir, filename)
-          await Deno.writeFile(targetPath, blob.data)
+          await writeFile(targetPath, blob.data)
 
           const relPath = `./assets/${filename}`
           assetMap.set(filename, relPath)
@@ -375,7 +376,7 @@ export class IngestionService {
                   usedDocFilenames,
                 )
                 const targetPath = join(stagingAssetsDir, filename)
-                await Deno.writeFile(targetPath, buffer)
+                await writeFile(targetPath, buffer)
 
                 const relPath = `./assets/${filename}`
                 assetMap.set(item.url, relPath)
@@ -402,7 +403,7 @@ export class IngestionService {
 
       for (const cssEntry of cssFilesToProcess) {
         try {
-          const cssText = await Deno.readTextFile(cssEntry.path)
+          const cssText = await readFile(cssEntry.path, "utf8")
           const discovered = extractCssUrls(cssText, cssEntry.sourceUrl)
           for (const disc of discovered) {
             if (!assetMap.has(disc.resolvedUrl) && !assetMap.has(disc.rawUrl)) {
@@ -414,8 +415,8 @@ export class IngestionService {
               if (casFilename) {
                 const sourcePath = join(this.archiveDir, ".shared_assets", casFilename)
                 try {
-                  const stat = await Deno.stat(sourcePath)
-                  if (stat.isFile) {
+                  const fileStat = await stat(sourcePath)
+                  if (fileStat.isFile()) {
                     const targetPath = join(stagingSharedDir, casFilename)
                     await linkOrCopyAsset(sourcePath, targetPath)
                     assetMap.set(disc.resolvedUrl, `./shared_assets/${casFilename}`)
@@ -457,7 +458,7 @@ export class IngestionService {
                         ext,
                         usedDocFilenames,
                       )
-                      await Deno.writeFile(join(stagingAssetsDir, docFilename), buf)
+                      await writeFile(join(stagingAssetsDir, docFilename), buf)
                       assetMap.set(disc.resolvedUrl, `./assets/${docFilename}`)
                       assetMap.set(disc.rawUrl, `./assets/${docFilename}`)
                     }
@@ -488,11 +489,11 @@ export class IngestionService {
           if (rewriteRes.modified) {
             // Copy-on-Write: remove hardlink first so master CAS file in .shared_assets is not modified
             try {
-              await Deno.remove(cssEntry.path)
+              await rm(cssEntry.path)
             } catch {
               // ignore
             }
-            await Deno.writeTextFile(cssEntry.path, rewriteRes.css)
+            await writeFile(cssEntry.path, rewriteRes.css, "utf8")
           }
         } catch (err) {
           console.warn(`[htdr] Could not rewrite CSS file ${cssEntry.path}:`, err)
@@ -530,7 +531,7 @@ export class IngestionService {
         },
         annotations: preservedAnnotations,
       }
-      await Deno.writeTextFile(join(stagingDir, HTDR_DATA_JS_FILE), serializeHtdrData(htdrData))
+      await writeFile(join(stagingDir, HTDR_DATA_JS_FILE), serializeHtdrData(htdrData), "utf8")
 
       // DOM Rewriting & synthetic provenance auditing
       const domResult = await rewriteDom(params.html, {
@@ -542,10 +543,10 @@ export class IngestionService {
 
       // Save any extracted large data: URIs to assets/
       for (const extracted of domResult.extractedDataUris) {
-        await Deno.writeFile(join(stagingAssetsDir, extracted.filename), extracted.data)
+        await writeFile(join(stagingAssetsDir, extracted.filename), extracted.data)
       }
 
-      await Deno.writeTextFile(join(stagingDir, INDEX_HTML_FILE), domResult.html)
+      await writeFile(join(stagingDir, INDEX_HTML_FILE), domResult.html, "utf8")
 
       // 6. Update assets.json atomically if new mappings exist
       if (Object.keys(newAssetsJsonEntries).length > 0) {
@@ -555,8 +556,8 @@ export class IngestionService {
       // 7. Atomic Swap into documents/<docId>/
       let targetExists = false
       try {
-        const stat = await Deno.stat(targetDocDir)
-        if (stat.isDirectory) {
+        const dirStat = await stat(targetDocDir)
+        if (dirStat.isDirectory()) {
           targetExists = true
         }
       } catch {
@@ -568,15 +569,15 @@ export class IngestionService {
           documentsDir,
           `.trash_${docId}_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`,
         )
-        await Deno.rename(targetDocDir, trashDir)
-        await Deno.rename(stagingDir, targetDocDir)
+        await rename(targetDocDir, trashDir)
+        await rename(stagingDir, targetDocDir)
         try {
-          await Deno.remove(trashDir, { recursive: true })
+          await rm(trashDir, { recursive: true, force: true })
         } catch {
           // ignore trash cleanup failure
         }
       } else {
-        await Deno.rename(stagingDir, targetDocDir)
+        await rename(stagingDir, targetDocDir)
       }
 
       return {
@@ -587,7 +588,7 @@ export class IngestionService {
     } catch (error) {
       // Auto-cleanup on error
       try {
-        await Deno.remove(stagingDir, { recursive: true })
+        await rm(stagingDir, { recursive: true, force: true })
       } catch {
         // ignore
       }
@@ -603,14 +604,15 @@ export async function cleanupStagingDirectories(archiveDir: string): Promise<num
   const docsDir = getDocumentsDir(archiveDir)
   let count = 0
   try {
-    for await (const entry of Deno.readDir(docsDir)) {
+    const entries = await readdir(docsDir, { withFileTypes: true })
+    for (const entry of entries) {
       if (
-        entry.isDirectory &&
+        entry.isDirectory() &&
         (entry.name.startsWith(".staging_") || entry.name.startsWith(".trash_"))
       ) {
         const fullPath = join(docsDir, entry.name)
         try {
-          await Deno.remove(fullPath, { recursive: true })
+          await rm(fullPath, { recursive: true, force: true })
           count++
         } catch {
           // ignore

@@ -1,4 +1,6 @@
+import { readFile } from "node:fs/promises"
 import { getSettingsJsonPath } from "./config.ts"
+import { isNotFound } from "./fs_util.ts"
 import { writeTextFileAtomic } from "./storage.ts"
 
 export interface HtdrSettings {
@@ -23,8 +25,8 @@ export const DEFAULT_SETTINGS: HtdrSettings = {
 export async function loadSettings(archiveDir: string): Promise<HtdrSettings> {
   const filePath = getSettingsJsonPath(archiveDir)
   try {
-    const text = await Deno.readTextFile(filePath)
-    const parsed = JSON.parse(text)
+    const text = await readFile(filePath, "utf8")
+    const parsed = JSON.parse(text) as Record<string, unknown>
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
       return { ...DEFAULT_SETTINGS }
     }
@@ -32,15 +34,15 @@ export async function loadSettings(archiveDir: string): Promise<HtdrSettings> {
       ...DEFAULT_SETTINGS,
       ...parsed,
       scriptWhitelist: Array.isArray(parsed.scriptWhitelist)
-        ? parsed.scriptWhitelist
+        ? (parsed.scriptWhitelist as string[])
         : DEFAULT_SETTINGS.scriptWhitelist,
       pruneSelectors:
         typeof parsed.pruneSelectors === "object" && parsed.pruneSelectors !== null
-          ? parsed.pruneSelectors
+          ? (parsed.pruneSelectors as Record<string, string[]>)
           : DEFAULT_SETTINGS.pruneSelectors,
     }
   } catch (err) {
-    if (err instanceof Deno.errors.NotFound) {
+    if (isNotFound(err)) {
       return { ...DEFAULT_SETTINGS }
     }
     console.warn(`[htdr] Warning: Could not parse settings.json, using safe defaults:`, err)

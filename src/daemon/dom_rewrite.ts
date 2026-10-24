@@ -377,7 +377,7 @@ export async function rewriteDom(
       return
     }
 
-    const elem = node as parse5.DefaultTreeAdapterMap["element"]
+    const elem = node
     const startTagLoc = elem.sourceCodeLocation?.startTag
     if (!startTagLoc) {
       if (elem.childNodes) {
@@ -404,7 +404,7 @@ export async function rewriteDom(
     // 1. <style> tags
     if (tagName === "style") {
       if (elem.childNodes && elem.childNodes[0] && "value" in elem.childNodes[0]) {
-        const textNode = elem.childNodes[0] as parse5.DefaultTreeAdapterMap["textNode"]
+        const textNode = elem.childNodes[0]
         const textLoc = textNode.sourceCodeLocation
         if (textLoc) {
           const styleText = html.slice(textLoc.startOffset, textLoc.endOffset)

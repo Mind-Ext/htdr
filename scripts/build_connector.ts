@@ -4,8 +4,9 @@
  */
 
 import * as esbuild from "esbuild"
-import { ensureDir } from "@std/fs"
-import { dirname, fromFileUrl, join } from "@std/path"
+import { mkdir } from "node:fs/promises"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
 
 const USERSCRIPT_BANNER = `// ==UserScript==
 // @name         htdr Connector
@@ -24,10 +25,10 @@ const USERSCRIPT_BANNER = `// ==UserScript==
 `
 
 async function build() {
-  const currentDir = dirname(fromFileUrl(import.meta.url))
+  const currentDir = dirname(fileURLToPath(import.meta.url))
   const projectRoot = join(currentDir, "..")
   const distDir = join(projectRoot, "dist")
-  await ensureDir(distDir)
+  await mkdir(distDir, { recursive: true })
 
   const entryPoint = join(projectRoot, "src/connector/index.ts")
   const outfile = join(distDir, "htdr-connector.user.js")

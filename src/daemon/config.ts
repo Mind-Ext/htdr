@@ -1,4 +1,6 @@
-import { join } from "@std/path"
+import { statSync } from "node:fs"
+import { basename, dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
 
 /**
  * Default networking constants
@@ -42,17 +44,30 @@ export const MIME_EXTENSION_MAP: Record<string, string> = {
  * Priority: HTDR_ARCHIVE_DIR env var -> ~/htdr-library -> ./htdr-library fallback
  */
 export function getDefaultArchiveDir(): string {
-  const envDir = Deno.env.get("HTDR_ARCHIVE_DIR")
+  const envDir = process.env.HTDR_ARCHIVE_DIR
   if (envDir && envDir.trim().length > 0) {
     return envDir.trim()
   }
 
-  const home = Deno.env.get("HOME") ?? Deno.env.get("USERPROFILE")
+  const home = process.env.HOME ?? process.env.USERPROFILE
   if (home) {
     return join(home, "htdr-library")
   }
 
   return "./htdr-library"
+}
+
+/**
+ * Resolves the dist/ directory containing static client bundles (htdr-reader.js, htdr-connector.user.js).
+ * Works seamlessly both from source checkout (src/daemon/config.ts -> ../../dist)
+ * and from the bundled daemon (dist/daemon.mjs -> .).
+ */
+export function resolveDistDir(): string {
+  const currentModuleDir = dirname(fileURLToPath(import.meta.url))
+  if (basename(currentModuleDir) === "dist") {
+    return currentModuleDir
+  }
+  return join(currentModuleDir, "../../dist")
 }
 
 /**
@@ -75,7 +90,7 @@ export function getDocumentsDir(archiveDir: string): string {
 export function getDocumentDir(archiveDir: string, docId: string): string {
   try {
     const standard = join(archiveDir, DOCUMENTS_DIR_NAME, docId)
-    if (Deno.statSync(standard).isDirectory) return standard
+    if (statSync(standard).isDirectory()) return standard
   } catch {
     // ignore
   }

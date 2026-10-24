@@ -87,8 +87,9 @@ export async function sendDaemonPost<T>(
           } else {
             let errorMsg = `Server error ${resp.status}`
             try {
-              const errObj =
+              const errObj = (
                 typeof resp.response === "string" ? JSON.parse(resp.response) : resp.response
+              ) as { error?: string } | null
               if (errObj?.error) errorMsg = errObj.error
             } catch {
               // Ignore parse error
@@ -114,7 +115,7 @@ export async function sendDaemonPost<T>(
       body,
     })
     if (!res.ok) {
-      const errObj = await res.json().catch(() => ({}))
+      const errObj = (await res.json().catch(() => ({}))) as { error?: string }
       throw new Error(errObj.error || `HTTP ${res.status}: ${res.statusText}`)
     }
     return (await res.json()) as T

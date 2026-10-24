@@ -1,14 +1,19 @@
-import { Hono } from "@hono/hono"
-import { cors } from "@hono/hono/cors"
-import { serveStatic } from "@hono/hono/deno"
-import { fromFileUrl, join } from "@std/path"
+import { serve } from "@hono/node-server"
+import { Hono } from "hono"
+import { cors } from "hono/cors"
+import { readdirSync, statSync } from "node:fs"
+import { readFile, stat } from "node:fs/promises"
+import { createServer } from "node:net"
+import { join, resolve, sep } from "node:path"
 import {
   DEFAULT_HOST,
   DEFAULT_PORT,
   getDefaultArchiveDir,
   getDocumentDir,
+  resolveDistDir,
   SHARED_ASSETS_DIR_NAME,
 } from "./config.ts"
+import { isAddrInUse } from "./fs_util.ts"
 import { createAnnotationsRouter } from "./routes/annotations.ts"
 import { createIngestRouter } from "./routes/ingest.ts"
 import { cleanupStagingDirectories, IngestionService } from "./ingest_service.ts"
@@ -45,13 +50,13 @@ export function resolveDocumentAssetFile(
   if (!subPath || subPath === "index.html") {
     const indexPath = join(documentDir, "index.html")
     try {
-      if (Deno.statSync(indexPath).isFile) {
+      if (statSync(indexPath).isFile()) {
         return { filePath: indexPath, isHtml: true }
       }
     } catch {
       try {
-        for (const entry of Deno.readDirSync(documentDir)) {
-          if (entry.isFile && entry.name.endsWith(".html")) {
+        for (const entry of readdirSync(documentDir, { withFileTypes: true })) {
+          if (entry.isFile() && entry.name.endsWith(".html")) {
             return { filePath: join(documentDir, entry.name), isHtml: true }
           }
         }
@@ -81,8 +86,8 @@ export function resolveDocumentAssetFile(
 
   for (const candidate of candidates) {
     try {
-      const stat = Deno.statSync(candidate)
-      if (stat.isFile) {
+      const candidateStat = statSync(candidate)
+      if (candidateStat.isFile()) {
         return {
           filePath: candidate,
           isHtml: candidate.endsWith(".html") || subPath.endsWith(".html"),
@@ -94,6 +99,44 @@ export function resolveDocumentAssetFile(
   }
 
   return null
+}
+
+/**
+ * Serves static files from an arbitrary directory on disk without CWD or cross-drive issues.
+ * Rejects any path traversal attempts escaping rootDir.
+ */
+async function serveStaticFromDir(rootDir: string, relSubPath: string): Promise<Response | null> {
+  const cleanRel = relSubPath.replace(/^\/+/, "")
+  if (!cleanRel) return null
+
+  const absRoot = resolve(rootDir)
+  let decodedRel = cleanRel
+  try {
+    decodedRel = decodeURIComponent(cleanRel)
+  } catch {
+    // ignore malformed URI component
+  }
+
+  const candidatePath = resolve(absRoot, decodedRel)
+  if (!candidatePath.startsWith(absRoot + sep)) {
+    return null
+  }
+
+  try {
+    const fileStat = await stat(candidatePath)
+    if (!fileStat.isFile()) return null
+    const bytes = await readFile(candidatePath)
+    const contentType = getContentType(candidatePath, cleanRel)
+    return new Response(new Uint8Array(bytes), {
+      status: 200,
+      headers: {
+        "Content-Type": contentType,
+        "Access-Control-Allow-Origin": "*",
+      },
+    })
+  } catch {
+    return null
+  }
 }
 
 export function createApp(options?: {
@@ -140,16 +183,14 @@ export function createApp(options?: {
   )
 
   // 5. Serve internal static assets (/static/*)
-  const currentModuleDir = fromFileUrl(new URL(".", import.meta.url))
-  const staticFilesRoot = join(currentModuleDir, "../../dist")
+  const staticFilesRoot = resolveDistDir()
 
-  app.use(
-    "/static/*",
-    serveStatic({
-      root: staticFilesRoot,
-      rewriteRequestPath: (path) => path.replace(/^\/static/, ""),
-    }),
-  )
+  app.get("/static/*", async (c) => {
+    const url = new URL(c.req.url)
+    const subPath = url.pathname.replace(/^\/static\/?/, "")
+    const res = await serveStaticFromDir(staticFilesRoot, subPath)
+    return res ?? c.text("Not Found", 404)
+  })
 
   // 6. Dynamic HTML injection & static serving for archived documents (/read/*)
   app.get("/read/:docId", (c) => {
@@ -169,14 +210,14 @@ export function createApp(options?: {
     }
 
     if (resolved.isHtml) {
-      const rawHtml = await Deno.readTextFile(resolved.filePath)
+      const rawHtml = await readFile(resolved.filePath, "utf8")
       const injectedHtml = injectAnnotationScript(rawHtml, { docId })
       return c.html(injectedHtml)
     }
 
-    const fileBytes = await Deno.readFile(resolved.filePath)
+    const fileBytes = await readFile(resolved.filePath)
     const contentType = getContentType(resolved.filePath, subPath)
-    return new Response(fileBytes, {
+    return new Response(new Uint8Array(fileBytes), {
       status: 200,
       headers: {
         "Content-Type": contentType,
@@ -187,13 +228,12 @@ export function createApp(options?: {
 
   // 7. Serve central shared assets (/.shared_assets/*)
   const sharedAssetsRoot = join(archiveDir, SHARED_ASSETS_DIR_NAME)
-  app.use(
-    `/${SHARED_ASSETS_DIR_NAME}/*`,
-    serveStatic({
-      root: sharedAssetsRoot,
-      rewriteRequestPath: (path) => path.replace(new RegExp(`^\\/${SHARED_ASSETS_DIR_NAME}`), ""),
-    }),
-  )
+  app.get(`/${SHARED_ASSETS_DIR_NAME}/*`, async (c) => {
+    const url = new URL(c.req.url)
+    const subPath = url.pathname.replace(new RegExp(`^\\/${SHARED_ASSETS_DIR_NAME}\\/?`), "")
+    const res = await serveStaticFromDir(sharedAssetsRoot, subPath)
+    return res ?? c.text("Not Found", 404)
+  })
 
   // 8. Root redirect / welcome
   app.get("/", (c) => {
@@ -221,20 +261,31 @@ export function createApp(options?: {
 }
 
 /**
- * Probes for an available port starting from desiredPort.
+ * Probes for an available port starting from startPort.
  */
-export function findAvailablePort(startPort: number, host: string, maxAttempts = 10): number {
+export async function findAvailablePort(
+  startPort: number,
+  host: string,
+  maxAttempts = 10,
+): Promise<number> {
   for (let i = 0; i < maxAttempts; i++) {
     const port = startPort + i
-    try {
-      const listener = Deno.listen({ port, hostname: host })
-      listener.close()
+    const available = await new Promise<boolean>((resolvePort, rejectPort) => {
+      const probe = createServer()
+      probe.once("error", (err) => {
+        if (isAddrInUse(err)) {
+          resolvePort(false)
+        } else {
+          rejectPort(err)
+        }
+      })
+      probe.once("listening", () => {
+        probe.close(() => resolvePort(true))
+      })
+      probe.listen(port, host)
+    })
+    if (available) {
       return port
-    } catch (err) {
-      if (err instanceof Deno.errors.AddrInUse || (err as { name?: string }).name === "AddrInUse") {
-        continue
-      }
-      throw err
     }
   }
   throw new Error(
@@ -245,12 +296,12 @@ export function findAvailablePort(startPort: number, host: string, maxAttempts =
 /**
  * Starts the htdr HTTP daemon.
  */
-export function startServer(options?: ServerOptions) {
+export async function startServer(options?: ServerOptions) {
   const host = options?.host ?? DEFAULT_HOST
   const targetPort = options?.port ?? DEFAULT_PORT
   const archiveDir = options?.archiveDir ?? getDefaultArchiveDir()
 
-  const port = findAvailablePort(targetPort, host)
+  const port = await findAvailablePort(targetPort, host)
   if (port !== targetPort) {
     console.warn(`[htdr] Port ${targetPort} is occupied. Falling back to port ${port}.`)
   }
@@ -268,15 +319,15 @@ export function startServer(options?: ServerOptions) {
   console.log(`[htdr] Daemon active at http://${host}:${port}`)
   console.log(`[htdr] Archive path: ${archiveDir}`)
 
-  const server = Deno.serve(
+  const server = serve(
     {
+      fetch: app.fetch,
       port,
       hostname: host,
-      onListen({ port, hostname }) {
-        console.log(`[htdr] Listening on http://${hostname}:${port}/`)
-      },
     },
-    app.fetch,
+    (info) => {
+      console.log(`[htdr] Listening on http://${host}:${info.port}/`)
+    },
   )
 
   return { server, port, host, archiveDir }

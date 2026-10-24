@@ -1,4 +1,4 @@
-import { parseArgs } from "@std/cli/parse-args"
+import { parseArgs } from "node:util"
 import { DEFAULT_HOST, DEFAULT_PORT, getDefaultArchiveDir } from "./config.ts"
 import { startServer } from "./server.ts"
 import { injectDocumentFile } from "./ingest.ts"
@@ -27,72 +27,73 @@ OPTIONS:
 }
 
 export function parseCliArgs(rawArgs: string[]) {
-  const flags = parseArgs(rawArgs, {
-    string: ["port", "host", "archive-dir"],
-    boolean: ["help", "version"],
-    alias: {
-      p: "port",
-      H: "host",
-      d: "archive-dir",
-      h: "help",
-      v: "version",
-    },
-    default: {
-      host: DEFAULT_HOST,
-      port: String(DEFAULT_PORT),
-      "archive-dir": getDefaultArchiveDir(),
+  const { values, positionals } = parseArgs({
+    args: rawArgs,
+    allowPositionals: true,
+    strict: false,
+    options: {
+      port: { type: "string", short: "p", default: String(DEFAULT_PORT) },
+      host: { type: "string", short: "H", default: DEFAULT_HOST },
+      "archive-dir": { type: "string", short: "d", default: getDefaultArchiveDir() },
+      help: { type: "boolean", short: "h", default: false },
+      version: { type: "boolean", short: "v", default: false },
     },
   })
 
-  const command = flags._[0] ? String(flags._[0]) : "serve"
-  const targetPath = flags._[1] ? String(flags._[1]) : undefined
-  const extraArg = flags._[2] ? String(flags._[2]) : undefined
+  const command = positionals[0] ? String(positionals[0]) : "serve"
+  const targetPath = positionals[1] ? String(positionals[1]) : undefined
+  const extraArg = positionals[2] ? String(positionals[2]) : undefined
+
+  const portStr = typeof values.port === "string" ? values.port : String(DEFAULT_PORT)
+  const hostStr = typeof values.host === "string" ? values.host : DEFAULT_HOST
+  const archiveDirStr =
+    typeof values["archive-dir"] === "string" ? values["archive-dir"] : getDefaultArchiveDir()
 
   return {
     command,
     targetPath,
     extraArg,
-    port: parseInt(flags.port, 10) || DEFAULT_PORT,
-    host: flags.host,
-    archiveDir: flags["archive-dir"],
-    help: flags.help,
-    version: flags.version,
+    port: parseInt(portStr, 10) || DEFAULT_PORT,
+    host: hostStr,
+    archiveDir: archiveDirStr,
+    help: Boolean(values.help),
+    version: Boolean(values.version),
   }
 }
 
 if (import.meta.main) {
-  const args = parseCliArgs(Deno.args)
+  const args = parseCliArgs(process.argv.slice(2))
 
   if (args.help || args.command === "help") {
     printHelp()
-    Deno.exit(0)
+    process.exit(0)
   }
 
   if (args.version) {
     console.log(`htdr v${VERSION}`)
-    Deno.exit(0)
+    process.exit(0)
   }
 
   if (args.command === "inject") {
     if (!args.targetPath) {
       console.error("Error: Path to document directory or index.html is required.")
       console.error("Usage: htdr inject <path> [docId]")
-      Deno.exit(1)
+      process.exit(1)
     }
 
     try {
       const res = await injectDocumentFile(args.targetPath, args.extraArg)
       console.log(`[htdr] Successfully injected annotation scripts into: ${res.filePath}`)
       console.log(`[htdr] Document ID: ${res.docId}`)
-      Deno.exit(0)
+      process.exit(0)
     } catch (err) {
       console.error(`[htdr] Failed to inject annotation script:`, err)
-      Deno.exit(1)
+      process.exit(1)
     }
   }
 
   if (args.command === "serve") {
-    startServer({
+    await startServer({
       port: args.port,
       host: args.host,
       archiveDir: args.archiveDir,
@@ -100,6 +101,6 @@ if (import.meta.main) {
   } else {
     console.error(`Unknown command: ${args.command}`)
     printHelp()
-    Deno.exit(1)
+    process.exit(1)
   }
 }
