@@ -31,9 +31,7 @@ export interface RewriteDomResult {
  * Escapes characters for HTML attribute values.
  */
 export function escapeHtmlAttr(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
+  return str.replace(/&/g, "&amp;").replace(/"/g, "&quot;")
 }
 
 /**
@@ -154,10 +152,7 @@ export function injectHighwireMetadata(html: string, metadata?: HtdrMetadata): s
   const tagsToInject: string[] = []
 
   const hasCitationTag = (name: string, contentSubstr?: string): boolean => {
-    const pattern = new RegExp(
-      `<meta\\s+[^>]*name=["']citation_${name}["'][^>]*>`,
-      "i",
-    )
+    const pattern = new RegExp(`<meta\\s+[^>]*name=["']citation_${name}["'][^>]*>`, "i")
     if (!pattern.test(html)) {
       const revPattern = new RegExp(
         `<meta\\s+[^>]*content=[^>]*name=["']citation_${name}["'][^>]*>`,
@@ -174,9 +169,9 @@ export function injectHighwireMetadata(html: string, metadata?: HtdrMetadata): s
   // 1. citation_title
   if (metadata.title && !hasCitationTag("title")) {
     tagsToInject.push(
-      `<meta name="citation_title" content="${
-        escapeHtmlAttr(metadata.title)
-      }" data-htdr-injected="true">`,
+      `<meta name="citation_title" content="${escapeHtmlAttr(
+        metadata.title,
+      )}" data-htdr-injected="true">`,
     )
   }
 
@@ -185,9 +180,9 @@ export function injectHighwireMetadata(html: string, metadata?: HtdrMetadata): s
     for (const author of metadata.authors) {
       if (author && !hasCitationTag("author", author)) {
         tagsToInject.push(
-          `<meta name="citation_author" content="${
-            escapeHtmlAttr(author)
-          }" data-htdr-injected="true">`,
+          `<meta name="citation_author" content="${escapeHtmlAttr(
+            author,
+          )}" data-htdr-injected="true">`,
         )
       }
     }
@@ -196,36 +191,36 @@ export function injectHighwireMetadata(html: string, metadata?: HtdrMetadata): s
   // 3. citation_date
   if (metadata.date && !hasCitationTag("date") && !hasCitationTag("publication_date")) {
     tagsToInject.push(
-      `<meta name="citation_date" content="${
-        escapeHtmlAttr(metadata.date)
-      }" data-htdr-injected="true">`,
+      `<meta name="citation_date" content="${escapeHtmlAttr(
+        metadata.date,
+      )}" data-htdr-injected="true">`,
     )
   }
 
   // 4. citation_doi
   if (metadata.doi && !hasCitationTag("doi")) {
     tagsToInject.push(
-      `<meta name="citation_doi" content="${
-        escapeHtmlAttr(metadata.doi)
-      }" data-htdr-injected="true">`,
+      `<meta name="citation_doi" content="${escapeHtmlAttr(
+        metadata.doi,
+      )}" data-htdr-injected="true">`,
     )
   }
 
   // 5. citation_arxiv_id
   if (metadata.arxivId && !hasCitationTag("arxiv_id")) {
     tagsToInject.push(
-      `<meta name="citation_arxiv_id" content="${
-        escapeHtmlAttr(metadata.arxivId)
-      }" data-htdr-injected="true">`,
+      `<meta name="citation_arxiv_id" content="${escapeHtmlAttr(
+        metadata.arxivId,
+      )}" data-htdr-injected="true">`,
     )
   }
 
   // 6. citation_abstract
   if (metadata.abstract && !hasCitationTag("abstract")) {
     tagsToInject.push(
-      `<meta name="citation_abstract" content="${
-        escapeHtmlAttr(metadata.abstract)
-      }" data-htdr-injected="true">`,
+      `<meta name="citation_abstract" content="${escapeHtmlAttr(
+        metadata.abstract,
+      )}" data-htdr-injected="true">`,
     )
   }
 
@@ -277,10 +272,7 @@ export interface SliceReplacement {
  * 2. Merges multiple zero-width insertions occurring at the exact same character offset.
  * 3. Applies the merged replacements in descending order by start offset so character positions remain strictly valid.
  */
-export function applySliceReplacements(
-  html: string,
-  replacements: SliceReplacement[],
-): string {
+export function applySliceReplacements(html: string, replacements: SliceReplacement[]): string {
   if (replacements.length === 0) return html
 
   // 1. Sort by start ascending; for equal start, sort by end ascending
@@ -310,7 +302,9 @@ export function applySliceReplacements(
       }
       // If both are zero-width insertions at the exact same location, merge them
       if (
-        prev.start === current.start && prev.end === current.end && current.start === current.end
+        prev.start === current.start &&
+        prev.end === current.end &&
+        current.start === current.end
       ) {
         prev.replacement += current.replacement
         continue
@@ -419,8 +413,10 @@ export async function rewriteDom(
             isInline: true,
             context: "stylesheet",
             resolveRelativePath: (resolvedUrl, rawUrl) => {
-              return lookupAssetRelativePath(resolvedUrl, options.pageUrl, options.assetMap) ||
+              return (
+                lookupAssetRelativePath(resolvedUrl, options.pageUrl, options.assetMap) ||
                 lookupAssetRelativePath(rawUrl, options.pageUrl, options.assetMap)
+              )
             },
           })
 
@@ -445,8 +441,8 @@ export async function rewriteDom(
 
     // 2. <script> tags
     if (tagName === "script") {
-      const isInjected = elem.attrs.some((a) =>
-        a.name === "data-htdr-injected" && a.value === "true"
+      const isInjected = elem.attrs.some(
+        (a) => a.name === "data-htdr-injected" && a.value === "true",
       )
       if (isInjected) {
         return
@@ -465,9 +461,9 @@ export async function rewriteDom(
           replacements.push({
             start: typeLoc.startOffset,
             end: typeLoc.endOffset,
-            replacement: `type="text/plain" data-htdr-modified="true" data-htdr-original-type="${
-              escapeHtmlAttr(originalType)
-            }"`,
+            replacement: `type="text/plain" data-htdr-modified="true" data-htdr-original-type="${escapeHtmlAttr(
+              originalType,
+            )}"`,
           })
         } else {
           const closePos = getTagCloseOffset(html, startTagLoc)
@@ -487,7 +483,8 @@ export async function rewriteDom(
           // ignore
         }
 
-        const whitelisted = isScriptWhitelisted(absSrc, options.scriptWhitelist) ||
+        const whitelisted =
+          isScriptWhitelisted(absSrc, options.scriptWhitelist) ||
           isScriptWhitelisted(rawSrc, options.scriptWhitelist)
 
         const relPath = lookupAssetRelativePath(rawSrc, options.pageUrl, options.assetMap)
@@ -498,9 +495,9 @@ export async function rewriteDom(
             replacements.push({
               start: srcLoc.startOffset,
               end: srcLoc.endOffset,
-              replacement: `src="${escapeHtmlAttr(relPath)}" data-htdr-original-src="${
-                escapeHtmlAttr(rawSrc)
-              }"`,
+              replacement: `src="${escapeHtmlAttr(relPath)}" data-htdr-original-src="${escapeHtmlAttr(
+                rawSrc,
+              )}"`,
             })
             const closePos = getTagCloseOffset(html, startTagLoc)
             replacements.push({
@@ -516,9 +513,9 @@ export async function rewriteDom(
             replacements.push({
               start: typeLoc.startOffset,
               end: typeLoc.endOffset,
-              replacement: `type="text/plain" data-htdr-original-type="${
-                escapeHtmlAttr(originalType)
-              }"`,
+              replacement: `type="text/plain" data-htdr-original-type="${escapeHtmlAttr(
+                originalType,
+              )}"`,
             })
           }
           if (srcLoc) {
@@ -526,9 +523,9 @@ export async function rewriteDom(
             replacements.push({
               start: srcLoc.startOffset,
               end: srcLoc.endOffset,
-              replacement: `src="${escapeHtmlAttr(newSrc)}" data-htdr-original-src="${
-                escapeHtmlAttr(rawSrc)
-              }"`,
+              replacement: `src="${escapeHtmlAttr(newSrc)}" data-htdr-original-src="${escapeHtmlAttr(
+                rawSrc,
+              )}"`,
             })
           }
           const closePos = getTagCloseOffset(html, startTagLoc)
@@ -566,9 +563,9 @@ export async function rewriteDom(
         replacements.push({
           start: loc.startOffset,
           end: loc.endOffset,
-          replacement: `${attrName}="${escapeHtmlAttr(relPath)}" data-htdr-original-${attrName}="${
-            escapeHtmlAttr(origVal)
-          }"`,
+          replacement: `${attrName}="${escapeHtmlAttr(relPath)}" data-htdr-original-${attrName}="${escapeHtmlAttr(
+            origVal,
+          )}"`,
         })
       }
     }
@@ -599,9 +596,9 @@ export async function rewriteDom(
         replacements.push({
           start: loc.startOffset,
           end: loc.endOffset,
-          replacement: `srcset="${escapeHtmlAttr(newSrcset)}" data-htdr-original-srcset="${
-            escapeHtmlAttr(origVal)
-          }"`,
+          replacement: `srcset="${escapeHtmlAttr(newSrcset)}" data-htdr-original-srcset="${escapeHtmlAttr(
+            origVal,
+          )}"`,
         })
       }
     }
@@ -617,8 +614,10 @@ export async function rewriteDom(
         isInline: true,
         context: "declarationList",
         resolveRelativePath: (resolvedUrl, rawUrl) => {
-          return lookupAssetRelativePath(resolvedUrl, options.pageUrl, options.assetMap) ||
+          return (
+            lookupAssetRelativePath(resolvedUrl, options.pageUrl, options.assetMap) ||
             lookupAssetRelativePath(rawUrl, options.pageUrl, options.assetMap)
+          )
         },
       })
 
@@ -627,9 +626,9 @@ export async function rewriteDom(
         replacements.push({
           start: loc.startOffset,
           end: loc.endOffset,
-          replacement: `style="${escapeHtmlAttr(res.css)}" data-htdr-original-style="${
-            escapeHtmlAttr(origStyle)
-          }"`,
+          replacement: `style="${escapeHtmlAttr(res.css)}" data-htdr-original-style="${escapeHtmlAttr(
+            origStyle,
+          )}"`,
         })
       }
     }
@@ -652,9 +651,9 @@ export async function rewriteDom(
             replacements.push({
               start: loc.startOffset,
               end: loc.endOffset,
-              replacement: `src="${
-                escapeHtmlAttr(dataResult.relativePath)
-              }" data-htdr-original-src="${escapeHtmlAttr(origSrc)}"`,
+              replacement: `src="${escapeHtmlAttr(
+                dataResult.relativePath,
+              )}" data-htdr-original-src="${escapeHtmlAttr(origSrc)}"`,
             })
           }
         } else {

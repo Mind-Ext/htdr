@@ -1,8 +1,10 @@
 import { assertEquals, assertStringIncludes } from "@std/assert"
 import { applySliceReplacements, rewriteDom } from "../../src/daemon/dom_rewrite.ts"
 
-Deno.test("dom_rewrite - rewrites subresource refs with data-htdr-modified and data-htdr-original-*", async () => {
-  const html = `<!DOCTYPE html>
+Deno.test(
+  "dom_rewrite - rewrites subresource refs with data-htdr-modified and data-htdr-original-*",
+  async () => {
+    const html = `<!DOCTYPE html>
 <html>
 <head>
   <link rel="stylesheet" href="https://arxiv.org/browse/0.3.4/css/arxiv.css">
@@ -15,91 +17,94 @@ Deno.test("dom_rewrite - rewrites subresource refs with data-htdr-modified and d
 </body>
 </html>`
 
-  const assetMap = new Map<string, string>([
-    ["https://arxiv.org/browse/0.3.4/css/arxiv.css", "./shared_assets/e2fc714c4e01a067.css"],
-    ["https://arxiv.org/favicon.ico", "./shared_assets/fav_1234.ico"],
-    ["https://arxiv.org/html/paper/figures/perf.png", "./assets/perf.png"],
-    ["figures/perf.png", "./assets/perf.png"],
-    ["https://arxiv.org/img/bg.png", "./assets/bg.png"],
-    ["https://arxiv.org/html/paper/media/demo.mp4", "./assets/demo.mp4"],
-    ["media/demo.mp4", "./assets/demo.mp4"],
-  ])
+    const assetMap = new Map<string, string>([
+      ["https://arxiv.org/browse/0.3.4/css/arxiv.css", "./shared_assets/e2fc714c4e01a067.css"],
+      ["https://arxiv.org/favicon.ico", "./shared_assets/fav_1234.ico"],
+      ["https://arxiv.org/html/paper/figures/perf.png", "./assets/perf.png"],
+      ["figures/perf.png", "./assets/perf.png"],
+      ["https://arxiv.org/img/bg.png", "./assets/bg.png"],
+      ["https://arxiv.org/html/paper/media/demo.mp4", "./assets/demo.mp4"],
+      ["media/demo.mp4", "./assets/demo.mp4"],
+    ])
 
-  const result = await rewriteDom(html, {
-    pageUrl: "https://arxiv.org/html/paper/",
-    assetMap,
-  })
+    const result = await rewriteDom(html, {
+      pageUrl: "https://arxiv.org/html/paper/",
+      assetMap,
+    })
 
-  assertEquals(result.modifiedCount > 0, true)
+    assertEquals(result.modifiedCount > 0, true)
 
-  // 1. Stylesheet
-  assertStringIncludes(
-    result.html,
-    'href="./shared_assets/e2fc714c4e01a067.css"',
-  )
-  assertStringIncludes(
-    result.html,
-    'data-htdr-original-href="https://arxiv.org/browse/0.3.4/css/arxiv.css"',
-  )
-  assertStringIncludes(result.html, 'data-htdr-modified="true"')
+    // 1. Stylesheet
+    assertStringIncludes(result.html, 'href="./shared_assets/e2fc714c4e01a067.css"')
+    assertStringIncludes(
+      result.html,
+      'data-htdr-original-href="https://arxiv.org/browse/0.3.4/css/arxiv.css"',
+    )
+    assertStringIncludes(result.html, 'data-htdr-modified="true"')
 
-  // 2. Image
-  assertStringIncludes(result.html, 'src="./assets/perf.png"')
-  assertStringIncludes(result.html, 'data-htdr-original-src="figures/perf.png"')
+    // 2. Image
+    assertStringIncludes(result.html, 'src="./assets/perf.png"')
+    assertStringIncludes(result.html, 'data-htdr-original-src="figures/perf.png"')
 
-  // 3. Inline style
-  assertStringIncludes(result.html, 'style="background: url(&quot;./assets/bg.png&quot;)')
-  assertStringIncludes(result.html, "data-htdr-original-style=\"background: url('/img/bg.png')\"")
+    // 3. Inline style
+    assertStringIncludes(result.html, 'style="background: url(&quot;./assets/bg.png&quot;)')
+    assertStringIncludes(result.html, "data-htdr-original-style=\"background: url('/img/bg.png')\"")
 
-  // 4. Video
-  assertStringIncludes(result.html, 'src="./assets/demo.mp4"')
-  assertStringIncludes(result.html, 'data-htdr-original-src="media/demo.mp4"')
-})
+    // 4. Video
+    assertStringIncludes(result.html, 'src="./assets/demo.mp4"')
+    assertStringIncludes(result.html, 'data-htdr-original-src="media/demo.mp4"')
+  },
+)
 
-Deno.test("dom_rewrite - Base64 data: URI handling follows Unified 8 KB rule and names without img_ prefix", async () => {
-  // 1. Small data URI (<= 8 KB): should stay inline
-  const smallBase64 = btoa("small image data")
-  const smallDataUri = `data:image/png;base64,${smallBase64}`
+Deno.test(
+  "dom_rewrite - Base64 data: URI handling follows Unified 8 KB rule and names without img_ prefix",
+  async () => {
+    // 1. Small data URI (<= 8 KB): should stay inline
+    const smallBase64 = btoa("small image data")
+    const smallDataUri = `data:image/png;base64,${smallBase64}`
 
-  // 2. Large data URI (> 8 KB): should be extracted
-  const largeBinary = new Uint8Array(9000).fill(70)
-  let largeStr = ""
-  for (let i = 0; i < largeBinary.length; i++) {
-    largeStr += String.fromCharCode(largeBinary[i])
-  }
-  const largeBase64 = btoa(largeStr)
-  const largeDataUri = `data:image/png;base64,${largeBase64}`
+    // 2. Large data URI (> 8 KB): should be extracted
+    const largeBinary = new Uint8Array(9000).fill(70)
+    let largeStr = ""
+    for (let i = 0; i < largeBinary.length; i++) {
+      largeStr += String.fromCharCode(largeBinary[i])
+    }
+    const largeBase64 = btoa(largeStr)
+    const largeDataUri = `data:image/png;base64,${largeBase64}`
 
-  const html = `<html><body>
+    const html = `<html><body>
     <img id="small" src="${smallDataUri}">
     <img id="large1" src="${largeDataUri}">
     <img id="large2" src="${largeDataUri}">
   </body></html>`
 
-  const result = await rewriteDom(html, {
-    pageUrl: "https://example.com/",
-  })
+    const result = await rewriteDom(html, {
+      pageUrl: "https://example.com/",
+    })
 
-  // Small image is untouched
-  assertStringIncludes(result.html, `id="small" src="${smallDataUri}"`)
+    // Small image is untouched
+    assertStringIncludes(result.html, `id="small" src="${smallDataUri}"`)
 
-  // Exactly 1 extracted asset because large1 and large2 share the same content
-  assertEquals(result.extractedDataUris.length, 1)
-  const extracted = result.extractedDataUris[0]
-  assertEquals(extracted.ext, ".png")
-  // Filename is <16-hex-hash>.png, NO img_ prefix!
-  assertEquals(extracted.filename.startsWith("img_"), false)
-  assertEquals(extracted.filename, `${extracted.hash}.png`)
-  assertEquals(extracted.data.byteLength, 9000)
+    // Exactly 1 extracted asset because large1 and large2 share the same content
+    assertEquals(result.extractedDataUris.length, 1)
+    const extracted = result.extractedDataUris[0]
+    assertEquals(extracted.ext, ".png")
+    // Filename is <16-hex-hash>.png, NO img_ prefix!
+    assertEquals(extracted.filename.startsWith("img_"), false)
+    assertEquals(extracted.filename, `${extracted.hash}.png`)
+    assertEquals(extracted.data.byteLength, 9000)
 
-  // In HTML, large images rewritten to ./assets/<hash>.png
-  assertStringIncludes(result.html, `src="./assets/${extracted.filename}"`)
-  assertStringIncludes(result.html, 'data-htdr-modified="true"')
-  assertStringIncludes(result.html, `data-htdr-original-src="${largeDataUri}"`)
-})
+    // In HTML, large images rewritten to ./assets/<hash>.png
+    assertStringIncludes(result.html, `src="./assets/${extracted.filename}"`)
+    assertStringIncludes(result.html, 'data-htdr-modified="true"')
+    assertStringIncludes(result.html, `data-htdr-original-src="${largeDataUri}"`)
+  },
+)
 
-Deno.test("dom_rewrite - third-party script neutralization and lenient arXiv whitelist", async () => {
-  const html = `<html>
+Deno.test(
+  "dom_rewrite - third-party script neutralization and lenient arXiv whitelist",
+  async () => {
+    const html = `<html>
 <head>
   <!-- Inline script -->
   <script>window.tracker = 1;</script>
@@ -113,41 +118,44 @@ Deno.test("dom_rewrite - third-party script neutralization and lenient arXiv whi
 <body><p>Hello</p></body>
 </html>`
 
-  const result = await rewriteDom(html, {
-    pageUrl: "https://arxiv.org/html/2607.13639v1",
-    scriptWhitelist: ["^https?://([^/]+\\.)?arxiv\\.org/"],
-  })
+    const result = await rewriteDom(html, {
+      pageUrl: "https://arxiv.org/html/2607.13639v1",
+      scriptWhitelist: ["^https?://([^/]+\\.)?arxiv\\.org/"],
+    })
 
-  // 1. Inline script neutralized
-  assertStringIncludes(
-    result.html,
-    `<script type="text/plain" data-htdr-modified="true" data-htdr-original-type="">window.tracker = 1;</script>`,
-  )
+    // 1. Inline script neutralized
+    assertStringIncludes(
+      result.html,
+      `<script type="text/plain" data-htdr-modified="true" data-htdr-original-type="">window.tracker = 1;</script>`,
+    )
 
-  // 2. External tracking script neutralized
-  assertStringIncludes(result.html, 'src="https://cdn.telemetry.io/analytics.js"')
-  assertStringIncludes(result.html, 'type="text/plain"')
-  assertStringIncludes(result.html, 'data-htdr-original-type="application/javascript"')
-  assertStringIncludes(
-    result.html,
-    'data-htdr-original-src="https://cdn.telemetry.io/analytics.js"',
-  )
+    // 2. External tracking script neutralized
+    assertStringIncludes(result.html, 'src="https://cdn.telemetry.io/analytics.js"')
+    assertStringIncludes(result.html, 'type="text/plain"')
+    assertStringIncludes(result.html, 'data-htdr-original-type="application/javascript"')
+    assertStringIncludes(
+      result.html,
+      'data-htdr-original-src="https://cdn.telemetry.io/analytics.js"',
+    )
 
-  // 3. Whitelisted arXiv script keeps its type intact (not neutralized to text/plain!)
-  assertStringIncludes(
-    result.html,
-    '<script src="https://arxiv.org/browse/0.3.4/js/accordion.js"></script>',
-  )
+    // 3. Whitelisted arXiv script keeps its type intact (not neutralized to text/plain!)
+    assertStringIncludes(
+      result.html,
+      '<script src="https://arxiv.org/browse/0.3.4/js/accordion.js"></script>',
+    )
 
-  // 4. Injected reader script remains untouched
-  assertStringIncludes(
-    result.html,
-    '<script src="./shared_assets/htdr-reader.js" data-htdr-injected="true"></script>',
-  )
-})
+    // 4. Injected reader script remains untouched
+    assertStringIncludes(
+      result.html,
+      '<script src="./shared_assets/htdr-reader.js" data-htdr-injected="true"></script>',
+    )
+  },
+)
 
-Deno.test("dom_rewrite - Highwire Press metadata fill-if-missing and portable scripts injection", async () => {
-  const html = `<!DOCTYPE html>
+Deno.test(
+  "dom_rewrite - Highwire Press metadata fill-if-missing and portable scripts injection",
+  async () => {
+    const html = `<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8">
@@ -159,68 +167,67 @@ Deno.test("dom_rewrite - Highwire Press metadata fill-if-missing and portable sc
 </body>
 </html>`
 
-  const result = await rewriteDom(html, {
-    pageUrl: "https://arxiv.org/html/2607.13639v1",
-    metadata: {
-      title: "Should Not Override Existing",
-      authors: ["Author A", "Author B"],
-      date: "2026-07-15",
-      doi: "10.48550/arXiv.2607.13639",
-      arxivId: "2607.13639v1",
-      abstract: "A revolutionary paper on Transformers.",
-    },
-  })
+    const result = await rewriteDom(html, {
+      pageUrl: "https://arxiv.org/html/2607.13639v1",
+      metadata: {
+        title: "Should Not Override Existing",
+        authors: ["Author A", "Author B"],
+        date: "2026-07-15",
+        doi: "10.48550/arXiv.2607.13639",
+        arxivId: "2607.13639v1",
+        abstract: "A revolutionary paper on Transformers.",
+      },
+    })
 
-  // 1. Existing citation_title is NOT overridden
-  assertStringIncludes(
-    result.html,
-    '<meta name="citation_title" content="Existing Citation Title">',
-  )
-  assertEquals(result.html.includes("Should Not Override Existing"), false)
+    // 1. Existing citation_title is NOT overridden
+    assertStringIncludes(
+      result.html,
+      '<meta name="citation_title" content="Existing Citation Title">',
+    )
+    assertEquals(result.html.includes("Should Not Override Existing"), false)
 
-  // 2. Missing author tags injected
-  assertStringIncludes(
-    result.html,
-    '<meta name="citation_author" content="Author A" data-htdr-injected="true">',
-  )
-  assertStringIncludes(
-    result.html,
-    '<meta name="citation_author" content="Author B" data-htdr-injected="true">',
-  )
+    // 2. Missing author tags injected
+    assertStringIncludes(
+      result.html,
+      '<meta name="citation_author" content="Author A" data-htdr-injected="true">',
+    )
+    assertStringIncludes(
+      result.html,
+      '<meta name="citation_author" content="Author B" data-htdr-injected="true">',
+    )
 
-  // 3. Missing date, doi, arxivId, abstract injected
-  assertStringIncludes(
-    result.html,
-    '<meta name="citation_date" content="2026-07-15" data-htdr-injected="true">',
-  )
-  assertStringIncludes(
-    result.html,
-    '<meta name="citation_doi" content="10.48550/arXiv.2607.13639" data-htdr-injected="true">',
-  )
-  assertStringIncludes(
-    result.html,
-    '<meta name="citation_arxiv_id" content="2607.13639v1" data-htdr-injected="true">',
-  )
-  assertStringIncludes(
-    result.html,
-    '<meta name="citation_abstract" content="A revolutionary paper on Transformers." data-htdr-injected="true">',
-  )
+    // 3. Missing date, doi, arxivId, abstract injected
+    assertStringIncludes(
+      result.html,
+      '<meta name="citation_date" content="2026-07-15" data-htdr-injected="true">',
+    )
+    assertStringIncludes(
+      result.html,
+      '<meta name="citation_doi" content="10.48550/arXiv.2607.13639" data-htdr-injected="true">',
+    )
+    assertStringIncludes(
+      result.html,
+      '<meta name="citation_arxiv_id" content="2607.13639v1" data-htdr-injected="true">',
+    )
+    assertStringIncludes(
+      result.html,
+      '<meta name="citation_abstract" content="A revolutionary paper on Transformers." data-htdr-injected="true">',
+    )
 
-  // 4. Portable container scripts injected before </body>
-  assertStringIncludes(
-    result.html,
-    '<script src="./htdr-data.js" data-htdr-injected="true"></script>',
-  )
-  assertStringIncludes(
-    result.html,
-    '<script src="./shared_assets/htdr-reader.js" data-htdr-injected="true"></script>',
-  )
-})
+    // 4. Portable container scripts injected before </body>
+    assertStringIncludes(
+      result.html,
+      '<script src="./htdr-data.js" data-htdr-injected="true"></script>',
+    )
+    assertStringIncludes(
+      result.html,
+      '<script src="./shared_assets/htdr-reader.js" data-htdr-injected="true"></script>',
+    )
+  },
+)
 
-Deno.test(
-  "dom_rewrite - WHATWG edge cases: attributes with > and complex MathML",
-  async () => {
-    const html = `<!DOCTYPE html>
+Deno.test("dom_rewrite - WHATWG edge cases: attributes with > and complex MathML", async () => {
+  const html = `<!DOCTYPE html>
 <html>
 <head><title>Edge cases</title></head>
 <body>
@@ -229,31 +236,25 @@ Deno.test(
 </body>
 </html>`
 
-    const assetMap = new Map<string, string>([
-      ["https://arxiv.org/perf.png", "./assets/perf.png"],
-    ])
+  const assetMap = new Map<string, string>([["https://arxiv.org/perf.png", "./assets/perf.png"]])
 
-    const result = await rewriteDom(html, {
-      pageUrl: "https://arxiv.org/",
-      assetMap,
-    })
+  const result = await rewriteDom(html, {
+    pageUrl: "https://arxiv.org/",
+    assetMap,
+  })
 
-    // Verifies that > inside alt did NOT split the tag or prevent src from rewriting
-    assertStringIncludes(result.html, 'alt="Chart where x > 5 and y < 10"')
-    assertStringIncludes(result.html, 'src="./assets/perf.png"')
-    assertStringIncludes(
-      result.html,
-      'data-htdr-original-src="https://arxiv.org/perf.png"',
-    )
-    assertStringIncludes(result.html, 'data-htdr-modified="true"')
+  // Verifies that > inside alt did NOT split the tag or prevent src from rewriting
+  assertStringIncludes(result.html, 'alt="Chart where x > 5 and y < 10"')
+  assertStringIncludes(result.html, 'src="./assets/perf.png"')
+  assertStringIncludes(result.html, 'data-htdr-original-src="https://arxiv.org/perf.png"')
+  assertStringIncludes(result.html, 'data-htdr-modified="true"')
 
-    // Verifies MathML was completely untouched
-    assertStringIncludes(
-      result.html,
-      '<math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>x</mi><mn>2</mn></msup></math>',
-    )
-  },
-)
+  // Verifies MathML was completely untouched
+  assertStringIncludes(
+    result.html,
+    '<math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>x</mi><mn>2</mn></msup></math>',
+  )
+})
 
 Deno.test(
   "dom_rewrite - multiple rewritten attributes (src, srcset, style) on single element without offset collisions",
@@ -298,30 +299,33 @@ Deno.test(
   },
 )
 
-Deno.test("dom_rewrite - applySliceReplacements safely detects overlaps and merges identical offset insertions", () => {
-  const source = "0123456789"
+Deno.test(
+  "dom_rewrite - applySliceReplacements safely detects overlaps and merges identical offset insertions",
+  () => {
+    const source = "0123456789"
 
-  // 1. Normal non-overlapping replacements in arbitrary order
-  const nonOverlapping = [
-    { start: 7, end: 9, replacement: "SEVEN-EIGHT" },
-    { start: 1, end: 3, replacement: "ONE-TWO" },
-  ]
-  const res1 = applySliceReplacements(source, nonOverlapping)
-  assertEquals(res1, "0ONE-TWO3456SEVEN-EIGHT9")
+    // 1. Normal non-overlapping replacements in arbitrary order
+    const nonOverlapping = [
+      { start: 7, end: 9, replacement: "SEVEN-EIGHT" },
+      { start: 1, end: 3, replacement: "ONE-TWO" },
+    ]
+    const res1 = applySliceReplacements(source, nonOverlapping)
+    assertEquals(res1, "0ONE-TWO3456SEVEN-EIGHT9")
 
-  // 2. Merging zero-width insertions at the exact same offset
-  const insertions = [
-    { start: 5, end: 5, replacement: "[A]" },
-    { start: 5, end: 5, replacement: "[B]" },
-  ]
-  const res2 = applySliceReplacements(source, insertions)
-  assertEquals(res2, "01234[A][B]56789")
+    // 2. Merging zero-width insertions at the exact same offset
+    const insertions = [
+      { start: 5, end: 5, replacement: "[A]" },
+      { start: 5, end: 5, replacement: "[B]" },
+    ]
+    const res2 = applySliceReplacements(source, insertions)
+    assertEquals(res2, "01234[A][B]56789")
 
-  // 3. Discarding overlapping range replacements to prevent text corruption
-  const overlapping = [
-    { start: 2, end: 6, replacement: "VALID" },
-    { start: 4, end: 8, replacement: "CONFLICT" }, // overlaps [2, 6]
-  ]
-  const res3 = applySliceReplacements(source, overlapping)
-  assertEquals(res3, "01VALID6789")
-})
+    // 3. Discarding overlapping range replacements to prevent text corruption
+    const overlapping = [
+      { start: 2, end: 6, replacement: "VALID" },
+      { start: 4, end: 8, replacement: "CONFLICT" }, // overlaps [2, 6]
+    ]
+    const res3 = applySliceReplacements(source, overlapping)
+    assertEquals(res3, "01VALID6789")
+  },
+)

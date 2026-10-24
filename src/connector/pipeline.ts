@@ -54,7 +54,8 @@ export async function sendDaemonPost<T>(
   },
 ): Promise<T> {
   const gmXhr = options?.gmXhr
-  const fetchFn = options?.fetchFn ||
+  const fetchFn =
+    options?.fetchFn ||
     (typeof globalThis !== "undefined" && "fetch" in globalThis
       ? globalThis.fetch.bind(globalThis)
       : undefined)
@@ -86,26 +87,17 @@ export async function sendDaemonPost<T>(
           } else {
             let errorMsg = `Server error ${resp.status}`
             try {
-              const errObj = typeof resp.response === "string"
-                ? JSON.parse(resp.response)
-                : resp.response
+              const errObj =
+                typeof resp.response === "string" ? JSON.parse(resp.response) : resp.response
               if (errObj?.error) errorMsg = errObj.error
             } catch {
               // Ignore parse error
             }
-            reject(
-              new Error(
-                "Could not connect to htdr daemon at " + url + ": " + errorMsg,
-              ),
-            )
+            reject(new Error("Could not connect to htdr daemon at " + url + ": " + errorMsg))
           }
         },
         onerror: () =>
-          reject(
-            new Error(
-              "Could not connect to htdr daemon at " + url + ". Is htdr running?",
-            ),
-          ),
+          reject(new Error("Could not connect to htdr daemon at " + url + ". Is htdr running?")),
         ontimeout: () => reject(new Error("Daemon request timed out at " + url)),
       })
     })
@@ -134,12 +126,10 @@ export async function sendDaemonPost<T>(
 /**
  * Runs the full capture and ingestion flow.
  */
-export async function captureAndIngest(
-  options?: CaptureOptions,
-): Promise<IngestSuccessResponse> {
+export async function captureAndIngest(options?: CaptureOptions): Promise<IngestSuccessResponse> {
   const doc = options?.doc || document
-  const url = options?.url ||
-    (typeof globalThis !== "undefined" ? globalThis.location?.href || "" : "")
+  const url =
+    options?.url || (typeof globalThis !== "undefined" ? globalThis.location?.href || "" : "")
   const daemonUrl = options?.daemonUrl || DEFAULT_DAEMON_URL
   const gmXhr = options?.gmXhr
   const fetchFn = options?.fetchFn
@@ -164,10 +154,7 @@ export async function captureAndIngest(
   // 3. Fetch assets & compute hashes in parallel using concurrency pool
   onProgress?.("Fetching subresource assets...", 30)
   const manifestByUrl = new Map<string, IngestManifestEntry>()
-  const blobByHash = new Map<
-    string,
-    { buffer: Uint8Array; contentType?: string; name?: string }
-  >()
+  const blobByHash = new Map<string, { buffer: Uint8Array; contentType?: string; name?: string }>()
 
   let fetchedCount = 0
   const totalToFetch = discovered.length
@@ -234,9 +221,7 @@ export async function captureAndIngest(
 
   // 4. Preflight Check: POST /api/preflight
   onProgress?.("Checking CAS cache deduplication...", 70)
-  const preflightManifest: PreflightAssetManifestItem[] = Array.from(
-    manifestByUrl.values(),
-  ).map(
+  const preflightManifest: PreflightAssetManifestItem[] = Array.from(manifestByUrl.values()).map(
     (item) => ({
       url: item.url,
       hash: item.hash,
@@ -306,7 +291,9 @@ export async function captureAndIngest(
   onProgress?.("Saved to htdr! Redirecting...", 100)
 
   if (
-    autoRedirect && typeof globalThis !== "undefined" && globalThis.location &&
+    autoRedirect &&
+    typeof globalThis !== "undefined" &&
+    globalThis.location &&
     ingestRes.readerUrl
   ) {
     globalThis.location.href = ingestRes.readerUrl

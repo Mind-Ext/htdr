@@ -121,10 +121,7 @@ Deno.test("connector pipeline - end-to-end capture and ingest into real daemon",
 
     assertEquals(result.success, true)
     assertEquals(result.docId, "arxiv.org_html_2607.13639v1")
-    assertEquals(
-      result.readerUrl,
-      "http://127.0.0.1:23742/read/arxiv.org_html_2607.13639v1/",
-    )
+    assertEquals(result.readerUrl, "http://127.0.0.1:23742/read/arxiv.org_html_2607.13639v1/")
 
     // Progress updates occurred
     assertEquals(progressUpdates.length > 0, true)
@@ -149,14 +146,8 @@ Deno.test("connector pipeline - end-to-end capture and ingest into real daemon",
     assertStringIncludes(savedHtml, '<script src="./htdr-data.js"')
     assertStringIncludes(savedHtml, '<script src="./shared_assets/htdr-reader.js"')
 
-    assertEquals(
-      savedHtml.includes(' src="https://arxiv.org/figures/diagram1.png"'),
-      false,
-    )
-    assertEquals(
-      savedHtml.includes(' src="https://arxiv.org/figures/diagram2.png"'),
-      false,
-    )
+    assertEquals(savedHtml.includes(' src="https://arxiv.org/figures/diagram1.png"'), false)
+    assertEquals(savedHtml.includes(' src="https://arxiv.org/figures/diagram2.png"'), false)
     assertStringIncludes(
       savedHtml,
       'data-htdr-original-src="https://arxiv.org/figures/diagram1.png"',
@@ -171,10 +162,7 @@ Deno.test("connector pipeline - end-to-end capture and ingest into real daemon",
     assertStringIncludes(savedHtml, 'src="./assets/canvas_0.png"')
 
     // 7. Client-failed asset recovered and rewritten by daemon fallback fetcher (Bug 5 verification)
-    assertEquals(
-      savedHtml.includes(' href="https://arxiv.org/css/remote-fallback.css"'),
-      false,
-    )
+    assertEquals(savedHtml.includes(' href="https://arxiv.org/css/remote-fallback.css"'), false)
     assertStringIncludes(
       savedHtml,
       'data-htdr-original-href="https://arxiv.org/css/remote-fallback.css"',

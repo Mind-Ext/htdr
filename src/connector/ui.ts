@@ -35,8 +35,8 @@ export const SCHOLARLY_DOMAINS = [
  * Checks if the page is an academic paper, research report, or scholarly article.
  */
 export function isAcademicOrArticlePage(doc: Document, url?: string): boolean {
-  const currentUrl = url ||
-    (typeof globalThis !== "undefined" ? globalThis.location?.href || "" : "")
+  const currentUrl =
+    url || (typeof globalThis !== "undefined" ? globalThis.location?.href || "" : "")
   try {
     const parsed = new URL(currentUrl)
     const hostname = parsed.hostname.toLowerCase()

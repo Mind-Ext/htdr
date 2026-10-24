@@ -36,9 +36,11 @@ export function extractClientMetadata(doc: Document): IngestClientMetadata {
   }
 
   // 3. Date
-  const citationDate = doc.querySelector(
-    'meta[name="citation_publication_date" i], meta[name="citation_date" i], meta[name="dc.date" i], meta[property="article:published_time" i]',
-  )?.getAttribute("content")
+  const citationDate = doc
+    .querySelector(
+      'meta[name="citation_publication_date" i], meta[name="citation_date" i], meta[name="dc.date" i], meta[property="article:published_time" i]',
+    )
+    ?.getAttribute("content")
   if (citationDate) {
     metadata.date = citationDate.trim()
   }
@@ -50,9 +52,9 @@ export function extractClientMetadata(doc: Document): IngestClientMetadata {
   }
 
   // 5. arXiv ID
-  const citationArxiv = doc.querySelector('meta[name="citation_arxiv_id" i]')?.getAttribute(
-    "content",
-  )
+  const citationArxiv = doc
+    .querySelector('meta[name="citation_arxiv_id" i]')
+    ?.getAttribute("content")
   if (citationArxiv) {
     metadata.arxivId = citationArxiv.trim()
   } else {
@@ -65,9 +67,11 @@ export function extractClientMetadata(doc: Document): IngestClientMetadata {
   }
 
   // 6. Abstract
-  const citationAbstract = doc.querySelector(
-    'meta[name="citation_abstract" i], meta[name="description" i], meta[property="og:description" i]',
-  )?.getAttribute("content")
+  const citationAbstract = doc
+    .querySelector(
+      'meta[name="citation_abstract" i], meta[name="description" i], meta[property="og:description" i]',
+    )
+    ?.getAttribute("content")
   if (citationAbstract) {
     metadata.abstract = citationAbstract.trim()
   }

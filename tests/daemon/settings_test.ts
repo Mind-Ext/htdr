@@ -62,10 +62,7 @@ Deno.test("settings - isScriptWhitelisted correctly matches regex and default ar
     true,
   )
   assertEquals(
-    isScriptWhitelisted(
-      "https://static.arxiv.org/js/header.js",
-      DEFAULT_SETTINGS.scriptWhitelist,
-    ),
+    isScriptWhitelisted("https://static.arxiv.org/js/header.js", DEFAULT_SETTINGS.scriptWhitelist),
     true,
   )
   assertEquals(

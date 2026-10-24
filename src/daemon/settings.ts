@@ -8,22 +8,10 @@ export interface HtdrSettings {
 }
 
 export const DEFAULT_SETTINGS: HtdrSettings = {
-  scriptWhitelist: [
-    "^https?://([^/]+\\.)?arxiv\\.org/.*\\.js",
-  ],
+  scriptWhitelist: ["^https?://([^/]+\\.)?arxiv\\.org/.*\\.js"],
   pruneSelectors: {
-    "*": [
-      ".cookie-banner",
-      "#onetrust-banner-sdk",
-      ".modal-backdrop",
-      ".feedback-modal",
-    ],
-    "arxiv.org": [
-      ".ds-funder-logo",
-      "footer.arxiv-footer",
-      ".modal-header",
-      ".modal-footer",
-    ],
+    "*": [".cookie-banner", "#onetrust-banner-sdk", ".modal-backdrop", ".feedback-modal"],
+    "arxiv.org": [".ds-funder-logo", "footer.arxiv-footer", ".modal-header", ".modal-footer"],
   },
 }
 
@@ -46,9 +34,10 @@ export async function loadSettings(archiveDir: string): Promise<HtdrSettings> {
       scriptWhitelist: Array.isArray(parsed.scriptWhitelist)
         ? parsed.scriptWhitelist
         : DEFAULT_SETTINGS.scriptWhitelist,
-      pruneSelectors: (typeof parsed.pruneSelectors === "object" && parsed.pruneSelectors !== null)
-        ? parsed.pruneSelectors
-        : DEFAULT_SETTINGS.pruneSelectors,
+      pruneSelectors:
+        typeof parsed.pruneSelectors === "object" && parsed.pruneSelectors !== null
+          ? parsed.pruneSelectors
+          : DEFAULT_SETTINGS.pruneSelectors,
     }
   } catch (err) {
     if (err instanceof Deno.errors.NotFound) {

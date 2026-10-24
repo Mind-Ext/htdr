@@ -26,10 +26,7 @@ Deno.test("server - dynamic HTML injection and file preservation on disk", async
     await Deno.writeTextFile(join(documentDir, "index.html"), diskContent)
 
     // Also write a CSS file with query params in its disk filename
-    await Deno.writeTextFile(
-      join(documentDir, "style.css?v=123.css"),
-      "body { background: #fff; }",
-    )
+    await Deno.writeTextFile(join(documentDir, "style.css?v=123.css"), "body { background: #fff; }")
 
     const app = createApp({ archiveDir: tmpDir })
 

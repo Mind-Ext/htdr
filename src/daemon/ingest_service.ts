@@ -137,7 +137,8 @@ export class IngestionService {
     jsonBlobs?: IngestNewAssetBlob[]
   }): Promise<IngestSuccessResponse> {
     // 1. Invariant Document ID
-    const canonicalUrl = extractCanonicalUrlFromHtml(params.html) ||
+    const canonicalUrl =
+      extractCanonicalUrlFromHtml(params.html) ||
       (params.metadata?.canonicalUrl as string | undefined)
     const docId = await normalizeDocId(params.url, canonicalUrl)
 
@@ -234,7 +235,7 @@ export class IngestionService {
       const processedHashes = new Set<string>()
 
       for (const blob of blobsToProcess) {
-        const hash = blob.hash || await computeHash16(blob.data)
+        const hash = blob.hash || (await computeHash16(blob.data))
         processedHashes.add(hash)
 
         // Manifest lookup for url or content-type hints
@@ -338,8 +339,8 @@ export class IngestionService {
             if (resp.ok) {
               const buffer = new Uint8Array(await resp.arrayBuffer())
               const hash = await computeHash16(buffer)
-              const fetchedContentType = resp.headers.get("content-type") || item.contentType ||
-                undefined
+              const fetchedContentType =
+                resp.headers.get("content-type") || item.contentType || undefined
               const ext = resolveAssetExtension(fetchedContentType, buffer, item.url)
               const isShared = isSharedAsset({
                 contentType: fetchedContentType,
@@ -405,7 +406,8 @@ export class IngestionService {
           const discovered = extractCssUrls(cssText, cssEntry.sourceUrl)
           for (const disc of discovered) {
             if (!assetMap.has(disc.resolvedUrl) && !assetMap.has(disc.rawUrl)) {
-              let casFilename = newAssetsJsonEntries[disc.resolvedUrl] ||
+              let casFilename =
+                newAssetsJsonEntries[disc.resolvedUrl] ||
                 existingAssetsJson[disc.resolvedUrl] ||
                 null
 
@@ -474,16 +476,9 @@ export class IngestionService {
             cssSourceUrl: cssEntry.sourceUrl,
             isInline: false,
             resolveRelativePath: (resolvedUrl, rawUrl) => {
-              const docRelPath = lookupAssetRelativePath(
-                resolvedUrl,
-                cssEntry.sourceUrl || params.url,
-                assetMap,
-              ) ||
-                lookupAssetRelativePath(
-                  rawUrl,
-                  cssEntry.sourceUrl || params.url,
-                  assetMap,
-                )
+              const docRelPath =
+                lookupAssetRelativePath(resolvedUrl, cssEntry.sourceUrl || params.url, assetMap) ||
+                lookupAssetRelativePath(rawUrl, cssEntry.sourceUrl || params.url, assetMap)
               if (!docRelPath) return null
               const cssDir = cssEntry.isShared ? "shared_assets" : "assets"
               return computeCssRelativePath(docRelPath, cssDir)
@@ -535,10 +530,7 @@ export class IngestionService {
         },
         annotations: preservedAnnotations,
       }
-      await Deno.writeTextFile(
-        join(stagingDir, HTDR_DATA_JS_FILE),
-        serializeHtdrData(htdrData),
-      )
+      await Deno.writeTextFile(join(stagingDir, HTDR_DATA_JS_FILE), serializeHtdrData(htdrData))
 
       // DOM Rewriting & synthetic provenance auditing
       const domResult = await rewriteDom(params.html, {
@@ -553,10 +545,7 @@ export class IngestionService {
         await Deno.writeFile(join(stagingAssetsDir, extracted.filename), extracted.data)
       }
 
-      await Deno.writeTextFile(
-        join(stagingDir, INDEX_HTML_FILE),
-        domResult.html,
-      )
+      await Deno.writeTextFile(join(stagingDir, INDEX_HTML_FILE), domResult.html)
 
       // 6. Update assets.json atomically if new mappings exist
       if (Object.keys(newAssetsJsonEntries).length > 0) {

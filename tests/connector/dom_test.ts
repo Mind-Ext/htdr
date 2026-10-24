@@ -80,11 +80,13 @@ Deno.test("connector dom - synchronizes dynamic form, textarea, select, and deta
   assertEquals(clonedDetails2?.hasAttribute("open"), false)
 })
 
-Deno.test("connector dom - structural DOM pruning cleanses cookie banners and publisher clutter", () => {
-  const window = new Window()
-  const doc = window.document
+Deno.test(
+  "connector dom - structural DOM pruning cleanses cookie banners and publisher clutter",
+  () => {
+    const window = new Window()
+    const doc = window.document
 
-  doc.body.innerHTML = `
+    doc.body.innerHTML = `
     <div class="cookie-banner"><p>We use cookies</p></div>
     <div id="onetrust-banner-sdk">Tracking banner</div>
     <article class="content">
@@ -96,19 +98,20 @@ Deno.test("connector dom - structural DOM pruning cleanses cookie banners and pu
     <div id="htdr-connector-host">Connector Floating Button</div>
   `
 
-  const result = cloneAndPrepareDom(doc as unknown as Document, { hostname: "arxiv.org" })
+    const result = cloneAndPrepareDom(doc as unknown as Document, { hostname: "arxiv.org" })
 
-  // Preserved content
-  assertStringIncludes(result.html, "<h1>Paper Heading</h1>")
-  assertStringIncludes(result.html, "Crucial paper text.")
+    // Preserved content
+    assertStringIncludes(result.html, "<h1>Paper Heading</h1>")
+    assertStringIncludes(result.html, "Crucial paper text.")
 
-  // Pruned content
-  assertEquals(result.root.querySelector(".cookie-banner"), null)
-  assertEquals(result.root.querySelector("#onetrust-banner-sdk"), null)
-  assertEquals(result.root.querySelector("footer.arxiv-footer"), null)
-  assertEquals(result.root.querySelector(".ds-funder-logo"), null)
-  assertEquals(result.root.querySelector("#htdr-connector-host"), null)
-})
+    // Pruned content
+    assertEquals(result.root.querySelector(".cookie-banner"), null)
+    assertEquals(result.root.querySelector("#onetrust-banner-sdk"), null)
+    assertEquals(result.root.querySelector("footer.arxiv-footer"), null)
+    assertEquals(result.root.querySelector(".ds-funder-logo"), null)
+    assertEquals(result.root.querySelector("#htdr-connector-host"), null)
+  },
+)
 
 Deno.test("connector dom - promotes lazy images and resolves data-src", () => {
   const window = new Window()
@@ -159,47 +162,53 @@ Deno.test("connector dom - rasterizes canvas elements and attaches data-htdr-can
   assertEquals(clonedCanvas?.getAttribute("data-htdr-original-tag"), "canvas")
 })
 
-Deno.test("connector dom - serializeShadowRoots attaches shadow template to exact element without index shift", () => {
-  const window = new Window()
-  const doc = window.document
-  doc.body.innerHTML = `
+Deno.test(
+  "connector dom - serializeShadowRoots attaches shadow template to exact element without index shift",
+  () => {
+    const window = new Window()
+    const doc = window.document
+    doc.body.innerHTML = `
     <div id="wrapper">
       <div id="first">First text</div>
       <div id="target">Target text</div>
       <div id="second">Second text</div>
     </div>
   `
-  const targetEl = doc.getElementById("target") as unknown as HTMLElement
-  const shadow = targetEl.attachShadow({ mode: "open" })
-  shadow.innerHTML = "<p>Target shadow content</p>"
+    const targetEl = doc.getElementById("target") as unknown as HTMLElement
+    const shadow = targetEl.attachShadow({ mode: "open" })
+    shadow.innerHTML = "<p>Target shadow content</p>"
 
-  const result = cloneAndPrepareDom(doc as unknown as Document)
-  const firstClone = result.root.querySelector("#first")
-  const targetClone = result.root.querySelector("#target")
-  const secondClone = result.root.querySelector("#second")
+    const result = cloneAndPrepareDom(doc as unknown as Document)
+    const firstClone = result.root.querySelector("#first")
+    const targetClone = result.root.querySelector("#target")
+    const secondClone = result.root.querySelector("#second")
 
-  assertEquals(firstClone?.querySelector("template"), null)
-  assertEquals(secondClone?.querySelector("template"), null)
-  const template = targetClone?.querySelector("template[shadowrootmode='open']")
-  assertEquals(template !== null, true)
-  assertStringIncludes(template?.innerHTML || "", "Target shadow content")
-})
+    assertEquals(firstClone?.querySelector("template"), null)
+    assertEquals(secondClone?.querySelector("template"), null)
+    const template = targetClone?.querySelector("template[shadowrootmode='open']")
+    assertEquals(template !== null, true)
+    assertStringIncludes(template?.innerHTML || "", "Target shadow content")
+  },
+)
 
-Deno.test("connector dom - connector UI in live DOM does not leak shadow root into sibling nodes", () => {
-  const window = new Window()
-  const doc = window.document
-  doc.body.innerHTML = `
+Deno.test(
+  "connector dom - connector UI in live DOM does not leak shadow root into sibling nodes",
+  () => {
+    const window = new Window()
+    const doc = window.document
+    doc.body.innerHTML = `
     <div id="before">Before</div>
     <div id="htdr-connector-host" data-htdr-connector-ui="true"></div>
     <div id="after">After</div>
   `
-  const host = doc.getElementById("htdr-connector-host") as unknown as HTMLElement
-  const shadow = host.attachShadow({ mode: "open" })
-  shadow.innerHTML = "<div class='htdr-pill'>Save to htdr</div>"
+    const host = doc.getElementById("htdr-connector-host") as unknown as HTMLElement
+    const shadow = host.attachShadow({ mode: "open" })
+    shadow.innerHTML = "<div class='htdr-pill'>Save to htdr</div>"
 
-  const result = cloneAndPrepareDom(doc as unknown as Document)
-  assertEquals(result.root.querySelector("#htdr-connector-host"), null)
-  const afterClone = result.root.querySelector("#after")
-  assertEquals(afterClone?.querySelector("template"), null)
-  assertEquals(afterClone?.innerHTML, "After")
-})
+    const result = cloneAndPrepareDom(doc as unknown as Document)
+    assertEquals(result.root.querySelector("#htdr-connector-host"), null)
+    const afterClone = result.root.querySelector("#after")
+    assertEquals(afterClone?.querySelector("template"), null)
+    assertEquals(afterClone?.innerHTML, "After")
+  },
+)

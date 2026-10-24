@@ -4,7 +4,9 @@ import type { HtdrMetadata } from "../shared/types.ts"
  * Strips HTML tags and collapses whitespace.
  */
 export function stripHtmlTags(text: string): string {
-  return decodeHtmlEntities(text.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim()
+  return decodeHtmlEntities(text.replace(/<[^>]+>/g, " "))
+    .replace(/\s+/g, " ")
+    .trim()
 }
 
 /**
@@ -26,7 +28,8 @@ export function decodeHtmlEntities(text: string): string {
  * Extracts canonical URL from <link rel="canonical" href="...">.
  */
 export function extractCanonicalUrlFromHtml(html: string): string | undefined {
-  const match = html.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']/i) ||
+  const match =
+    html.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']/i) ||
     html.match(/<link[^>]+href=["']([^"']+)["'][^>]+rel=["']canonical["']/i)
   return match ? match[1].trim() : undefined
 }
@@ -147,10 +150,9 @@ export function extractGeneralMetaTags(html: string): Partial<HtdrMetadata> {
   if (titleMatch && titleMatch[1].trim() && !result.title) {
     let rawTitle = decodeHtmlEntities(titleMatch[1].trim())
     // Strip common site suffixes (e.g. " | arXiv", " - Nature")
-    rawTitle = rawTitle.replace(
-      /\s*(\||\-)\s*(arXiv|Nature|ScienceDirect|SpringerLink|OpenReview).*$/i,
-      "",
-    ).trim()
+    rawTitle = rawTitle
+      .replace(/\s*(\||\-)\s*(arXiv|Nature|ScienceDirect|SpringerLink|OpenReview).*$/i, "")
+      .trim()
     // Strip leading [2401.00001]
     rawTitle = rawTitle.replace(/^\[[0-9]{4}\.[0-9]{4,5}(?:v[0-9]+)?\]\s*/i, "").trim()
     result.title = rawTitle
@@ -160,9 +162,10 @@ export function extractGeneralMetaTags(html: string): Partial<HtdrMetadata> {
   const authorMatch = html.match(/<meta\s+[^>]*name=["']author["'][^>]*content=["']([^"']*)["']/i)
   if (authorMatch && authorMatch[1].trim()) {
     const authorsRaw = decodeHtmlEntities(authorMatch[1].trim())
-    result.authors = authorsRaw.split(/[,;]\s*|\s+and\s+/i).map((a) => a.trim()).filter((a) =>
-      a.length > 0
-    )
+    result.authors = authorsRaw
+      .split(/[,;]\s*|\s+and\s+/i)
+      .map((a) => a.trim())
+      .filter((a) => a.length > 0)
   }
 
   return result
@@ -206,9 +209,10 @@ export function extractArxivLatexmlMetadata(html: string): Partial<HtdrMetadata>
   }
 
   // 4. Abstract: <h2 ...>Abstract</h2> followed by <div class="ltx_para"><p class="ltx_p">...</p>
-  const abstractMatch = html.match(
-    /<h[1-6][^>]*class=["'][^"']*ltx_title_section[^"']*["'][^>]*>\s*Abstract\s*<\/h[1-6]>[\s\S]*?<p[^>]*class=["'][^"']*ltx_p[^"']*["'][^>]*>([\s\S]*?)<\/p>/i,
-  ) ||
+  const abstractMatch =
+    html.match(
+      /<h[1-6][^>]*class=["'][^"']*ltx_title_section[^"']*["'][^>]*>\s*Abstract\s*<\/h[1-6]>[\s\S]*?<p[^>]*class=["'][^"']*ltx_p[^"']*["'][^>]*>([\s\S]*?)<\/p>/i,
+    ) ||
     html.match(
       /<div[^>]*class=["'][^"']*ltx_abstract[^"']*["'][^>]*>[\s\S]*?<p[^>]*class=["'][^"']*ltx_p[^"']*["'][^>]*>([\s\S]*?)<\/p>/i,
     )

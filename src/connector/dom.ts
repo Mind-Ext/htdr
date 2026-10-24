@@ -29,12 +29,7 @@ export const DEFAULT_PRUNE_SELECTORS: Record<string, string[]> = {
     "[id*='cookie-consent']",
     "[class*='cookie-banner']",
   ],
-  "arxiv.org": [
-    ".ds-funder-logo",
-    "footer.arxiv-footer",
-    ".modal-header",
-    ".modal-footer",
-  ],
+  "arxiv.org": [".ds-funder-logo", "footer.arxiv-footer", ".modal-header", ".modal-footer"],
 }
 
 /**
@@ -87,9 +82,7 @@ export function serializeShadowRoots(liveElement: Element, clonedElement: Elemen
   // Exclude injected <template shadowrootmode> and connector UI from cloned children
   // to maintain exact index parity with liveChildren
   const clonedChildren = Array.from(clonedElement.children).filter(
-    (el) =>
-      !isConnector(el) &&
-      !(el.tagName === "TEMPLATE" && el.hasAttribute("shadowrootmode")),
+    (el) => !isConnector(el) && !(el.tagName === "TEMPLATE" && el.hasAttribute("shadowrootmode")),
   )
 
   const minLen = Math.min(liveChildren.length, clonedChildren.length)
@@ -102,17 +95,13 @@ export function serializeShadowRoots(liveElement: Element, clonedElement: Elemen
  * Clones the live DOM in-memory, preserves dynamic states, prunes clutter,
  * promotes lazy images, and captures canvas elements.
  */
-export function cloneAndPrepareDom(
-  doc: Document,
-  options?: DomCloneOptions,
-): PreparedDomResult {
-  const hostname = options?.hostname ||
+export function cloneAndPrepareDom(doc: Document, options?: DomCloneOptions): PreparedDomResult {
+  const hostname =
+    options?.hostname ||
     (typeof globalThis !== "undefined" ? globalThis.location?.hostname || "" : "")
 
   // 1. Tag dynamic elements in live DOM to reliably sync values into cloned DOM
-  const dynamicElements = doc.querySelectorAll(
-    "input, textarea, select, details, canvas",
-  )
+  const dynamicElements = doc.querySelectorAll("input, textarea, select, details, canvas")
   dynamicElements.forEach((el, index) => {
     el.setAttribute("data-htdr-sync-id", String(index))
   })
@@ -129,9 +118,7 @@ export function cloneAndPrepareDom(
   }
 
   // 4. Remove injected connector UI from clone
-  const connectorHosts = clone.querySelectorAll(
-    "#htdr-connector-host, [data-htdr-connector-ui]",
-  )
+  const connectorHosts = clone.querySelectorAll("#htdr-connector-host, [data-htdr-connector-ui]")
   connectorHosts.forEach((el) => el.remove())
 
   // 5. Synchronize dynamic form and details states
@@ -143,8 +130,8 @@ export function cloneAndPrepareDom(
     const syncId = clonedEl.getAttribute("data-htdr-sync-id")
     if (!syncId) return
 
-    const liveEl = doc.querySelector(`[data-htdr-sync-id="${syncId}"]`) ||
-      dynamicElements[parseInt(syncId, 10)]
+    const liveEl =
+      doc.querySelector(`[data-htdr-sync-id="${syncId}"]`) || dynamicElements[parseInt(syncId, 10)]
     if (!liveEl) return
 
     const tagName = clonedEl.tagName.toUpperCase()
@@ -266,12 +253,14 @@ export function cloneAndPrepareDom(
 
     // Check data-src, data-original, or data-srcset
     const currentSrc = img.getAttribute("src") || ""
-    const lazySrc = img.getAttribute("data-src") ||
+    const lazySrc =
+      img.getAttribute("data-src") ||
       img.getAttribute("data-original") ||
       img.getAttribute("data-lazy-src")
     if (
       lazySrc &&
-      (!currentSrc || currentSrc.startsWith("data:image/gif") ||
+      (!currentSrc ||
+        currentSrc.startsWith("data:image/gif") ||
         currentSrc.startsWith("data:image/svg"))
     ) {
       img.setAttribute("src", lazySrc)

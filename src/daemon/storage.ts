@@ -57,17 +57,11 @@ export async function readHtdrDataFile(
 /**
  * Atomically writes text content to a file using a temporary file and rename.
  */
-export async function writeTextFileAtomic(
-  filePath: string,
-  content: string,
-): Promise<void> {
+export async function writeTextFileAtomic(filePath: string, content: string): Promise<void> {
   const dir = dirname(filePath)
   await ensureDir(dir)
 
-  const tempPath = join(
-    dir,
-    `.tmp_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`,
-  )
+  const tempPath = join(dir, `.tmp_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`)
 
   try {
     await Deno.writeTextFile(tempPath, content)

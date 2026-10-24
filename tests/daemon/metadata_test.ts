@@ -48,8 +48,10 @@ Deno.test("metadata - extractHighwireMetadata extracts standard publisher citati
   assertEquals(meta.abstract, "We demonstrate real-time quantum error suppression.")
 })
 
-Deno.test("metadata - extractArxivLatexmlMetadata extracts DOM structures from arXiv HTML papers", () => {
-  const latexmlHtml = `
+Deno.test(
+  "metadata - extractArxivLatexmlMetadata extracts DOM structures from arXiv HTML papers",
+  () => {
+    const latexmlHtml = `
     <article class="ltx_document">
       <h1 class="ltx_title ltx_title_document">Sector Rotation by Factor Model</h1>
       <div class="ltx_authors">
@@ -71,12 +73,13 @@ Deno.test("metadata - extractArxivLatexmlMetadata extracts DOM structures from a
     </article>
   `
 
-  const meta = extractArxivLatexmlMetadata(latexmlHtml)
-  assertEquals(meta.title, "Sector Rotation by Factor Model")
-  assertEquals(meta.authors, ["Runjia Yang", "Beining Shi"])
-  assertEquals(meta.date, "Sept 2023")
-  assertEquals(meta.abstract, "This study presents an analytical approach to sector rotation.")
-})
+    const meta = extractArxivLatexmlMetadata(latexmlHtml)
+    assertEquals(meta.title, "Sector Rotation by Factor Model")
+    assertEquals(meta.authors, ["Runjia Yang", "Beining Shi"])
+    assertEquals(meta.date, "Sept 2023")
+    assertEquals(meta.abstract, "This study presents an analytical approach to sector rotation.")
+  },
+)
 
 Deno.test("metadata - extractGeneralMetaTags handles OpenGraph and canonical links", () => {
   const html = `

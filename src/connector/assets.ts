@@ -135,7 +135,8 @@ export async function fetchAssetTwoTier(
     fetchFn?: typeof fetch
   },
 ): Promise<FetchAssetResult | null> {
-  const fetchFn = options?.fetchFn ||
+  const fetchFn =
+    options?.fetchFn ||
     (typeof globalThis !== "undefined" && "fetch" in globalThis
       ? globalThis.fetch.bind(globalThis)
       : undefined)

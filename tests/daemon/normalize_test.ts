@@ -29,43 +29,28 @@ Deno.test("normalizeDocId - invariant capture examples from PLAN_ingestion.md", 
   )
 
   // 5. Root domain with trailing slash -> _index
-  assertEquals(
-    await normalizeDocId("https://danwang.co/"),
-    "danwang.co_index",
-  )
+  assertEquals(await normalizeDocId("https://danwang.co/"), "danwang.co_index")
 })
 
 Deno.test("normalizeDocId - canonical URL takes precedence", async () => {
   const pageUrl = "https://feedly.com/i/entry/12345"
   const canonicalUrl = "https://arxiv.org/html/2607.13639v1?utm_source=feedly"
-  assertEquals(
-    await normalizeDocId(pageUrl, canonicalUrl),
-    "arxiv.org_html_2607.13639v1",
-  )
+  assertEquals(await normalizeDocId(pageUrl, canonicalUrl), "arxiv.org_html_2607.13639v1")
 })
 
 Deno.test("normalizeDocId - ports, index suffixes, and functional query sorting", async () => {
   // Non-standard port
-  assertEquals(
-    await normalizeDocId("http://localhost:3000/docs/index.html"),
-    "localhost_3000_docs",
-  )
+  assertEquals(await normalizeDocId("http://localhost:3000/docs/index.html"), "localhost_3000_docs")
 
   // Standard ports ignored
-  assertEquals(
-    await normalizeDocId("https://example.com:443/paper/index.php"),
-    "example.com_paper",
-  )
+  assertEquals(await normalizeDocId("https://example.com:443/paper/index.php"), "example.com_paper")
 
   // Multiple query params sorted alphabetically with non-functional params stripped
   // and slashes in query values (like DOI) sanitized to underscore
   const doiDocId = await normalizeDocId(
     "https://example.com/view?utm_medium=email&v=2&id=abc&doi=10.1234/567",
   )
-  assertEquals(
-    doiDocId,
-    "example.com_view_doi=10.1234_567_id=abc_v=2",
-  )
+  assertEquals(doiDocId, "example.com_view_doi=10.1234_567_id=abc_v=2")
   assertEquals(doiDocId.includes("/"), false)
 })
 

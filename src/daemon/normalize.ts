@@ -128,10 +128,7 @@ export async function normalizeDocId(url: string, canonicalUrl?: string): Promis
 
   // Sanitize Windows reserved DOS device names
   const upper = docId.toUpperCase()
-  if (
-    DOS_DEVICE_NAMES.has(upper) ||
-    /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(_|\.|$)/i.test(docId)
-  ) {
+  if (DOS_DEVICE_NAMES.has(upper) || /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(_|\.|$)/i.test(docId)) {
     docId = `_${docId}`
   }
 

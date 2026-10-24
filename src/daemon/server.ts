@@ -104,7 +104,8 @@ export function createApp(options?: {
 }): Hono {
   const app = new Hono()
   const archiveDir = options?.archiveDir ?? getDefaultArchiveDir()
-  const ingestService = options?.ingestService ??
+  const ingestService =
+    options?.ingestService ??
     new IngestionService({
       archiveDir,
       host: options?.host,
@@ -127,10 +128,16 @@ export function createApp(options?: {
   })
 
   // 3. Mount Annotations API
-  app.route("/api/annotations", createAnnotationsRouter(() => archiveDir))
+  app.route(
+    "/api/annotations",
+    createAnnotationsRouter(() => archiveDir),
+  )
 
   // 4. Mount Ingestion API (/api/preflight, /api/ingest)
-  app.route("/api", createIngestRouter(() => ingestService))
+  app.route(
+    "/api",
+    createIngestRouter(() => ingestService),
+  )
 
   // 5. Serve internal static assets (/static/*)
   const currentModuleDir = fromFileUrl(new URL(".", import.meta.url))
@@ -216,11 +223,7 @@ export function createApp(options?: {
 /**
  * Probes for an available port starting from desiredPort.
  */
-export function findAvailablePort(
-  startPort: number,
-  host: string,
-  maxAttempts = 10,
-): number {
+export function findAvailablePort(startPort: number, host: string, maxAttempts = 10): number {
   for (let i = 0; i < maxAttempts; i++) {
     const port = startPort + i
     try {
@@ -254,11 +257,13 @@ export function startServer(options?: ServerOptions) {
 
   const app = createApp({ archiveDir, host, port })
 
-  cleanupStagingDirectories(archiveDir).then((count) => {
-    if (count > 0) {
-      console.log(`[htdr] Cleaned up ${count} orphaned staging/trash directories.`)
-    }
-  }).catch(() => {})
+  cleanupStagingDirectories(archiveDir)
+    .then((count) => {
+      if (count > 0) {
+        console.log(`[htdr] Cleaned up ${count} orphaned staging/trash directories.`)
+      }
+    })
+    .catch(() => {})
 
   console.log(`[htdr] Daemon active at http://${host}:${port}`)
   console.log(`[htdr] Archive path: ${archiveDir}`)
