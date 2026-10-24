@@ -1,4 +1,4 @@
-import { assertEquals, assertStringIncludes } from "@std/assert"
+import { expect, test } from "vitest"
 import {
   computeCssRelativePath,
   extractCssUrls,
@@ -6,26 +6,21 @@ import {
   rewriteCss,
 } from "../../src/daemon/css_rewrite.ts"
 
-Deno.test("css_rewrite - resolveCssUrl handles absolute, relative, and special URLs", () => {
-  assertEquals(
+test("css_rewrite - resolveCssUrl handles absolute, relative, and special URLs", () => {
+  expect(
     resolveCssUrl("../fonts/KaTeX_Math.woff2", "https://arxiv.org/browse/0.3.4/css/arxiv.css"),
-    "https://arxiv.org/browse/0.3.4/fonts/KaTeX_Math.woff2",
-  )
-  assertEquals(
+  ).toStrictEqual("https://arxiv.org/browse/0.3.4/fonts/KaTeX_Math.woff2")
+  expect(
     resolveCssUrl("https://example.com/font.woff2", "https://arxiv.org/style.css"),
-    "https://example.com/font.woff2",
-  )
-  assertEquals(
+  ).toStrictEqual("https://example.com/font.woff2")
+  expect(
     resolveCssUrl("data:font/woff2;base64,d41d8c...", "https://arxiv.org/style.css"),
-    "data:font/woff2;base64,d41d8c...",
-  )
-  assertEquals(resolveCssUrl("#glyph", "https://arxiv.org/style.css"), "#glyph")
+  ).toStrictEqual("data:font/woff2;base64,d41d8c...")
+  expect(resolveCssUrl("#glyph", "https://arxiv.org/style.css")).toStrictEqual("#glyph")
 })
 
-Deno.test(
-  "css_rewrite - extractCssUrls discovers @import and url(...) declarations accurately",
-  () => {
-    const css = `
+test("css_rewrite - extractCssUrls discovers @import and url(...) declarations accurately", () => {
+  const css = `
     /* Author comment */
     @import "sub.css";
     @import url("other.css") screen;
@@ -41,36 +36,33 @@ Deno.test(
     }
   `
 
-    const extracted = extractCssUrls(css, "https://arxiv.org/browse/0.3.4/css/arxiv.css")
-    assertEquals(extracted.length, 4)
+  const extracted = extractCssUrls(css, "https://arxiv.org/browse/0.3.4/css/arxiv.css")
+  expect(extracted.length).toStrictEqual(4)
 
-    assertEquals(extracted[0], {
-      rawUrl: "sub.css",
-      resolvedUrl: "https://arxiv.org/browse/0.3.4/css/sub.css",
-      type: "import",
-    })
-    assertEquals(extracted[1], {
-      rawUrl: "other.css",
-      resolvedUrl: "https://arxiv.org/browse/0.3.4/css/other.css",
-      type: "url",
-    })
-    assertEquals(extracted[2], {
-      rawUrl: "../fonts/KaTeX_Math.woff2",
-      resolvedUrl: "https://arxiv.org/browse/0.3.4/fonts/KaTeX_Math.woff2",
-      type: "url",
-    })
-    assertEquals(extracted[3], {
-      rawUrl: "/img/banner.png",
-      resolvedUrl: "https://arxiv.org/img/banner.png",
-      type: "url",
-    })
-  },
-)
+  expect(extracted[0]).toStrictEqual({
+    rawUrl: "sub.css",
+    resolvedUrl: "https://arxiv.org/browse/0.3.4/css/sub.css",
+    type: "import",
+  })
+  expect(extracted[1]).toStrictEqual({
+    rawUrl: "other.css",
+    resolvedUrl: "https://arxiv.org/browse/0.3.4/css/other.css",
+    type: "url",
+  })
+  expect(extracted[2]).toStrictEqual({
+    rawUrl: "../fonts/KaTeX_Math.woff2",
+    resolvedUrl: "https://arxiv.org/browse/0.3.4/fonts/KaTeX_Math.woff2",
+    type: "url",
+  })
+  expect(extracted[3]).toStrictEqual({
+    rawUrl: "/img/banner.png",
+    resolvedUrl: "https://arxiv.org/img/banner.png",
+    type: "url",
+  })
+})
 
-Deno.test(
-  "css_rewrite - rewriteCss replaces paths, inserts provenance comments, and preserves format",
-  () => {
-    const css = `/* Comment preserved */
+test("css_rewrite - rewriteCss replaces paths, inserts provenance comments, and preserves format", () => {
+  const css = `/* Comment preserved */
 @import "sub.css";
 @font-face {
   font-family: 'KaTeX_Math';
@@ -78,53 +70,44 @@ Deno.test(
 }
 .hero { background: url("/img/banner.png") no-repeat; }`
 
-    const sourceUrl = "https://arxiv.org/browse/0.3.4/css/arxiv.css"
+  const sourceUrl = "https://arxiv.org/browse/0.3.4/css/arxiv.css"
 
-    const mapping: Record<string, string> = {
-      "https://arxiv.org/browse/0.3.4/css/sub.css": "./shared_assets/sub_1234.css",
-      "https://arxiv.org/browse/0.3.4/fonts/KaTeX_Math.woff2":
-        "./shared_assets/d41d8cd98f00b204.woff2",
-      "https://arxiv.org/img/banner.png": "./assets/banner.png",
-    }
+  const mapping: Record<string, string> = {
+    "https://arxiv.org/browse/0.3.4/css/sub.css": "./shared_assets/sub_1234.css",
+    "https://arxiv.org/browse/0.3.4/fonts/KaTeX_Math.woff2":
+      "./shared_assets/d41d8cd98f00b204.woff2",
+    "https://arxiv.org/img/banner.png": "./assets/banner.png",
+  }
 
-    const result = rewriteCss(css, {
-      cssSourceUrl: sourceUrl,
-      resolveRelativePath: (resolvedUrl) => mapping[resolvedUrl] ?? null,
-    })
+  const result = rewriteCss(css, {
+    cssSourceUrl: sourceUrl,
+    resolveRelativePath: (resolvedUrl) => mapping[resolvedUrl] ?? null,
+  })
 
-    assertEquals(result.modified, true)
-    assertEquals(result.rewrittenCount, 3)
+  expect(result.modified).toStrictEqual(true)
+  expect(result.rewrittenCount).toStrictEqual(3)
 
-    // Header provenance comment
-    assertStringIncludes(
-      result.css,
-      "/* [htdr-modified] original-source: https://arxiv.org/browse/0.3.4/css/arxiv.css */",
-    )
+  // Header provenance comment
+  expect(result.css).toContain(
+    "/* [htdr-modified] original-source: https://arxiv.org/browse/0.3.4/css/arxiv.css */",
+  )
 
-    // Original comment preserved
-    assertStringIncludes(result.css, "/* Comment preserved */")
+  // Original comment preserved
+  expect(result.css).toContain("/* Comment preserved */")
 
-    // @import rewritten with comment
-    assertStringIncludes(
-      result.css,
-      `url("./shared_assets/sub_1234.css") /* htdr-original: sub.css */`,
-    )
+  // @import rewritten with comment
+  expect(result.css).toContain(`url("./shared_assets/sub_1234.css") /* htdr-original: sub.css */`)
 
-    // @font-face rewritten with comment
-    assertStringIncludes(
-      result.css,
-      `url("./shared_assets/d41d8cd98f00b204.woff2") /* htdr-original: ../fonts/KaTeX_Math.woff2 */`,
-    )
+  // @font-face rewritten with comment
+  expect(result.css).toContain(
+    `url("./shared_assets/d41d8cd98f00b204.woff2") /* htdr-original: ../fonts/KaTeX_Math.woff2 */`,
+  )
 
-    // .hero background rewritten with comment
-    assertStringIncludes(
-      result.css,
-      `url("./assets/banner.png") /* htdr-original: /img/banner.png */`,
-    )
-  },
-)
+  // .hero background rewritten with comment
+  expect(result.css).toContain(`url("./assets/banner.png") /* htdr-original: /img/banner.png */`)
+})
 
-Deno.test("css_rewrite - rewriteCss with isInline: true omits header comment", () => {
+test("css_rewrite - rewriteCss with isInline: true omits header comment", () => {
   const css = `.hero { background: url("/img/banner.png"); }`
   const result = rewriteCss(css, {
     cssSourceUrl: "https://example.com/page",
@@ -132,55 +115,45 @@ Deno.test("css_rewrite - rewriteCss with isInline: true omits header comment", (
     resolveRelativePath: () => "./assets/banner.png",
   })
 
-  assertEquals(result.modified, true)
-  assertEquals(result.css.includes("[htdr-modified] original-source:"), false)
-  assertStringIncludes(
-    result.css,
-    `url("./assets/banner.png") /* htdr-original: /img/banner.png */`,
-  )
+  expect(result.modified).toStrictEqual(true)
+  expect(result.css.includes("[htdr-modified] original-source:")).toStrictEqual(false)
+  expect(result.css).toContain(`url("./assets/banner.png") /* htdr-original: /img/banner.png */`)
 })
 
-Deno.test("css_rewrite - rewriteCss returns unmodified when no paths match", () => {
+test("css_rewrite - rewriteCss returns unmodified when no paths match", () => {
   const css = `body { color: red; }`
   const result = rewriteCss(css, {
     cssSourceUrl: "https://example.com/style.css",
     resolveRelativePath: () => null,
   })
 
-  assertEquals(result.modified, false)
-  assertEquals(result.rewrittenCount, 0)
-  assertEquals(result.css, css)
+  expect(result.modified).toStrictEqual(false)
+  expect(result.rewrittenCount).toStrictEqual(0)
+  expect(result.css).toStrictEqual(css)
 })
 
-Deno.test(
-  "css_rewrite - computeCssRelativePath computes accurate relative paths from CSS directory",
-  () => {
-    // 1. From shared_assets to another shared_asset (same directory)
-    assertEquals(
-      computeCssRelativePath("./shared_assets/font.woff2", "shared_assets"),
-      "./font.woff2",
-    )
+test("css_rewrite - computeCssRelativePath computes accurate relative paths from CSS directory", () => {
+  // 1. From shared_assets to another shared_asset (same directory)
+  expect(computeCssRelativePath("./shared_assets/font.woff2", "shared_assets")).toStrictEqual(
+    "./font.woff2",
+  )
 
-    // 2. From shared_assets to a document asset (sibling directory)
-    assertEquals(
-      computeCssRelativePath("./assets/banner.png", "shared_assets"),
-      "../assets/banner.png",
-    )
+  // 2. From shared_assets to a document asset (sibling directory)
+  expect(computeCssRelativePath("./assets/banner.png", "shared_assets")).toStrictEqual(
+    "../assets/banner.png",
+  )
 
-    // 3. From assets to another doc asset (same directory)
-    assertEquals(computeCssRelativePath("./assets/banner.png", "assets"), "./banner.png")
+  // 3. From assets to another doc asset (same directory)
+  expect(computeCssRelativePath("./assets/banner.png", "assets")).toStrictEqual("./banner.png")
 
-    // 4. From assets to a shared_asset (sibling directory)
-    assertEquals(
-      computeCssRelativePath("./shared_assets/font.woff2", "assets"),
-      "../shared_assets/font.woff2",
-    )
+  // 4. From assets to a shared_asset (sibling directory)
+  expect(computeCssRelativePath("./shared_assets/font.woff2", "assets")).toStrictEqual(
+    "../shared_assets/font.woff2",
+  )
 
-    // 5. From document root (inline style in index.html)
-    assertEquals(
-      computeCssRelativePath("./shared_assets/font.woff2", ""),
-      "./shared_assets/font.woff2",
-    )
-    assertEquals(computeCssRelativePath("./assets/banner.png", "."), "./assets/banner.png")
-  },
-)
+  // 5. From document root (inline style in index.html)
+  expect(computeCssRelativePath("./shared_assets/font.woff2", "")).toStrictEqual(
+    "./shared_assets/font.woff2",
+  )
+  expect(computeCssRelativePath("./assets/banner.png", ".")).toStrictEqual("./assets/banner.png")
+})

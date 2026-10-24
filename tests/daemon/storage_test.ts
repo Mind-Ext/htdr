@@ -1,5 +1,7 @@
-import { assertEquals } from "@std/assert"
-import { join } from "@std/path"
+import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { expect, test } from "vitest"
 import {
   parseHtdrData,
   readHtdrDataFile,
@@ -7,20 +9,20 @@ import {
   writeTextFileAtomic,
 } from "../../src/daemon/storage.ts"
 
-Deno.test("indexer - write text file atomically", async () => {
-  const tmpDir = await Deno.makeTempDir()
+test("indexer - write text file atomically", async () => {
+  const tmpDir = await mkdtemp(join(tmpdir(), "htdr-"))
   try {
     const filePath = join(tmpDir, "nested", "atomic.txt")
     await writeTextFileAtomic(filePath, "Hello Atomic World")
-    const content = await Deno.readTextFile(filePath)
-    assertEquals(content, "Hello Atomic World")
+    const content = await readFile(filePath, "utf8")
+    expect(content).toStrictEqual("Hello Atomic World")
   } finally {
-    await Deno.remove(tmpDir, { recursive: true })
+    await rm(tmpDir, { recursive: true, force: true })
   }
 })
 
-Deno.test("indexer - parse, serialize, read and write htdr-data.js", async () => {
-  const tmpDir = await Deno.makeTempDir()
+test("indexer - parse, serialize, read and write htdr-data.js", async () => {
+  const tmpDir = await mkdtemp(join(tmpdir(), "htdr-"))
   try {
     const filePath = join(tmpDir, "subfolder", "htdr-data.js")
 
@@ -39,19 +41,19 @@ Deno.test("indexer - parse, serialize, read and write htdr-data.js", async () =>
     }
 
     const serialized = serializeHtdrData(initialData)
-    assertEquals(serialized.startsWith("window.__HTDR_DATA__ =\n"), true)
+    expect(serialized.startsWith("window.__HTDR_DATA__ =\n")).toStrictEqual(true)
 
     // parse serialized
     const parsed = parseHtdrData(serialized)
-    assertEquals(parsed.metadata.title, "Sample Paper Title")
-    assertEquals(parsed.annotations.length, 1)
+    expect(parsed.metadata.title).toStrictEqual("Sample Paper Title")
+    expect(parsed.annotations.length).toStrictEqual(1)
 
     // write and read file using writeTextFileAtomic
     await writeTextFileAtomic(filePath, serializeHtdrData(initialData))
     const readBack = await readHtdrDataFile(filePath)
-    assertEquals(readBack.metadata.id, "arxiv_2607.13639v1")
-    assertEquals(readBack.annotations[0].id, "urn:uuid:123")
+    expect(readBack.metadata.id).toStrictEqual("arxiv_2607.13639v1")
+    expect(readBack.annotations[0].id).toStrictEqual("urn:uuid:123")
   } finally {
-    await Deno.remove(tmpDir, { recursive: true })
+    await rm(tmpDir, { recursive: true, force: true })
   }
 })

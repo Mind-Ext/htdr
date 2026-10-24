@@ -1,4 +1,4 @@
-import { assertEquals } from "@std/assert"
+import { expect, test } from "vitest"
 import { Window } from "happy-dom"
 import {
   discoverAssets,
@@ -8,12 +8,9 @@ import {
 } from "../../src/connector/assets.ts"
 import { computeHash16Client } from "../../src/connector/hash.ts"
 import { computeHash16 } from "../../src/daemon/cas.ts"
-import type {
-  GMXmlHttpRequestFunction,
-  GMXmlHttpRequestOptions,
-} from "../../src/connector/types.ts"
+import type { GMXmlHttpRequestOptions } from "../../src/connector/types.ts"
 
-Deno.test("connector assets - extractCssUrls extracts valid url targets", () => {
+test("connector assets - extractCssUrls extracts valid url targets", () => {
   const css = `
     background: url("/img/bg.png");
     border-image: url('https://cdn.example.com/border.svg');
@@ -21,38 +18,34 @@ Deno.test("connector assets - extractCssUrls extracts valid url targets", () => 
     mask: url("data:image/png;base64,1234");
   `
   const urls = extractCssUrls(css)
-  assertEquals(urls, ["/img/bg.png", "https://cdn.example.com/border.svg", "icons/pointer.cur"])
+  expect(urls).toStrictEqual([
+    "/img/bg.png",
+    "https://cdn.example.com/border.svg",
+    "icons/pointer.cur",
+  ])
 })
 
-Deno.test(
-  "connector assets - resolveAbsoluteUrl handles relative, absolute, blob, and invalid schemes",
-  () => {
-    const base = "https://arxiv.org/html/2401.12345v1/"
-    assertEquals(
-      resolveAbsoluteUrl("style.css", base),
-      "https://arxiv.org/html/2401.12345v1/style.css",
-    )
-    assertEquals(
-      resolveAbsoluteUrl("/browse/0.3.4/css/arxiv.css", base),
-      "https://arxiv.org/browse/0.3.4/css/arxiv.css",
-    )
-    assertEquals(
-      resolveAbsoluteUrl("blob:https://arxiv.org/1234-uuid", base),
-      "blob:https://arxiv.org/1234-uuid",
-    )
-    assertEquals(resolveAbsoluteUrl("javascript:void(0)", base), null)
-    assertEquals(resolveAbsoluteUrl("mailto:user@arxiv.org", base), null)
-  },
-)
+test("connector assets - resolveAbsoluteUrl handles relative, absolute, blob, and invalid schemes", () => {
+  const base = "https://arxiv.org/html/2401.12345v1/"
+  expect(resolveAbsoluteUrl("style.css", base)).toStrictEqual(
+    "https://arxiv.org/html/2401.12345v1/style.css",
+  )
+  expect(resolveAbsoluteUrl("/browse/0.3.4/css/arxiv.css", base)).toStrictEqual(
+    "https://arxiv.org/browse/0.3.4/css/arxiv.css",
+  )
+  expect(resolveAbsoluteUrl("blob:https://arxiv.org/1234-uuid", base)).toStrictEqual(
+    "blob:https://arxiv.org/1234-uuid",
+  )
+  expect(resolveAbsoluteUrl("javascript:void(0)", base)).toStrictEqual(null)
+  expect(resolveAbsoluteUrl("mailto:user@arxiv.org", base)).toStrictEqual(null)
+})
 
-Deno.test(
-  "connector assets - discoverAssets finds all stylesheets, images, media, and inline styles",
-  () => {
-    const window = new Window()
-    const doc = window.document
-    const baseUrl = "https://example.com/paper/"
+test("connector assets - discoverAssets finds all stylesheets, images, media, and inline styles", () => {
+  const window = new Window()
+  const doc = window.document
+  const baseUrl = "https://example.com/paper/"
 
-    doc.body.innerHTML = `
+  doc.body.innerHTML = `
     <link rel="stylesheet" href="styles/main.css">
     <link rel="icon" href="/favicon.ico">
     <img src="figures/fig1.png" srcset="figures/fig1_2x.png 2x">
@@ -60,32 +53,31 @@ Deno.test(
     <div style="background-image: url('assets/texture.png')"></div>
   `
 
-    const assets = discoverAssets(doc.body as unknown as Element, baseUrl)
-    const urls = assets.map((a) => a.url).sort()
+  const assets = discoverAssets(doc.body as unknown as Element, baseUrl)
+  const urls = assets.map((a) => a.url).sort()
 
-    assertEquals(urls, [
-      "https://example.com/favicon.ico",
-      "https://example.com/paper/assets/texture.png",
-      "https://example.com/paper/figures/fig1.png",
-      "https://example.com/paper/figures/fig1_2x.png",
-      "https://example.com/paper/media/demo.mp4",
-      "https://example.com/paper/styles/main.css",
-    ])
-  },
-)
+  expect(urls).toStrictEqual([
+    "https://example.com/favicon.ico",
+    "https://example.com/paper/assets/texture.png",
+    "https://example.com/paper/figures/fig1.png",
+    "https://example.com/paper/figures/fig1_2x.png",
+    "https://example.com/paper/media/demo.mp4",
+    "https://example.com/paper/styles/main.css",
+  ])
+})
 
-Deno.test("connector hash - computeHash16Client matches daemon computeHash16 exactly", async () => {
+test("connector hash - computeHash16Client matches daemon computeHash16 exactly", async () => {
   const testBytes = new TextEncoder().encode(
     "htdr content-addressed storage verification string 2026",
   )
   const clientHash = await computeHash16Client(testBytes)
   const daemonHash = await computeHash16(testBytes)
 
-  assertEquals(clientHash.length, 16)
-  assertEquals(clientHash, daemonHash)
+  expect(clientHash.length).toStrictEqual(16)
+  expect(clientHash).toStrictEqual(daemonHash)
 })
 
-Deno.test("connector assets - fetchAssetTwoTier Tier 1 succeeds with fetchFn", async () => {
+test("connector assets - fetchAssetTwoTier Tier 1 succeeds with fetchFn", async () => {
   const content = new TextEncoder().encode("body { margin: 0; }")
   const mockFetch: typeof fetch = (_url: string | URL | Request) => {
     return Promise.resolve(
@@ -97,36 +89,33 @@ Deno.test("connector assets - fetchAssetTwoTier Tier 1 succeeds with fetchFn", a
   }
 
   const res = await fetchAssetTwoTier("https://example.com/style.css", { fetchFn: mockFetch })
-  assertEquals(res !== null, true)
-  assertEquals(res?.contentType, "text/css")
-  assertEquals(new TextDecoder().decode(res?.buffer), "body { margin: 0; }")
+  expect(res !== null).toStrictEqual(true)
+  expect(res?.contentType).toStrictEqual("text/css")
+  expect(new TextDecoder().decode(res?.buffer)).toStrictEqual("body { margin: 0; }")
 })
 
-Deno.test(
-  "connector assets - fetchAssetTwoTier Tier 2 falls back to GM_xmlhttpRequest on CORS/error",
-  async () => {
-    const mockFetch: typeof fetch = (_url: string | URL | Request) => {
-      return Promise.reject(new TypeError("Failed to fetch (CORS block)"))
-    }
+test("connector assets - fetchAssetTwoTier Tier 2 falls back to GM_xmlhttpRequest on CORS/error", async () => {
+  const mockFetch: typeof fetch = (_url: string | URL | Request) => {
+    return Promise.reject(new TypeError("Failed to fetch (CORS block)"))
+  }
 
-    const fallbackBytes = new TextEncoder().encode("font-data-woff2")
-    const mockGmXhr = (opts: GMXmlHttpRequestOptions) => {
-      opts.onload?.({
-        status: 200,
-        statusText: "OK",
-        responseHeaders: "Content-Type: font/woff2\r\n",
-        response: fallbackBytes.buffer,
-        responseText: "",
-      })
-    }
-
-    const res = await fetchAssetTwoTier("https://cross-origin.cdn/font.woff2", {
-      fetchFn: mockFetch,
-      gmXhr: mockGmXhr as unknown as GMXmlHttpRequestFunction,
+  const fallbackBytes = new TextEncoder().encode("font-data-woff2")
+  const mockGmXhr = (opts: GMXmlHttpRequestOptions) => {
+    opts.onload?.({
+      status: 200,
+      statusText: "OK",
+      responseHeaders: "Content-Type: font/woff2\r\n",
+      response: fallbackBytes.buffer,
+      responseText: "",
     })
+  }
 
-    assertEquals(res !== null, true)
-    assertEquals(res?.contentType, "font/woff2")
-    assertEquals(new TextDecoder().decode(res?.buffer), "font-data-woff2")
-  },
-)
+  const res = await fetchAssetTwoTier("https://cross-origin.cdn/font.woff2", {
+    fetchFn: mockFetch,
+    gmXhr: mockGmXhr,
+  })
+
+  expect(res !== null).toStrictEqual(true)
+  expect(res?.contentType).toStrictEqual("font/woff2")
+  expect(new TextDecoder().decode(res?.buffer)).toStrictEqual("font-data-woff2")
+})

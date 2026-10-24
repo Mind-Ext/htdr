@@ -1,4 +1,4 @@
-import { assertEquals } from "@std/assert"
+import { expect, test } from "vitest"
 import {
   extractArxivId,
   extractArxivLatexmlMetadata,
@@ -9,22 +9,21 @@ import {
   extractHighwireMetadata,
 } from "../../src/daemon/metadata.ts"
 
-Deno.test("metadata - extractArxivId and extractDoi regex matching", () => {
-  assertEquals(extractArxivId("https://arxiv.org/html/2401.00001v1"), "2401.00001v1")
-  assertEquals(extractArxivId("https://arxiv.org/abs/2301.12345"), "2301.12345")
-  assertEquals(extractArxivId("arXiv:2305.98765v2"), "2305.98765v2")
-  assertEquals(extractArxivId("https://arxiv.org/abs/math.PR/0306233"), "math.PR/0306233")
-  assertEquals(extractArxivId("https://example.com/not-arxiv"), undefined)
+test("metadata - extractArxivId and extractDoi regex matching", () => {
+  expect(extractArxivId("https://arxiv.org/html/2401.00001v1")).toStrictEqual("2401.00001v1")
+  expect(extractArxivId("https://arxiv.org/abs/2301.12345")).toStrictEqual("2301.12345")
+  expect(extractArxivId("arXiv:2305.98765v2")).toStrictEqual("2305.98765v2")
+  expect(extractArxivId("https://arxiv.org/abs/math.PR/0306233")).toStrictEqual("math.PR/0306233")
+  expect(extractArxivId("https://example.com/not-arxiv")).toStrictEqual(undefined)
 
-  assertEquals(
-    extractDoi("https://doi.org/10.1038/s41586-023-06604-9"),
+  expect(extractDoi("https://doi.org/10.1038/s41586-023-06604-9")).toStrictEqual(
     "10.1038/s41586-023-06604-9",
   )
-  assertEquals(extractDoi("doi:10.1145/3377811.3380321"), "10.1145/3377811.3380321")
-  assertEquals(extractDoi("https://example.com/no-doi"), undefined)
+  expect(extractDoi("doi:10.1145/3377811.3380321")).toStrictEqual("10.1145/3377811.3380321")
+  expect(extractDoi("https://example.com/no-doi")).toStrictEqual(undefined)
 })
 
-Deno.test("metadata - extractHighwireMetadata extracts standard publisher citation tags", () => {
+test("metadata - extractHighwireMetadata extracts standard publisher citation tags", () => {
   const html = `
     <!DOCTYPE html>
     <html>
@@ -41,17 +40,15 @@ Deno.test("metadata - extractHighwireMetadata extracts standard publisher citati
   `
 
   const meta = extractHighwireMetadata(html)
-  assertEquals(meta.title, "Quantum Error Mitigation in Practice")
-  assertEquals(meta.authors, ["Alice Smith", "Bob Jones"])
-  assertEquals(meta.date, "2024/03/15")
-  assertEquals(meta.doi, "10.1038/s41586-024-00001")
-  assertEquals(meta.abstract, "We demonstrate real-time quantum error suppression.")
+  expect(meta.title).toStrictEqual("Quantum Error Mitigation in Practice")
+  expect(meta.authors).toStrictEqual(["Alice Smith", "Bob Jones"])
+  expect(meta.date).toStrictEqual("2024/03/15")
+  expect(meta.doi).toStrictEqual("10.1038/s41586-024-00001")
+  expect(meta.abstract).toStrictEqual("We demonstrate real-time quantum error suppression.")
 })
 
-Deno.test(
-  "metadata - extractArxivLatexmlMetadata extracts DOM structures from arXiv HTML papers",
-  () => {
-    const latexmlHtml = `
+test("metadata - extractArxivLatexmlMetadata extracts DOM structures from arXiv HTML papers", () => {
+  const latexmlHtml = `
     <article class="ltx_document">
       <h1 class="ltx_title ltx_title_document">Sector Rotation by Factor Model</h1>
       <div class="ltx_authors">
@@ -73,15 +70,16 @@ Deno.test(
     </article>
   `
 
-    const meta = extractArxivLatexmlMetadata(latexmlHtml)
-    assertEquals(meta.title, "Sector Rotation by Factor Model")
-    assertEquals(meta.authors, ["Runjia Yang", "Beining Shi"])
-    assertEquals(meta.date, "Sept 2023")
-    assertEquals(meta.abstract, "This study presents an analytical approach to sector rotation.")
-  },
-)
+  const meta = extractArxivLatexmlMetadata(latexmlHtml)
+  expect(meta.title).toStrictEqual("Sector Rotation by Factor Model")
+  expect(meta.authors).toStrictEqual(["Runjia Yang", "Beining Shi"])
+  expect(meta.date).toStrictEqual("Sept 2023")
+  expect(meta.abstract).toStrictEqual(
+    "This study presents an analytical approach to sector rotation.",
+  )
+})
 
-Deno.test("metadata - extractGeneralMetaTags handles OpenGraph and canonical links", () => {
+test("metadata - extractGeneralMetaTags handles OpenGraph and canonical links", () => {
   const html = `
     <html>
     <head>
@@ -95,12 +93,12 @@ Deno.test("metadata - extractGeneralMetaTags handles OpenGraph and canonical lin
   `
 
   const meta = extractGeneralMetaTags(html)
-  assertEquals(meta.title, "OG Paper Title")
-  assertEquals(meta.abstract, "OG Paper summary.")
-  assertEquals(extractCanonicalUrlFromHtml(html), "https://arxiv.org/html/2401.00001")
+  expect(meta.title).toStrictEqual("OG Paper Title")
+  expect(meta.abstract).toStrictEqual("OG Paper summary.")
+  expect(extractCanonicalUrlFromHtml(html)).toStrictEqual("https://arxiv.org/html/2401.00001")
 })
 
-Deno.test("metadata - extractDocumentMetadata end-to-end integration without network", async () => {
+test("metadata - extractDocumentMetadata end-to-end integration without network", async () => {
   const arxivHtml = `
     <!DOCTYPE html>
     <html>
@@ -126,9 +124,9 @@ Deno.test("metadata - extractDocumentMetadata end-to-end integration without net
     enableNetworkEnrichment: false, // test offline resilience
   })
 
-  assertEquals(meta.title, "Offline arXiv Paper")
-  assertEquals(meta.authors, ["John Doe"])
-  assertEquals(meta.date, "Nov 2023")
-  assertEquals(meta.arxivId, "2401.12345v1")
-  assertEquals(meta.abstract, "Abstract text offline.")
+  expect(meta.title).toStrictEqual("Offline arXiv Paper")
+  expect(meta.authors).toStrictEqual(["John Doe"])
+  expect(meta.date).toStrictEqual("Nov 2023")
+  expect(meta.arxivId).toStrictEqual("2401.12345v1")
+  expect(meta.abstract).toStrictEqual("Abstract text offline.")
 })

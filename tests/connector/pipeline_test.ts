@@ -1,12 +1,15 @@
-import { assertEquals, assertStringIncludes } from "@std/assert"
-import { join } from "@std/path"
+import { readdirSync } from "node:fs"
+import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { expect, test } from "vitest"
 import { Window } from "happy-dom"
 import { createApp } from "../../src/daemon/server.ts"
 import { captureAndIngest } from "../../src/connector/pipeline.ts"
 import type { IngestSuccessResponse } from "../../src/shared/types.ts"
 
-Deno.test("connector pipeline - end-to-end capture and ingest into real daemon", async () => {
-  const tmpDir = await Deno.makeTempDir()
+test("connector pipeline - end-to-end capture and ingest into real daemon", async () => {
+  const tmpDir = await mkdtemp(join(tmpdir(), "htdr-"))
   try {
     const app = createApp({ archiveDir: tmpDir })
 
@@ -60,7 +63,12 @@ Deno.test("connector pipeline - end-to-end capture and ingest into real daemon",
       inputUrl: string | URL | Request,
       init?: RequestInit,
     ) => {
-      const urlStr = typeof inputUrl === "string" ? inputUrl : inputUrl.toString()
+      const urlStr =
+        typeof inputUrl === "string"
+          ? inputUrl
+          : inputUrl instanceof URL
+            ? inputUrl.href
+            : inputUrl.url
 
       if (urlStr.startsWith("http://127.0.0.1:23742")) {
         const req = new Request(urlStr, init)
@@ -119,72 +127,69 @@ Deno.test("connector pipeline - end-to-end capture and ingest into real daemon",
       globalThis.fetch = originalFetch
     }
 
-    assertEquals(result.success, true)
-    assertEquals(result.docId, "arxiv.org_html_2607.13639v1")
-    assertEquals(result.readerUrl, "http://127.0.0.1:23742/read/arxiv.org_html_2607.13639v1/")
+    expect(result.success).toStrictEqual(true)
+    expect(result.docId).toStrictEqual("arxiv.org_html_2607.13639v1")
+    expect(result.readerUrl).toStrictEqual(
+      "http://127.0.0.1:23742/read/arxiv.org_html_2607.13639v1/",
+    )
 
     // Progress updates occurred
-    assertEquals(progressUpdates.length > 0, true)
+    expect(progressUpdates.length > 0).toStrictEqual(true)
 
     // Verify disk files in tmpDir
     const docDir = join(tmpDir, "documents", result.docId)
     const indexHtmlPath = join(docDir, "index.html")
     const htdrDataPath = join(docDir, "htdr-data.js")
 
-    const savedHtml = await Deno.readTextFile(indexHtmlPath)
+    const savedHtml = await readFile(indexHtmlPath, "utf8")
 
     // 1. Content preserved
-    assertStringIncludes(savedHtml, "OvisOCR2 Technical Report")
+    expect(savedHtml).toContain("OvisOCR2 Technical Report")
 
     // 2. Dynamic state preserved
-    assertStringIncludes(savedHtml, 'value="Interesting architecture details"')
+    expect(savedHtml).toContain('value="Interesting architecture details"')
 
     // 3. Clutter pruned
-    assertEquals(savedHtml.includes("arxiv-footer"), false)
+    expect(savedHtml.includes("arxiv-footer")).toStrictEqual(false)
 
     // 4. Injected scripts present
-    assertStringIncludes(savedHtml, '<script src="./htdr-data.js"')
-    assertStringIncludes(savedHtml, '<script src="./shared_assets/htdr-reader.js"')
+    expect(savedHtml).toContain('<script src="./htdr-data.js"')
+    expect(savedHtml).toContain('<script src="./shared_assets/htdr-reader.js"')
 
-    assertEquals(savedHtml.includes(' src="https://arxiv.org/figures/diagram1.png"'), false)
-    assertEquals(savedHtml.includes(' src="https://arxiv.org/figures/diagram2.png"'), false)
-    assertStringIncludes(
-      savedHtml,
-      'data-htdr-original-src="https://arxiv.org/figures/diagram1.png"',
-    )
-    assertStringIncludes(
-      savedHtml,
-      'data-htdr-original-src="https://arxiv.org/figures/diagram2.png"',
-    )
+    expect(savedHtml.includes(' src="https://arxiv.org/figures/diagram1.png"')).toStrictEqual(false)
+    expect(savedHtml.includes(' src="https://arxiv.org/figures/diagram2.png"')).toStrictEqual(false)
+    expect(savedHtml).toContain('data-htdr-original-src="https://arxiv.org/figures/diagram1.png"')
+    expect(savedHtml).toContain('data-htdr-original-src="https://arxiv.org/figures/diagram2.png"')
 
     // 6. Dynamic Canvas replaced with image and rewritten to ./assets/ (Bug 4 verification)
-    assertStringIncludes(savedHtml, 'data-htdr-canvas="canvas_0"')
-    assertStringIncludes(savedHtml, 'src="./assets/canvas_0.png"')
+    expect(savedHtml).toContain('data-htdr-canvas="canvas_0"')
+    expect(savedHtml).toContain('src="./assets/canvas_0.png"')
 
     // 7. Client-failed asset recovered and rewritten by daemon fallback fetcher (Bug 5 verification)
-    assertEquals(savedHtml.includes(' href="https://arxiv.org/css/remote-fallback.css"'), false)
-    assertStringIncludes(
-      savedHtml,
+    expect(savedHtml.includes(' href="https://arxiv.org/css/remote-fallback.css"')).toStrictEqual(
+      false,
+    )
+    expect(savedHtml).toContain(
       'data-htdr-original-href="https://arxiv.org/css/remote-fallback.css"',
     )
 
     // Verify htdr-data.js
-    const savedData = await Deno.readTextFile(htdrDataPath)
-    assertStringIncludes(savedData, "window.__HTDR_DATA__ =")
-    assertStringIncludes(savedData, '"title": "OvisOCR2 Technical Report"')
-    assertStringIncludes(savedData, '"ATH-MaaS"')
-    assertStringIncludes(savedData, '"Alibaba Group"')
+    const savedData = await readFile(htdrDataPath, "utf8")
+    expect(savedData).toContain("window.__HTDR_DATA__ =")
+    expect(savedData).toContain('"title": "OvisOCR2 Technical Report"')
+    expect(savedData).toContain('"ATH-MaaS"')
+    expect(savedData).toContain('"Alibaba Group"')
 
     // Verify assets directory on disk contains canvas_0.png
     const assetsDir = join(docDir, "assets")
-    const assetEntries = Array.from(Deno.readDirSync(assetsDir)).map((e) => e.name)
-    assertEquals(assetEntries.includes("canvas_0.png"), true)
+    const assetEntries = readdirSync(assetsDir, { withFileTypes: true }).map((e) => e.name)
+    expect(assetEntries.includes("canvas_0.png")).toStrictEqual(true)
 
     // Verify shared assets exist
     const sharedAssetsDir = join(docDir, "shared_assets")
-    const sharedEntries = Array.from(Deno.readDirSync(sharedAssetsDir))
-    assertEquals(sharedEntries.length > 0, true)
+    const sharedEntries = readdirSync(sharedAssetsDir, { withFileTypes: true })
+    expect(sharedEntries.length > 0).toStrictEqual(true)
   } finally {
-    await Deno.remove(tmpDir, { recursive: true })
+    await rm(tmpDir, { recursive: true, force: true })
   }
 })

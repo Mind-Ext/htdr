@@ -1,4 +1,4 @@
-import { assertEquals } from "@std/assert"
+import { expect, test } from "vitest"
 import {
   DEFAULT_HOST,
   DEFAULT_PORT,
@@ -15,47 +15,49 @@ import {
 } from "../../src/daemon/config.ts"
 import { parseCliArgs, VERSION } from "../../src/daemon/main.ts"
 
-Deno.test("config - default constants and path resolution", () => {
-  assertEquals(DEFAULT_PORT, 23742)
-  assertEquals(DEFAULT_HOST, "127.0.0.1")
-  assertEquals(DOCUMENTS_DIR_NAME, "documents")
-  assertEquals(SHARED_ASSETS_DIR_NAME, ".shared_assets")
-  assertEquals(HTDR_DATA_JS_FILE, "htdr-data.js")
-  assertEquals(INDEX_HTML_FILE, "index.html")
+test("config - default constants and path resolution", () => {
+  expect(DEFAULT_PORT).toStrictEqual(23742)
+  expect(DEFAULT_HOST).toStrictEqual("127.0.0.1")
+  expect(DOCUMENTS_DIR_NAME).toStrictEqual("documents")
+  expect(SHARED_ASSETS_DIR_NAME).toStrictEqual(".shared_assets")
+  expect(HTDR_DATA_JS_FILE).toStrictEqual("htdr-data.js")
+  expect(INDEX_HTML_FILE).toStrictEqual("index.html")
 
   const archiveDir = "/test/library"
-  assertEquals(getSharedAssetsDir(archiveDir), "/test/library/.shared_assets")
-  assertEquals(getDocumentsDir(archiveDir), "/test/library/documents")
-  assertEquals(getDocumentDir(archiveDir, "arxiv_1234"), "/test/library/documents/arxiv_1234")
-  assertEquals(getAssetsJsonPath(archiveDir), "/test/library/assets.json")
+  expect(getSharedAssetsDir(archiveDir)).toStrictEqual("/test/library/.shared_assets")
+  expect(getDocumentsDir(archiveDir)).toStrictEqual("/test/library/documents")
+  expect(getDocumentDir(archiveDir, "arxiv_1234")).toStrictEqual(
+    "/test/library/documents/arxiv_1234",
+  )
+  expect(getAssetsJsonPath(archiveDir)).toStrictEqual("/test/library/assets.json")
 })
 
-Deno.test("config - MIME type mappings", () => {
-  assertEquals(MIME_EXTENSION_MAP["text/css"], ".css")
-  assertEquals(MIME_EXTENSION_MAP["font/woff2"], ".woff2")
-  assertEquals(MIME_EXTENSION_MAP["application/javascript"], ".js")
+test("config - MIME type mappings", () => {
+  expect(MIME_EXTENSION_MAP["text/css"]).toStrictEqual(".css")
+  expect(MIME_EXTENSION_MAP["font/woff2"]).toStrictEqual(".woff2")
+  expect(MIME_EXTENSION_MAP["application/javascript"]).toStrictEqual(".js")
 })
 
-Deno.test("config - getDefaultArchiveDir respects env var", () => {
-  const original = Deno.env.get("HTDR_ARCHIVE_DIR")
+test("config - getDefaultArchiveDir respects env var", () => {
+  const original = process.env.HTDR_ARCHIVE_DIR
   try {
-    Deno.env.set("HTDR_ARCHIVE_DIR", "/custom/archive")
-    assertEquals(getDefaultArchiveDir(), "/custom/archive")
+    process.env.HTDR_ARCHIVE_DIR = "/custom/archive"
+    expect(getDefaultArchiveDir()).toStrictEqual("/custom/archive")
   } finally {
     if (original !== undefined) {
-      Deno.env.set("HTDR_ARCHIVE_DIR", original)
+      process.env.HTDR_ARCHIVE_DIR = original
     } else {
-      Deno.env.delete("HTDR_ARCHIVE_DIR")
+      delete process.env.HTDR_ARCHIVE_DIR
     }
   }
 })
 
-Deno.test("cli - args parser defaults and flags", () => {
+test("cli - args parser defaults and flags", () => {
   const defaultArgs = parseCliArgs([])
-  assertEquals(defaultArgs.command, "serve")
-  assertEquals(defaultArgs.port, 23742)
-  assertEquals(defaultArgs.host, "127.0.0.1")
-  assertEquals(defaultArgs.help, false)
+  expect(defaultArgs.command).toStrictEqual("serve")
+  expect(defaultArgs.port).toStrictEqual(23742)
+  expect(defaultArgs.host).toStrictEqual("127.0.0.1")
+  expect(defaultArgs.help).toStrictEqual(false)
 
   const customArgs = parseCliArgs([
     "serve",
@@ -66,15 +68,15 @@ Deno.test("cli - args parser defaults and flags", () => {
     "-d",
     "/tmp/test-archive",
   ])
-  assertEquals(customArgs.command, "serve")
-  assertEquals(customArgs.port, 9000)
-  assertEquals(customArgs.host, "0.0.0.0")
-  assertEquals(customArgs.archiveDir, "/tmp/test-archive")
+  expect(customArgs.command).toStrictEqual("serve")
+  expect(customArgs.port).toStrictEqual(9000)
+  expect(customArgs.host).toStrictEqual("0.0.0.0")
+  expect(customArgs.archiveDir).toStrictEqual("/tmp/test-archive")
 
   const helpArgs = parseCliArgs(["--help"])
-  assertEquals(helpArgs.help, true)
+  expect(helpArgs.help).toStrictEqual(true)
 
   const versionArgs = parseCliArgs(["-v"])
-  assertEquals(versionArgs.version, true)
-  assertEquals(VERSION, "0.1.0")
+  expect(versionArgs.version).toStrictEqual(true)
+  expect(VERSION).toStrictEqual("0.1.0")
 })

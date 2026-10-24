@@ -1,7 +1,7 @@
-import { assertEquals } from "@std/assert"
+import { expect, test } from "vitest"
 import { initReader, READER_VERSION } from "../../src/reader/index.ts"
 
-Deno.test("reader - exports version and init function", () => {
-  assertEquals(READER_VERSION, "0.1.0")
-  assertEquals(typeof initReader, "function")
+test("reader - exports version and init function", () => {
+  expect(READER_VERSION).toStrictEqual("0.1.0")
+  expect(typeof initReader).toStrictEqual("function")
 })
