@@ -1,0 +1,48 @@
+{
+  "name": "htdr",
+  "version": "0.1.0",
+  "description": "Local-First Deduplicated Web Document Archiver",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "htdr": "./dist/daemon.mjs"
+  },
+  "scripts": {
+    "dev": "node --watch src/daemon/main.ts",
+    "start": "node src/daemon/main.ts",
+    "test": "vitest run",
+    "check": "tsc --noEmit",
+    "lint": "eslint src/ tests/ scripts/",
+    "fmt": "prettier --write src/ tests/ scripts/",
+    "fmt:check": "prettier --check src/ tests/ scripts/",
+    "build:connector": "node scripts/build_connector.ts",
+    "build:reader": "node scripts/build_reader.ts",
+    "build:daemon": "node scripts/build_daemon.ts",
+    "build": "pnpm build:connector && pnpm build:reader && pnpm build:daemon"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.19.1",
+    "@preact/signals": "^2.11.1",
+    "@recogito/text-annotator": "^4.3.0",
+    "css-tree": "^2.3.1",
+    "hono": "4.13.3",
+    "parse5": "^8.0.1",
+    "preact": "^10.29.8"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.25.0",
+    "@types/css-tree": "^2.3.9",
+    "@types/node": "^24.0.0",
+    "esbuild": "0.24.2",
+    "eslint": "^9.25.0",
+    "eslint-config-prettier": "^10.1.2",
+    "happy-dom": "20.14.6",
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.31.0",
+    "vitest": "^3.1.2"
+  }
+}

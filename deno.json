@@ -43,7 +43,9 @@
       "tests/"
     ],
     "exclude": [
-      "src/reader/htdr-annotator.js"
+      "src/reader/htdr-annotator.js",
+      "eslint.config.js",
+      "vitest.config.ts"
     ],
     "rules": {
       "tags": [
@@ -58,7 +60,9 @@
       "deno.json"
     ],
     "exclude": [
-      "src/reader/htdr-annotator.js"
+      "src/reader/htdr-annotator.js",
+      "eslint.config.js",
+      "vitest.config.ts"
     ],
     "useTabs": false,
     "lineWidth": 100,

@@ -1,0 +1,5 @@
+dist/
+node_modules/
+src/reader/htdr-annotator.js
+pnpm-lock.yaml
+deno.lock
