@@ -79,11 +79,13 @@ export function createIngestRouter(getIngestService: () => IngestionService) {
               continue
             }
             const buffer = new Uint8Array(await value.arrayBuffer())
+            const cleanName =
+              value.name && value.name !== "asset" && value.name !== "blob" ? value.name : undefined
             uploadedBlobs.set(hash, {
               hash,
               data: buffer,
               contentType: value.type,
-              name: value.name,
+              name: cleanName,
             })
           }
         }

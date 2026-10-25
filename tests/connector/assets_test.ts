@@ -51,6 +51,8 @@ test("connector assets - discoverAssets finds all stylesheets, images, media, an
     <img src="figures/fig1.png" srcset="figures/fig1_2x.png 2x">
     <video src="media/demo.mp4"></video>
     <div style="background-image: url('assets/texture.png')"></div>
+    <script src="https://static.arxiv.org/static/design-system/latest/chrome/header.js"></script>
+    <script src="https://cdn.telemetry.io/tracker.js"></script>
   `
 
   const assets = discoverAssets(doc.body as unknown as Element, baseUrl)
@@ -63,6 +65,7 @@ test("connector assets - discoverAssets finds all stylesheets, images, media, an
     "https://example.com/paper/figures/fig1_2x.png",
     "https://example.com/paper/media/demo.mp4",
     "https://example.com/paper/styles/main.css",
+    "https://static.arxiv.org/static/design-system/latest/chrome/header.js",
   ])
 })
 

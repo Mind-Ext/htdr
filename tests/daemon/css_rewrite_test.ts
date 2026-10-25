@@ -157,3 +157,39 @@ test("css_rewrite - computeCssRelativePath computes accurate relative paths from
   )
   expect(computeCssRelativePath("./assets/banner.png", ".")).toStrictEqual("./assets/banner.png")
 })
+
+test("css_rewrite - handles CSS Cascade Layers @import ... layer(...) syntax", () => {
+  const css = `@import "/static/browse/0.3.4/css/ar5iv.0.9.1.min.css" layer(ar5iv);
+@import "/static/browse/0.3.4/css/arxiv-html-papers-theme-20260807.css" layer(arxiv-theme);
+@layer ar5iv, arxiv-theme;`
+
+  const sourceUrl = "https://arxiv.org/static/browse/0.3.4/css/arxiv-html-papers-20260823.css"
+  const extracted = extractCssUrls(css, sourceUrl)
+  expect(extracted).toStrictEqual([
+    {
+      rawUrl: "/static/browse/0.3.4/css/ar5iv.0.9.1.min.css",
+      resolvedUrl: "https://arxiv.org/static/browse/0.3.4/css/ar5iv.0.9.1.min.css",
+      type: "import",
+    },
+    {
+      rawUrl: "/static/browse/0.3.4/css/arxiv-html-papers-theme-20260807.css",
+      resolvedUrl: "https://arxiv.org/static/browse/0.3.4/css/arxiv-html-papers-theme-20260807.css",
+      type: "import",
+    },
+  ])
+
+  const rewritten = rewriteCss(css, {
+    cssSourceUrl: sourceUrl,
+    resolveRelativePath: (resolvedUrl) =>
+      resolvedUrl.includes("ar5iv") ? "./ar5iv_hash.css" : "./theme_hash.css",
+  })
+
+  expect(rewritten.modified).toStrictEqual(true)
+  expect(rewritten.rewrittenCount).toStrictEqual(2)
+  expect(rewritten.css).toContain(
+    '@import url("./ar5iv_hash.css") /* htdr-original: /static/browse/0.3.4/css/ar5iv.0.9.1.min.css */ layer(ar5iv);',
+  )
+  expect(rewritten.css).toContain(
+    '@import url("./theme_hash.css") /* htdr-original: /static/browse/0.3.4/css/arxiv-html-papers-theme-20260807.css */ layer(arxiv-theme);',
+  )
+})

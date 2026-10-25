@@ -490,12 +490,17 @@ export async function rewriteDom(
         const relPath = lookupAssetRelativePath(rawSrc, options.pageUrl, options.assetMap)
 
         if (whitelisted) {
-          if (relPath && srcLoc) {
+          const targetSrc =
+            relPath ||
+            (!/^(?:https?:|\/\/|data:|blob:|\.\.?\/)/i.test(rawSrc) && absSrc !== rawSrc
+              ? absSrc
+              : null)
+          if (targetSrc && srcLoc) {
             modifiedCount++
             replacements.push({
               start: srcLoc.startOffset,
               end: srcLoc.endOffset,
-              replacement: `src="${escapeHtmlAttr(relPath)}" data-htdr-original-src="${escapeHtmlAttr(
+              replacement: `src="${escapeHtmlAttr(targetSrc)}" data-htdr-original-src="${escapeHtmlAttr(
                 rawSrc,
               )}"`,
             })
@@ -638,6 +643,37 @@ export async function rewriteDom(
       const rel = relAttr ? relAttr.value.toLowerCase() : ""
       if (rel.includes("stylesheet") || rel.includes("icon")) {
         rewriteAttr("href")
+      }
+    } else if (tagName === "a") {
+      const hrefAttr = elem.attrs.find((a) => a.name === "href")
+      const loc = tagAttrsMap["href"]
+      if (hrefAttr && loc && hrefAttr.value) {
+        const origHref = hrefAttr.value.trim()
+        if (
+          origHref &&
+          !origHref.startsWith("#") &&
+          !/^(?:https?:|\/\/|javascript:|mailto:|tel:|data:|blob:)/i.test(origHref)
+        ) {
+          const relPath = lookupAssetRelativePath(origHref, options.pageUrl, options.assetMap)
+          let targetHref = relPath
+          if (!targetHref && /^https?:\/\//i.test(options.pageUrl)) {
+            try {
+              targetHref = new URL(origHref, options.pageUrl).href
+            } catch {
+              targetHref = null
+            }
+          }
+          if (targetHref && targetHref !== origHref) {
+            tagModified = true
+            replacements.push({
+              start: loc.startOffset,
+              end: loc.endOffset,
+              replacement: `href="${escapeHtmlAttr(
+                targetHref,
+              )}" data-htdr-original-href="${escapeHtmlAttr(hrefAttr.value)}"`,
+            })
+          }
+        }
       }
     } else if (tagName === "img") {
       const srcAttr = elem.attrs.find((a) => a.name === "src")

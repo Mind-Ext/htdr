@@ -193,3 +193,229 @@ test("connector pipeline - end-to-end capture and ingest into real daemon", asyn
     await rm(tmpDir, { recursive: true, force: true })
   }
 })
+
+test("connector pipeline - Tier 1 arXiv E2E: recursive @import layer(), whitelisted scripts, natural figure names, and zero-404 reader audit", async () => {
+  const tmpDir = await mkdtemp(join(tmpdir(), "htdr-arxiv-e2e-"))
+  try {
+    const app = createApp({ archiveDir: tmpDir })
+    const window = new Window()
+    const doc = window.document
+    const paperUrl = "https://arxiv.org/html/2607.13639v1"
+
+    doc.head.innerHTML = `
+      <title>OvisOCR2 Technical Report</title>
+      <link rel="stylesheet" href="/static/browse/0.3.4/css/arxiv-html-papers-20260823.css" type="text/css">
+      <script src="/static/browse/0.3.4/js/arxiv-html-papers-20260131.js"></script>
+      <link rel="icon" type="image/png" sizes="32x32" href="/static/browse/0.3.4/images/icons/favicon-32x32.png">
+      <link rel="manifest" href="/static/browse/0.3.4/images/icons/site.webmanifest">
+      <script type="module" src="http://127.0.0.1:5173/__vite-plugin-monkey.entry.js"></script>
+    `
+
+    doc.body.innerHTML = `
+      <header class="ds-site-header">
+        <a href="/abs/2607.13639v1" title="Back to abstract page">Back to Abstract</a>
+        <a href="/pdf/2607.13639v1" title="Download PDF">Download PDF</a>
+      </header>
+      <article class="ltx_document">
+        <h1 class="ltx_title">OvisOCR2 Technical Report</h1>
+        <figure id="S0.F1" class="ltx_figure">
+          <img src="2607.13639v1/figures/performance.png" width="419" height="290" alt="Refer to caption">
+        </figure>
+        <figure id="S2.F2" class="ltx_figure">
+          <img src="2607.13639v1/figures/data_pipeline.png" width="419" height="438" alt="Refer to caption">
+        </figure>
+        <figure id="S3.F3" class="ltx_figure">
+          <object type="image/svg+xml" data="2607.13639v1/training_pipeline.svg" width="476" height="191"></object>
+        </figure>
+        <a href="#S0.F1" class="ltx_ref">Figure 1</a>
+        <a href="./2607.13639v1/__stdout.txt" class="ltx_ref">view the build logs</a>
+      </article>
+    `
+
+    const wrapperCss = `@import "/static/browse/0.3.4/css/ar5iv.0.9.1.min.css" layer(ar5iv);
+@import "/static/browse/0.3.4/css/arxiv-html-papers-theme-20260807.css" layer(arxiv-theme);
+@layer ar5iv, arxiv-theme;`
+
+    const ar5ivCss = `@font-face {
+  font-family: "STIX Two Math";
+  src: url("../fonts/STIXTwoMath-Regular.woff2") format("woff2");
+}
+.ltx_document { max-width: 800px; }`
+
+    const themeCss = `html[data-theme="light"] { background: #ffffff; }`
+    const fontBytes = new Uint8Array([0x77, 0x4f, 0x46, 0x32, 0x11, 0x22, 0x33, 0x44])
+    const faviconBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x01, 0x02, 0x03, 0x04])
+    const arxivPaperJs = `function toggleReadingMode() { return true; }`
+
+    // Document-specific figures (> 8 KB)
+    const perfPngBytes = new Uint8Array(9500).fill(0x89)
+    const dataPipelinePngBytes = new Uint8Array(9600).fill(0x50)
+    const trainingSvgText = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${"<rect width='10' height='10'/>".repeat(350)}</svg>`
+    const trainingSvgBytes = new TextEncoder().encode(trainingSvgText)
+
+    const remoteOriginAssets: Record<string, { body: BodyInit; contentType: string }> = {
+      "https://arxiv.org/static/browse/0.3.4/css/arxiv-html-papers-20260823.css": {
+        body: wrapperCss,
+        contentType: "text/css",
+      },
+      "https://arxiv.org/static/browse/0.3.4/css/ar5iv.0.9.1.min.css": {
+        body: ar5ivCss,
+        contentType: "text/css",
+      },
+      "https://arxiv.org/static/browse/0.3.4/css/arxiv-html-papers-theme-20260807.css": {
+        body: themeCss,
+        contentType: "text/css",
+      },
+      "https://arxiv.org/static/browse/0.3.4/fonts/STIXTwoMath-Regular.woff2": {
+        body: fontBytes,
+        contentType: "font/woff2",
+      },
+      "https://arxiv.org/static/browse/0.3.4/js/arxiv-html-papers-20260131.js": {
+        body: arxivPaperJs,
+        contentType: "application/javascript",
+      },
+      "https://arxiv.org/static/browse/0.3.4/images/icons/favicon-32x32.png": {
+        body: faviconBytes,
+        contentType: "image/png",
+      },
+      "https://arxiv.org/html/2607.13639v1/figures/performance.png": {
+        body: perfPngBytes,
+        contentType: "image/png",
+      },
+      "https://arxiv.org/html/2607.13639v1/figures/data_pipeline.png": {
+        body: dataPipelinePngBytes,
+        contentType: "image/png",
+      },
+      "https://arxiv.org/html/2607.13639v1/training_pipeline.svg": {
+        body: trainingSvgBytes,
+        contentType: "image/svg+xml",
+      },
+    }
+
+    const mockFetch: typeof fetch = async (
+      inputUrl: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const urlStr =
+        typeof inputUrl === "string"
+          ? inputUrl
+          : inputUrl instanceof URL
+            ? inputUrl.href
+            : inputUrl.url
+
+      if (urlStr.startsWith("http://127.0.0.1:23742")) {
+        return await app.request(new Request(urlStr, init))
+      }
+
+      const remote = remoteOriginAssets[urlStr]
+      if (remote) {
+        return new Response(remote.body, {
+          status: 200,
+          headers: { "Content-Type": remote.contentType },
+        })
+      }
+
+      return new Response("Not found: " + urlStr, { status: 404 })
+    }
+
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = mockFetch
+
+    let result: IngestSuccessResponse
+    try {
+      result = await captureAndIngest({
+        doc: doc as unknown as Document,
+        url: paperUrl,
+        daemonUrl: "http://127.0.0.1:23742",
+        fetchFn: mockFetch,
+        autoRedirect: false,
+      })
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+
+    expect(result.success).toStrictEqual(true)
+    expect(result.docId).toStrictEqual("arxiv.org_html_2607.13639v1")
+
+    const docDir = join(tmpDir, "documents", result.docId)
+    const assetsNames = readdirSync(join(docDir, "assets")).sort()
+
+    // 1. Natural filenames preserved (NOT "asset.png" / "<hash>_asset.png")
+    expect(assetsNames).toStrictEqual([
+      "data_pipeline.png",
+      "performance.png",
+      "training_pipeline.svg",
+    ])
+
+    // 2. Fetch the archived reader page from the Hono daemon and run a Zero-404 Subresource Audit
+    const readerPageUrl = result.readerUrl
+    const readerRes = await app.request(readerPageUrl)
+    expect(readerRes.status).toStrictEqual(200)
+    const readerHtml = await readerRes.text()
+
+    // Pruned elements are absent
+    expect(readerHtml.includes("__vite-plugin-monkey")).toStrictEqual(false)
+    expect(readerHtml.includes("site.webmanifest")).toStrictEqual(false)
+
+    // Relative hyperlinks (<a href>) resolved to https://arxiv.org/... while #anchor links stay intact
+    expect(readerHtml).toContain(
+      'href="https://arxiv.org/abs/2607.13639v1" data-htdr-original-href="/abs/2607.13639v1"',
+    )
+    expect(readerHtml).toContain(
+      'href="https://arxiv.org/pdf/2607.13639v1" data-htdr-original-href="/pdf/2607.13639v1"',
+    )
+    expect(readerHtml).toContain(
+      'href="https://arxiv.org/html/2607.13639v1/__stdout.txt" data-htdr-original-href="./2607.13639v1/__stdout.txt"',
+    )
+    expect(readerHtml).toContain('href="#S0.F1"')
+
+    // Parse reader HTML and verify EVERY subresource (stylesheets, scripts, images, objects, and nested CSS @imports/fonts)
+    const readerWin = new Window()
+    readerWin.document.write(readerHtml)
+    const rDoc = readerWin.document
+
+    const subresourceUrls = new Set<string>()
+    rDoc.querySelectorAll("link[href], img[src], object[data], script[src]").forEach((el) => {
+      if (el.tagName.toLowerCase() === "script" && el.getAttribute("type") === "text/plain") {
+        return
+      }
+      const raw = el.getAttribute("href") || el.getAttribute("src") || el.getAttribute("data") || ""
+      if (raw && !raw.startsWith("data:")) {
+        subresourceUrls.add(new URL(raw, readerPageUrl).href)
+      }
+    })
+
+    // Walk all subresources (and recursively walk any CSS @import and url(...) inside served stylesheets)
+    const queue = Array.from(subresourceUrls)
+    const visited = new Set<string>()
+
+    while (queue.length > 0) {
+      const targetUrl = queue.shift()!
+      if (visited.has(targetUrl)) continue
+      visited.add(targetUrl)
+
+      // Every active subresource must be served locally from http://127.0.0.1:23742 with HTTP 200
+      expect(targetUrl.startsWith("http://127.0.0.1:23742/")).toStrictEqual(true)
+      const subRes = await app.request(targetUrl)
+      expect(subRes.status, `Expected 200 OK for ${targetUrl}`).toStrictEqual(200)
+
+      if (targetUrl.endsWith(".css")) {
+        const cssBody = await subRes.text()
+        const withoutComments = cssBody.replace(/\/\*[\s\S]*?\*\//g, "")
+        const urlMatches = withoutComments.matchAll(/url\(\s*['"]?([^)'"]+)['"]?\s*\)/gi)
+        for (const m of urlMatches) {
+          const nestedRaw = m[1].trim()
+          if (nestedRaw && !nestedRaw.startsWith("data:") && !nestedRaw.startsWith("#")) {
+            const nestedAbs = new URL(nestedRaw, targetUrl).href
+            queue.push(nestedAbs)
+          }
+        }
+      }
+    }
+
+    // Ensure our recursive audit verified the wrapper CSS, both @imported layer CSS files, the nested font, and the whitelisted script
+    expect(visited.size >= 9).toStrictEqual(true)
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true })
+  }
+})

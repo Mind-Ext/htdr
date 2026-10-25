@@ -4,7 +4,7 @@
  */
 
 import * as esbuild from "esbuild"
-import { mkdir } from "node:fs/promises"
+import { copyFile, mkdir } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -14,7 +14,8 @@ async function build() {
   const currentDir = dirname(fileURLToPath(import.meta.url))
   const projectRoot = join(currentDir, "..")
   const distDir = join(projectRoot, "dist")
-  await mkdir(distDir, { recursive: true })
+  const distRecogitoDir = join(distDir, "recogito")
+  await mkdir(distRecogitoDir, { recursive: true })
 
   const entryPoint = join(projectRoot, "src/reader/index.ts")
   const outfile = join(distDir, "htdr-reader.js")
@@ -32,7 +33,23 @@ async function build() {
   })
 
   await esbuild.stop()
-  console.log(`[htdr] Successfully built ${outfile}`)
+
+  // Copy static annotator and recogito assets to dist/ for standalone daemon serving
+  const recogitoSrcDir = join(projectRoot, "node_modules/@recogito/text-annotator/dist")
+  await copyFile(
+    join(projectRoot, "src/reader/htdr-annotator.js"),
+    join(distDir, "htdr-annotator.js"),
+  )
+  await copyFile(
+    join(recogitoSrcDir, "text-annotator.css"),
+    join(distRecogitoDir, "text-annotator.css"),
+  )
+  await copyFile(
+    join(recogitoSrcDir, "text-annotator.umd.js"),
+    join(distRecogitoDir, "text-annotator.umd.js"),
+  )
+
+  console.log(`[htdr] Successfully built ${outfile} and copied static reader assets`)
 }
 
 if (import.meta.main) {

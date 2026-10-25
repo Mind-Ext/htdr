@@ -4,16 +4,31 @@
 
 import type { DiscoveredAsset, GMXmlHttpRequestFunction } from "./types.ts"
 
+const DEFAULT_SCRIPT_WHITELIST_PATTERNS = [/^https?:\/\/([^/]+\.)?arxiv\.org\/.*\.js/i]
+
 /**
- * Extracts all URLs from inline CSS style strings like url("...") or url('...').
+ * Extracts all URLs from CSS text, including @import "..." and url("...").
  */
 export function extractCssUrls(styleText: string): string[] {
   const urls: string[] = []
-  const regex = /url\(\s*(?:['"]?)(.*?)(?:['"]?)\s*\)/gi
+  const seen = new Set<string>()
+  const withoutComments = styleText.replace(/\/\*[\s\S]*?\*\//g, "")
+
+  const importRegex = /@import\s+(?:['"])([^'"]+)(?:['"])/gi
   let match: RegExpExecArray | null
-  while ((match = regex.exec(styleText)) !== null) {
+  while ((match = importRegex.exec(withoutComments)) !== null) {
     const raw = match[1]?.trim()
-    if (raw && !raw.startsWith("data:") && !raw.startsWith("#")) {
+    if (raw && !raw.startsWith("data:") && !raw.startsWith("#") && !seen.has(raw)) {
+      seen.add(raw)
+      urls.push(raw)
+    }
+  }
+
+  const urlRegex = /url\(\s*(?:['"]?)(.*?)(?:['"]?)\s*\)/gi
+  while ((match = urlRegex.exec(withoutComments)) !== null) {
+    const raw = match[1]?.trim()
+    if (raw && !raw.startsWith("data:") && !raw.startsWith("#") && !seen.has(raw)) {
+      seen.add(raw)
       urls.push(raw)
     }
   }
@@ -112,6 +127,19 @@ export function discoverAssets(root: Element, baseUrl: string): DiscoveredAsset[
       for (const u of urls) {
         addAsset(u, "image")
       }
+    }
+  })
+
+  // 6. Whitelisted external scripts (<script src="...">)
+  const scripts = root.querySelectorAll("script[src]")
+  scripts.forEach((script) => {
+    if (script.getAttribute("data-htdr-injected") === "true") return
+    const src = script.getAttribute("src")
+    if (!src) return
+    const absUrl = resolveAbsoluteUrl(src, baseUrl)
+    if (!absUrl) return
+    if (DEFAULT_SCRIPT_WHITELIST_PATTERNS.some((re) => re.test(absUrl))) {
+      addAsset(src, "other")
     }
   })
 

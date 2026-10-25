@@ -35,11 +35,24 @@ export const SCHOLARLY_DOMAINS = [
  * Checks if the page is an academic paper, research report, or scholarly article.
  */
 export function isAcademicOrArticlePage(doc: Document, url?: string): boolean {
+  // Never activate on an already-archived htdr reader page
+  if (doc.querySelector('[data-htdr-injected="true"], meta[name="htdr-doc-id"]')) {
+    return false
+  }
+
   const currentUrl =
     url || (typeof globalThis !== "undefined" ? globalThis.location?.href || "" : "")
   try {
     const parsed = new URL(currentUrl)
     const hostname = parsed.hostname.toLowerCase()
+    if (
+      hostname === "localhost" ||
+      hostname === "127.0.0.1" ||
+      hostname === "[::1]" ||
+      hostname.endsWith(".localhost")
+    ) {
+      return false
+    }
     for (const domain of SCHOLARLY_DOMAINS) {
       if (hostname === domain || hostname.endsWith("." + domain)) {
         return true

@@ -37,6 +37,24 @@ test("connector ui - isAcademicOrArticlePage correctly detects scholarly pages a
   expect(
     isAcademicOrArticlePage(doc as unknown as Document, "https://shop.example.com/items"),
   ).toStrictEqual(false)
+
+  // 5. Localhost pages or already-archived htdr reader pages are ignored
+  doc.head.innerHTML = '<meta name="citation_title" content="OvisOCR2 Technical Report">'
+  expect(
+    isAcademicOrArticlePage(
+      doc as unknown as Document,
+      "http://127.0.0.1:23742/read/arxiv.org_html_2607.13639v1/",
+    ),
+  ).toStrictEqual(false)
+  expect(
+    isAcademicOrArticlePage(doc as unknown as Document, "http://localhost:3000/any-local-page"),
+  ).toStrictEqual(false)
+
+  doc.head.innerHTML =
+    '<meta name="citation_title" content="OvisOCR2 Technical Report" data-htdr-injected="true">'
+  expect(
+    isAcademicOrArticlePage(doc as unknown as Document, "https://example.com/archived-copy"),
+  ).toStrictEqual(false)
 })
 
 test("connector ui - mountConnectorUi mounts isolated Shadow DOM and responds to status updates", async () => {

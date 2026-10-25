@@ -158,8 +158,14 @@ export function isSharedAsset(options: {
   const mime = (options.contentType ?? "").toLowerCase()
   const name = (options.urlOrName ?? "").toLowerCase()
 
-  // 1. Stylesheets: always shared
-  if (mime.includes("text/css") || name.endsWith(".css")) {
+  // 1. Stylesheets & reusable scripts: always shared
+  if (
+    mime.includes("text/css") ||
+    name.endsWith(".css") ||
+    mime.includes("javascript") ||
+    mime.includes("ecmascript") ||
+    /\.m?js(\?.*)?$/i.test(name)
+  ) {
     return true
   }
 

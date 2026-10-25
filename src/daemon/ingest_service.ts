@@ -243,8 +243,9 @@ export class IngestionService {
         const matchingItems = manifestItemsByHash.get(hash) || []
         const firstItem = matchingItems[0]
         const contentType = blob.contentType || firstItem?.contentType
-        const name = blob.name || firstItem?.name
-        const ext = resolveAssetExtension(contentType, blob.data, name)
+        const rawName = blob.name || firstItem?.name
+        const name = rawName && rawName !== "asset" && rawName !== "blob" ? rawName : undefined
+        const ext = resolveAssetExtension(contentType, blob.data, name || firstItem?.url)
         const size = blob.data.byteLength
 
         const isShared = isSharedAsset({
@@ -282,7 +283,7 @@ export class IngestionService {
         } else {
           // Document-specific asset
           const filename = resolveDocAssetFilename(
-            name || firstItem?.name || firstItem?.url,
+            name || firstItem?.url,
             hash,
             ext,
             usedDocFilenames,
@@ -400,8 +401,12 @@ export class IngestionService {
 
       // Secondary subresources in CSS & CSS AST rewriting (Copy-on-Write)
       const existingAssetsJson = await readAssetsJson(this.archiveDir)
+      const processedCssPaths = new Set<string>()
 
       for (const cssEntry of cssFilesToProcess) {
+        if (processedCssPaths.has(cssEntry.path)) continue
+        processedCssPaths.add(cssEntry.path)
+
         try {
           const cssText = await readFile(cssEntry.path, "utf8")
           const discovered = extractCssUrls(cssText, cssEntry.sourceUrl)
@@ -421,6 +426,13 @@ export class IngestionService {
                     await linkOrCopyAsset(sourcePath, targetPath)
                     assetMap.set(disc.resolvedUrl, `./shared_assets/${casFilename}`)
                     assetMap.set(disc.rawUrl, `./shared_assets/${casFilename}`)
+                    if (casFilename.endsWith(".css")) {
+                      cssFilesToProcess.push({
+                        path: targetPath,
+                        sourceUrl: disc.resolvedUrl,
+                        isShared: true,
+                      })
+                    }
                   } else {
                     casFilename = null
                   }
@@ -451,6 +463,13 @@ export class IngestionService {
                       newAssetsJsonEntries[disc.resolvedUrl] = casFilename
                       assetMap.set(disc.resolvedUrl, `./shared_assets/${casFilename}`)
                       assetMap.set(disc.rawUrl, `./shared_assets/${casFilename}`)
+                      if (casFilename.endsWith(".css")) {
+                        cssFilesToProcess.push({
+                          path: targetPath,
+                          sourceUrl: disc.resolvedUrl,
+                          isShared: true,
+                        })
+                      }
                     } else {
                       const docFilename = resolveDocAssetFilename(
                         disc.resolvedUrl,
@@ -458,9 +477,17 @@ export class IngestionService {
                         ext,
                         usedDocFilenames,
                       )
-                      await writeFile(join(stagingAssetsDir, docFilename), buf)
+                      const targetPath = join(stagingAssetsDir, docFilename)
+                      await writeFile(targetPath, buf)
                       assetMap.set(disc.resolvedUrl, `./assets/${docFilename}`)
                       assetMap.set(disc.rawUrl, `./assets/${docFilename}`)
+                      if (docFilename.endsWith(".css")) {
+                        cssFilesToProcess.push({
+                          path: targetPath,
+                          sourceUrl: disc.resolvedUrl,
+                          isShared: false,
+                        })
+                      }
                     }
                   }
                 } catch (err) {

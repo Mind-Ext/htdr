@@ -28,8 +28,16 @@ export const DEFAULT_PRUNE_SELECTORS: Record<string, string[]> = {
     ".feedback-modal",
     "[id*='cookie-consent']",
     "[class*='cookie-banner']",
+    "link[rel='manifest']",
+    "script[src*='__vite-plugin-monkey']",
   ],
-  "arxiv.org": [".ds-funder-logo", "footer.arxiv-footer", ".modal-header", ".modal-footer"],
+  "arxiv.org": [
+    ".ds-funder-logo",
+    ".ds-announcement",
+    "footer.arxiv-footer",
+    ".modal-header",
+    ".modal-footer",
+  ],
 }
 
 /**

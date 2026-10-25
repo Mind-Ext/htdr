@@ -184,11 +184,21 @@ export function createApp(options?: {
 
   // 5. Serve internal static assets (/static/*)
   const staticFilesRoot = resolveDistDir()
+  const projectRoot = resolve(staticFilesRoot, "..")
 
   app.get("/static/*", async (c) => {
     const url = new URL(c.req.url)
     const subPath = url.pathname.replace(/^\/static\/?/, "")
-    const res = await serveStaticFromDir(staticFilesRoot, subPath)
+    let res = await serveStaticFromDir(staticFilesRoot, subPath)
+    if (!res && subPath === "htdr-annotator.js") {
+      res = await serveStaticFromDir(join(projectRoot, "src/reader"), "htdr-annotator.js")
+    }
+    if (!res && subPath.startsWith("recogito/")) {
+      res = await serveStaticFromDir(
+        join(projectRoot, "node_modules/@recogito/text-annotator/dist"),
+        subPath.replace(/^recogito\/?/, ""),
+      )
+    }
     return res ?? c.text("Not Found", 404)
   })
 
