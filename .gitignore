@@ -16,5 +16,9 @@ node_modules/
 # OS artifacts
 .DS_Store
 Thumbs.db
-AGENTS.md
+
+# Markdown notes (keep only README.md tracked)
+*.md
+!README.md
+
 
