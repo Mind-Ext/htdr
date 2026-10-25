@@ -18,6 +18,7 @@ import { createAnnotationsRouter } from "./routes/annotations.ts"
 import { createIngestRouter } from "./routes/ingest.ts"
 import { cleanupStagingDirectories, IngestionService } from "./ingest_service.ts"
 import { injectAnnotationScript } from "./ingest.ts"
+import { ensureSharedReaderBundle } from "./cas.ts"
 
 export interface ServerOptions {
   port?: number
@@ -184,21 +185,11 @@ export function createApp(options?: {
 
   // 5. Serve internal static assets (/static/*)
   const staticFilesRoot = resolveDistDir()
-  const projectRoot = resolve(staticFilesRoot, "..")
 
   app.get("/static/*", async (c) => {
     const url = new URL(c.req.url)
     const subPath = url.pathname.replace(/^\/static\/?/, "")
-    let res = await serveStaticFromDir(staticFilesRoot, subPath)
-    if (!res && subPath === "htdr-annotator.js") {
-      res = await serveStaticFromDir(join(projectRoot, "src/reader"), "htdr-annotator.js")
-    }
-    if (!res && subPath.startsWith("recogito/")) {
-      res = await serveStaticFromDir(
-        join(projectRoot, "node_modules/@recogito/text-annotator/dist"),
-        subPath.replace(/^recogito\/?/, ""),
-      )
-    }
+    const res = await serveStaticFromDir(staticFilesRoot, subPath)
     return res ?? c.text("Not Found", 404)
   })
 
@@ -317,6 +308,11 @@ export async function startServer(options?: ServerOptions) {
   }
 
   const app = createApp({ archiveDir, host, port })
+
+  // Ensure latest compiled dist/htdr-reader.js is synced to .shared_assets/htdr-reader.js on disk
+  ensureSharedReaderBundle(archiveDir, true).catch((err) => {
+    console.warn("[htdr] Could not refresh .shared_assets/htdr-reader.js:", err)
+  })
 
   cleanupStagingDirectories(archiveDir)
     .then((count) => {

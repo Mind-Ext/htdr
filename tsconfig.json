@@ -15,5 +15,5 @@
     "jsxImportSource": "preact"
   },
   "include": ["src/**/*", "tests/**/*", "scripts/**/*"],
-  "exclude": ["node_modules", "dist", "src/reader/htdr-annotator.js"]
+  "exclude": ["node_modules", "dist"]
 }

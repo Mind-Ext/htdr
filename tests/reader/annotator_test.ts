@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { expect, test } from "vitest"
 import { injectAnnotationScript, injectDocumentFile } from "../../src/daemon/ingest.ts"
 
-test("annotator - injectAnnotationScript injects CSS and JS into standard HTML", () => {
+test("annotator - injectAnnotationScript injects htdr-reader.js into standard HTML", () => {
   const html = `<!DOCTYPE html>
 <html>
 <head>
@@ -19,13 +19,15 @@ test("annotator - injectAnnotationScript injects CSS and JS into standard HTML",
   const injected = injectAnnotationScript(html, { docId: "arxiv_2401.12345" })
 
   expect(injected).toContain('<meta name="htdr-doc-id" content="arxiv_2401.12345"')
-  expect(injected).toContain('<link rel="stylesheet" href="/static/recogito/text-annotator.css"')
-  expect(injected).toContain('<script src="/static/recogito/text-annotator.umd.js"')
-  expect(injected).toContain('<script src="/static/htdr-annotator.js"')
+  expect(injected).toContain('<script src="/static/htdr-reader.js"')
 
   // Test idempotency: injecting again returns identical string
   const doubleInjected = injectAnnotationScript(injected, { docId: "arxiv_2401.12345" })
   expect(doubleInjected).toStrictEqual(injected)
+
+  // Already-ingested HTML with data-htdr-injected="true" and htdr-reader.js is untouched
+  const portableHtml = `<html><body><script src="./htdr-data.js" data-htdr-injected="true"></script><script src="./shared_assets/htdr-reader.js" data-htdr-injected="true"></script></body></html>`
+  expect(injectAnnotationScript(portableHtml, { docId: "doc1" })).toStrictEqual(portableHtml)
 })
 
 test("annotator - injectDocumentFile injects file on disk", async () => {
@@ -42,7 +44,7 @@ test("annotator - injectDocumentFile injects file on disk", async () => {
 
     const content = await readFile(indexPath, "utf8")
     expect(content).toContain('<meta name="htdr-doc-id" content="arxiv_1001"')
-    expect(content).toContain("/static/recogito/text-annotator.umd.js")
+    expect(content).toContain("/static/htdr-reader.js")
   } finally {
     await rm(tmpDir, { recursive: true, force: true })
   }

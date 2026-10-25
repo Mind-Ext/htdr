@@ -42,8 +42,7 @@ test("server - dynamic HTML injection and file preservation on disk", async () =
     expect(docRes.status).toStrictEqual(200)
     const servedHtml = await docRes.text()
     expect(servedHtml).toContain('<meta name="htdr-doc-id" content="doc_xyz"')
-    expect(servedHtml).toContain("/static/recogito/text-annotator.umd.js")
-    expect(servedHtml).toContain("/static/htdr-annotator.js")
+    expect(servedHtml).toContain("/static/htdr-reader.js")
 
     // 3. Verify file on disk is completely untouched!
     const fileOnDiskAfter = await readFile(join(documentDir, "index.html"), "utf8")

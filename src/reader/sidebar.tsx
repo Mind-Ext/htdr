@@ -1,0 +1,349 @@
+import { useState } from "preact/hooks"
+import type { W3CAnnotation } from "../shared/types.ts"
+import {
+  annotations,
+  extractAnnotationColor,
+  extractNoteText,
+  extractQuoteText,
+  filteredAnnotations,
+  formatAnnotationMarkdown,
+  HIGHLIGHT_PALETTE,
+  type HighlightColor,
+  isReadOnlyMode,
+  isSidebarOpen,
+  MAX_SIDEBAR_WIDTH,
+  MIN_SIDEBAR_WIDTH,
+  minimapTicks,
+  searchQuery,
+  setSidebarWidth,
+  sidebarWidth,
+} from "./state.ts"
+import { ChevronRightIcon, CopyIcon, NotebookIcon, PencilIcon, TrashIcon } from "./annotator.tsx"
+
+export interface SidebarLayerProps {
+  onJumpToAnnotation: (annotationId: string) => void
+  onSaveNote: (annotationId: string, noteText: string, color: HighlightColor) => void
+  onDeleteAnnotation: (annotationId: string) => void
+}
+
+function formatTimestamp(iso?: string): string {
+  if (!iso) return ""
+  try {
+    const d = new Date(iso)
+    if (Number.isNaN(d.getTime())) return ""
+    return d.toLocaleDateString(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    })
+  } catch {
+    return ""
+  }
+}
+
+export function StickyNoteToggle({ isResizing = false }: { isResizing?: boolean }) {
+  const count = annotations.value.length
+  const open = isSidebarOpen.value
+  const width = sidebarWidth.value
+
+  return (
+    <button
+      id="htdr-sidebar-toggle"
+      type="button"
+      class={`htdr-sticky-toggle ${open ? "open" : ""} ${isResizing ? "resizing" : ""}`}
+      style={open ? { right: `min(${width + 4}px, calc(92vw + 4px))` } : undefined}
+      title={open ? "Collapse annotations sidebar" : "Open annotations sidebar"}
+      aria-label="Toggle annotations sidebar"
+      onClick={() => {
+        isSidebarOpen.value = !isSidebarOpen.value
+      }}
+    >
+      <NotebookIcon />
+      <span class="htdr-badge-count">{count}</span>
+    </button>
+  )
+}
+
+export function SideStripMinimap({
+  onJumpToAnnotation,
+}: {
+  onJumpToAnnotation: (annotationId: string) => void
+}) {
+  const ticks = minimapTicks.value
+  const [hoveredTickId, setHoveredTickId] = useState<string | null>(null)
+
+  if (ticks.length === 0) return null
+
+  return (
+    <div id="htdr-minimap" class="htdr-minimap-strip">
+      {ticks.map((tick) => {
+        const palette = HIGHLIGHT_PALETTE[tick.color] ?? HIGHLIGHT_PALETTE.yellow
+        const isHovered = hoveredTickId === tick.id
+        const snippet = tick.quote.length > 90 ? `${tick.quote.slice(0, 90)}…` : tick.quote
+
+        return (
+          <div
+            key={tick.id}
+            class="htdr-minimap-tick"
+            style={{
+              top: `${Math.min(99, Math.max(0.5, tick.topPercent)).toFixed(2)}%`,
+              backgroundColor: palette.hex,
+            }}
+            onMouseEnter={() => setHoveredTickId(tick.id)}
+            onMouseLeave={() => setHoveredTickId(null)}
+            onClick={(e) => {
+              e.stopPropagation()
+              onJumpToAnnotation(tick.id)
+            }}
+          >
+            {isHovered && snippet && <div class="htdr-minimap-tooltip">{snippet}</div>}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+interface AnnotationCardProps {
+  annotation: W3CAnnotation
+  readOnly: boolean
+  onJump: (id: string) => void
+  onSaveNote: (id: string, note: string, color: HighlightColor) => void
+  onDelete: (id: string) => void
+}
+
+function SidebarAnnotationCard({
+  annotation,
+  readOnly,
+  onJump,
+  onSaveNote,
+  onDelete,
+}: AnnotationCardProps) {
+  const id = String(annotation.id ?? "")
+  const quote = extractQuoteText(annotation)
+  const note = extractNoteText(annotation)
+  const color = extractAnnotationColor(annotation)
+  const palette = HIGHLIGHT_PALETTE[color] ?? HIGHLIGHT_PALETTE.yellow
+  const timestamp = formatTimestamp(annotation.modified ?? annotation.created)
+
+  const [isEditing, setIsEditing] = useState(false)
+  const [editDraft, setEditDraft] = useState(note)
+  const [copied, setCopied] = useState(false)
+
+  const handleCopyMarkdown = (e: MouseEvent) => {
+    e.stopPropagation()
+    const md = formatAnnotationMarkdown(annotation)
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(md).catch(() => {})
+    }
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1200)
+  }
+
+  return (
+    <div
+      class="htdr-sidebar-card"
+      onClick={() => {
+        if (!isEditing && id) {
+          onJump(id)
+        }
+      }}
+    >
+      {quote && (
+        <blockquote class="htdr-card-quote" style={{ borderLeftColor: palette.hex }}>
+          {quote}
+        </blockquote>
+      )}
+
+      {isEditing ? (
+        <div class="htdr-sidebar-edit-box" onClick={(e) => e.stopPropagation()}>
+          <textarea
+            class="htdr-note-textarea"
+            rows={3}
+            value={editDraft}
+            onInput={(e) => setEditDraft((e.target as HTMLTextAreaElement).value)}
+            onKeyDown={(e) => {
+              if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                e.preventDefault()
+                onSaveNote(id, editDraft, color)
+                setIsEditing(false)
+              } else if (e.key === "Escape") {
+                e.preventDefault()
+                setIsEditing(false)
+              }
+            }}
+          />
+          <div class="htdr-sidebar-edit-actions">
+            <button type="button" class="htdr-text-btn" onClick={() => setIsEditing(false)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              class="htdr-save-btn"
+              onClick={() => {
+                onSaveNote(id, editDraft, color)
+                setIsEditing(false)
+              }}
+            >
+              Save
+            </button>
+          </div>
+        </div>
+      ) : (
+        note && <div class="htdr-card-note">{note}</div>
+      )}
+
+      <div class="htdr-card-meta">
+        <span class="htdr-card-time">{timestamp}</span>
+        <div class="htdr-card-actions" onClick={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            class={`htdr-icon-btn htdr-copy-btn ${copied ? "copied" : ""}`}
+            title={copied ? "Copied!" : "Copy as Markdown"}
+            aria-label="Copy as Markdown"
+            onClick={handleCopyMarkdown}
+          >
+            <CopyIcon />
+          </button>
+          {!readOnly && (
+            <>
+              <button
+                type="button"
+                class="htdr-icon-btn htdr-edit-btn"
+                title={note ? "Edit Note" : "Add Note"}
+                aria-label="Edit Note"
+                onClick={() => {
+                  setEditDraft(note)
+                  setIsEditing(true)
+                }}
+              >
+                <PencilIcon />
+              </button>
+              <button
+                type="button"
+                class="htdr-icon-btn htdr-danger-btn"
+                title="Delete"
+                aria-label="Delete"
+                onClick={() => onDelete(id)}
+              >
+                <TrashIcon />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function SidebarLayer({
+  onJumpToAnnotation,
+  onSaveNote,
+  onDeleteAnnotation,
+}: SidebarLayerProps) {
+  const open = isSidebarOpen.value
+  const list = filteredAnnotations.value
+  const totalCount = annotations.value.length
+  const readOnly = isReadOnlyMode.value
+  const width = sidebarWidth.value
+  const [isResizing, setIsResizing] = useState(false)
+
+  const handleResizeStart = (e: PointerEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setIsResizing(true)
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const maxAllowed = Math.min(MAX_SIDEBAR_WIDTH, window.innerWidth - 48)
+      const nextWidth = Math.max(
+        MIN_SIDEBAR_WIDTH,
+        Math.min(maxAllowed, window.innerWidth - moveEvent.clientX),
+      )
+      setSidebarWidth(nextWidth)
+    }
+
+    const onPointerUp = () => {
+      setIsResizing(false)
+      window.removeEventListener("pointermove", onPointerMove)
+      window.removeEventListener("pointerup", onPointerUp)
+    }
+
+    window.addEventListener("pointermove", onPointerMove)
+    window.addEventListener("pointerup", onPointerUp)
+  }
+
+  return (
+    <>
+      <StickyNoteToggle isResizing={isResizing} />
+      <SideStripMinimap onJumpToAnnotation={onJumpToAnnotation} />
+      <aside
+        id="htdr-sidebar-drawer"
+        class={`htdr-sidebar-drawer ${open ? "open" : ""} ${isResizing ? "resizing" : ""}`}
+        style={{ width: `${width}px` }}
+        aria-hidden={!open}
+      >
+        <div
+          id="htdr-sidebar-resizer"
+          class={`htdr-sidebar-resizer ${isResizing ? "active" : ""}`}
+          title="Drag to resize sidebar"
+          onPointerDown={handleResizeStart}
+        />
+        <div class="htdr-sidebar-header">
+          <div class="htdr-sidebar-title-row">
+            <span class="htdr-sidebar-title">
+              Annotations <span class="htdr-count-pill">{totalCount}</span>
+            </span>
+            <div class="htdr-sidebar-header-controls">
+              <button
+                id="htdr-sidebar-collapse"
+                type="button"
+                class="htdr-icon-btn"
+                title="Collapse sidebar"
+                aria-label="Collapse sidebar"
+                onClick={() => {
+                  isSidebarOpen.value = false
+                }}
+              >
+                <ChevronRightIcon />
+              </button>
+            </div>
+          </div>
+          <input
+            id="htdr-sidebar-search"
+            type="search"
+            class="htdr-search-input"
+            placeholder="Filter quotes & notes..."
+            value={searchQuery.value}
+            onInput={(e) => {
+              searchQuery.value = (e.target as HTMLInputElement).value
+            }}
+          />
+        </div>
+
+        <div class="htdr-sidebar-list">
+          {list.length === 0 ? (
+            <div class="htdr-sidebar-empty">
+              {totalCount === 0
+                ? readOnly
+                  ? "No annotations in this archived copy."
+                  : "Select text in the paper to highlight or annotate."
+                : "No matching annotations."}
+            </div>
+          ) : (
+            list.map((a, idx) => (
+              <SidebarAnnotationCard
+                key={a.id ?? idx}
+                annotation={a}
+                readOnly={readOnly}
+                onJump={onJumpToAnnotation}
+                onSaveNote={onSaveNote}
+                onDelete={onDeleteAnnotation}
+              />
+            ))
+          )}
+        </div>
+      </aside>
+    </>
+  )
+}

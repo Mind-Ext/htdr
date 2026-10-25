@@ -1,7 +1,411 @@
-import { expect, test } from "vitest"
-import { initReader, READER_VERSION } from "../../src/reader/index.ts"
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
+
+vi.hoisted(() => {
+  if (typeof window !== "undefined") {
+    ;(window as unknown as Record<string, unknown>).__HTDR_DISABLE_AUTO_INIT__ = true
+  }
+})
+
+import {
+  activeSelection,
+  annotations,
+  applyAnnotationBodies,
+  computeRecogitoHighlightStyle,
+  currentDocId,
+  detectDocId,
+  detectLiveDaemon,
+  docMetadata,
+  extractAnnotationColor,
+  extractNoteText,
+  extractQuoteText,
+  fetchInitialAnnotations,
+  filteredAnnotations,
+  formatAnnotationMarkdown,
+  highlightStyleConfig,
+  isBannerCollapsed,
+  isReadOnlyMode,
+  isSidebarOpen,
+  loadPersistedSidebarWidth,
+  minimapTicks,
+  searchQuery,
+  setSidebarWidth,
+  sidebarWidth,
+} from "../../src/reader/state.ts"
+import { initReader, READER_VERSION } from "../../src/reader/index.tsx"
+import type { W3CAnnotation } from "../../src/shared/types.ts"
+
+const originalLocationDesc = Object.getOwnPropertyDescriptor(window, "location")
+const originalLocalStorageDesc = Object.getOwnPropertyDescriptor(window, "localStorage")
+const originalFetch = globalThis.fetch
+
+beforeEach(() => {
+  ;(window as unknown as Record<string, unknown>).__HTDR_DISABLE_AUTO_INIT__ = true
+  annotations.value = []
+  docMetadata.value = {}
+  currentDocId.value = null
+  activeSelection.value = null
+  isSidebarOpen.value = false
+  sidebarWidth.value = 300
+  isBannerCollapsed.value = false
+  isReadOnlyMode.value = false
+  searchQuery.value = ""
+  highlightStyleConfig.value = { color: "yellow", mode: "fill-and-underline" }
+  minimapTicks.value = []
+  window.__HTDR_READER_ACTIVE__ = false
+  window.__HTDR_DATA__ = undefined
+  document.head.innerHTML = ""
+  document.body.innerHTML = ""
+})
+
+afterEach(() => {
+  if (originalLocationDesc) {
+    Object.defineProperty(window, "location", originalLocationDesc)
+  }
+  if (originalLocalStorageDesc) {
+    Object.defineProperty(window, "localStorage", originalLocalStorageDesc)
+  }
+  globalThis.fetch = originalFetch
+  vi.restoreAllMocks()
+})
 
 test("reader - exports version and init function", () => {
   expect(READER_VERSION).toStrictEqual("0.1.0")
   expect(typeof initReader).toStrictEqual("function")
+})
+
+test("state - W3C quote, note, color extraction and markdown formatting", () => {
+  const sample: W3CAnnotation = {
+    "@context": "http://www.w3.org/ns/anno.jsonld",
+    id: "anno-1",
+    type: "Annotation",
+    target: {
+      selector: [
+        {
+          type: "TextQuoteSelector",
+          exact: "Attention Is All You Need",
+        },
+      ],
+    },
+    body: [
+      {
+        type: "TextualBody",
+        value: "green",
+        purpose: "highlighting",
+      },
+      {
+        type: "TextualBody",
+        value: "Key transformer architecture insight.",
+        purpose: "commenting",
+      },
+    ],
+  }
+
+  expect(extractQuoteText(sample)).toStrictEqual("Attention Is All You Need")
+  expect(extractNoteText(sample)).toStrictEqual("Key transformer architecture insight.")
+  expect(extractAnnotationColor(sample)).toStrictEqual("green")
+  expect(formatAnnotationMarkdown(sample)).toStrictEqual(
+    "> Attention Is All You Need\n\nKey transformer architecture insight.",
+  )
+})
+
+test("state - applyAnnotationBodies updates note and highlight color cleanly and ignores tagging bodies", () => {
+  const rec: Record<string, unknown> = {
+    id: "anno-2",
+    bodies: [{ type: "TextualBody", purpose: "tagging", value: "ml" }],
+  }
+
+  applyAnnotationBodies(rec, { note: "Initial note", color: "purple" })
+  expect(extractNoteText(rec)).toStrictEqual("Initial note")
+  expect(extractAnnotationColor(rec)).toStrictEqual("purple")
+
+  // Update note to empty removes commenting body while keeping color, without mistaking tagging for a note
+  applyAnnotationBodies(rec, { note: "   ", color: "blue" })
+  expect(extractNoteText(rec)).toStrictEqual("")
+  expect(extractAnnotationColor(rec)).toStrictEqual("blue")
+})
+
+test("state - filteredAnnotations reacts to searchQuery", () => {
+  annotations.value = [
+    {
+      id: "a1",
+      target: { selector: [{ type: "TextQuoteSelector", exact: "FlashAttention kernel" }] },
+      body: [{ type: "TextualBody", purpose: "commenting", value: "CUDA optimization" }],
+    },
+    {
+      id: "a2",
+      target: { selector: [{ type: "TextQuoteSelector", exact: "LoRA low-rank adaptation" }] },
+      body: [{ type: "TextualBody", purpose: "commenting", value: "Fine-tuning method" }],
+    },
+  ]
+
+  expect(filteredAnnotations.value.length).toStrictEqual(2)
+
+  searchQuery.value = "cuda"
+  expect(filteredAnnotations.value.length).toStrictEqual(1)
+  expect(filteredAnnotations.value[0].id).toStrictEqual("a1")
+
+  searchQuery.value = "lora"
+  expect(filteredAnnotations.value.length).toStrictEqual(1)
+  expect(filteredAnnotations.value[0].id).toStrictEqual("a2")
+})
+
+test("state - computeRecogitoHighlightStyle supports fill, underline, wavy, and fill-and-underline", () => {
+  const anno = {
+    body: [{ type: "TextualBody", purpose: "highlighting", value: "orange" }],
+  }
+
+  const fillStyle = computeRecogitoHighlightStyle(anno, { color: "yellow", mode: "fill" })
+  expect(fillStyle.fill).toStrictEqual("#f97316")
+  expect(fillStyle.underlineStyle).toBeUndefined()
+
+  const underlineStyle = computeRecogitoHighlightStyle(anno, {
+    color: "yellow",
+    mode: "underline",
+  })
+  expect(underlineStyle.fillOpacity).toStrictEqual(0)
+  expect(underlineStyle.underlineStyle).toStrictEqual("solid")
+  expect(underlineStyle.underlineColor).toStrictEqual("#fb923c")
+
+  const wavyStyle = computeRecogitoHighlightStyle(anno, { color: "yellow", mode: "wavy" })
+  expect(wavyStyle.underlineStyle).toStrictEqual("wavy")
+
+  const bothStyle = computeRecogitoHighlightStyle(anno, {
+    color: "yellow",
+    mode: "fill-and-underline",
+  })
+  expect(bothStyle.fill).toStrictEqual("#f97316")
+  expect(bothStyle.underlineStyle).toStrictEqual("solid")
+})
+
+test("state - detectLiveDaemon, detectDocId, and sidebar width persistence", () => {
+  expect(
+    detectLiveDaemon({
+      protocol: "http:",
+      pathname: "/read/arxiv_123/",
+      port: "23742",
+      hostname: "127.0.0.1",
+    } as Location),
+  ).toStrictEqual(true)
+
+  // Arbitrary static server on localhost without /read/ or port 23742 is not treated as daemon
+  expect(
+    detectLiveDaemon({
+      protocol: "http:",
+      pathname: "/documents/arxiv_123/index.html",
+      port: "8000",
+      hostname: "localhost",
+    } as Location),
+  ).toStrictEqual(false)
+
+  expect(
+    detectLiveDaemon({
+      protocol: "file:",
+      pathname: "/Users/researcher/paper/index.html",
+      port: "",
+      hostname: "",
+    } as Location),
+  ).toStrictEqual(false)
+
+  document.head.innerHTML = '<meta name="htdr-doc-id" content="meta_doc_42">'
+  expect(detectDocId(document)).toStrictEqual("meta_doc_42")
+
+  // Test sidebar width clamping (200~600, default 300) and persistence
+  const mockStore = new Map<string, string>()
+  Object.defineProperty(window, "localStorage", {
+    value: {
+      getItem: (k: string) => mockStore.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        mockStore.set(k, v)
+      },
+    },
+    configurable: true,
+    writable: true,
+  })
+  expect(loadPersistedSidebarWidth()).toStrictEqual(300)
+  setSidebarWidth(420)
+  expect(sidebarWidth.value).toStrictEqual(420)
+  expect(loadPersistedSidebarWidth()).toStrictEqual(420)
+  setSidebarWidth(120)
+  expect(sidebarWidth.value).toStrictEqual(200)
+  setSidebarWidth(900)
+  expect(sidebarWidth.value).toStrictEqual(600)
+})
+
+test("state - fetchInitialAnnotations switches to read-only mode on non-OK HTTP response", async () => {
+  window.__HTDR_DATA__ = {
+    metadata: { id: "doc_offline_fallback" },
+    annotations: [
+      {
+        id: "anno-fallback-1",
+        target: { selector: [{ type: "TextQuoteSelector", exact: "Fallback quote" }] },
+      },
+    ],
+  }
+
+  isReadOnlyMode.value = false
+  globalThis.fetch = vi.fn().mockResolvedValue(new Response("Not Found", { status: 404 }))
+
+  const loaded = await fetchInitialAnnotations("doc_offline_fallback")
+  expect(isReadOnlyMode.value).toStrictEqual(true)
+  expect(loaded.length).toStrictEqual(1)
+  expect(loaded[0].id).toStrictEqual("anno-fallback-1")
+})
+
+test("reader - initReader mounts isolated Shadow DOM workspace and renders UI components in offline mode", async () => {
+  window.__HTDR_DATA__ = {
+    metadata: {
+      id: "arxiv_2607.13639v1",
+      title: "Sample Archived Paper",
+      sourceUrl: "https://arxiv.org/html/2607.13639v1",
+      capturedAt: "2026-08-22T12:00:00.000Z",
+    },
+    annotations: [
+      {
+        "@context": "http://www.w3.org/ns/anno.jsonld",
+        id: "anno-offline-1",
+        type: "Annotation",
+        target: {
+          selector: [{ type: "TextQuoteSelector", exact: "Sample paragraph text" }],
+        },
+        body: [{ type: "TextualBody", purpose: "commenting", value: "Offline note" }],
+      },
+    ],
+  }
+
+  document.body.innerHTML = "<article><p>Sample paragraph text in paper.</p></article>"
+
+  // Simulate file:/// read-only mode
+  Object.defineProperty(window, "location", {
+    value: {
+      protocol: "file:",
+      pathname: "/archive/documents/arxiv_2607.13639v1/index.html",
+      href: "file:///archive/documents/arxiv_2607.13639v1/index.html",
+      port: "",
+      hostname: "",
+    },
+    configurable: true,
+    writable: true,
+  })
+
+  await initReader()
+
+  const host = document.getElementById("htdr-root")
+  expect(host).not.toBeNull()
+  expect(host?.classList.contains("not-annotatable")).toStrictEqual(true)
+  expect(host?.shadowRoot).not.toBeNull()
+
+  const shadowHtml = host?.shadowRoot?.innerHTML ?? ""
+  expect(shadowHtml).toContain("htdr-archival-banner")
+  expect(shadowHtml).toContain("arxiv.org/html/2607.13639v1")
+  expect(shadowHtml).toContain("htdr-sidebar-toggle")
+  expect(shadowHtml).toContain("htdr-sidebar-drawer")
+  expect(shadowHtml).toContain("htdr-sidebar-resizer")
+  expect(shadowHtml).toContain("htdr-sidebar-collapse")
+  expect(shadowHtml).not.toContain("htdr-status-badge")
+  expect(shadowHtml).toContain("Offline note")
+})
+
+test("reader - live mode selection -> toolbar -> Highlight commits annotation, syncs PUT, and pulses on jump", async () => {
+  const putCalls: Array<{ url: string; body: string }> = []
+  globalThis.fetch = vi
+    .fn()
+    .mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+      if (init?.method === "PUT") {
+        putCalls.push({ url, body: typeof init.body === "string" ? init.body : "" })
+        return new Response(JSON.stringify({ ok: true, count: 1 }), { status: 200 })
+      }
+      return new Response(JSON.stringify([]), { status: 200 })
+    })
+
+  Object.defineProperty(window, "location", {
+    value: {
+      protocol: "http:",
+      pathname: "/read/doc_live_1/",
+      href: "http://127.0.0.1:23742/read/doc_live_1/",
+      port: "23742",
+      hostname: "127.0.0.1",
+    },
+    configurable: true,
+    writable: true,
+  })
+
+  window.__HTDR_DATA__ = {
+    metadata: {
+      id: "doc_live_1",
+      sourceUrl: "https://arxiv.org/html/2607.13639v1",
+    },
+    annotations: [],
+  }
+
+  document.body.innerHTML =
+    "<article><p id='p1'>Transformer attention mechanism details.</p></article>"
+
+  await initReader()
+
+  const p1 = document.getElementById("p1")!
+  const textNode = p1.firstChild!
+  const range = document.createRange()
+  range.setStart(textNode, 0)
+  range.setEnd(textNode, 11) // "Transformer"
+  range.getBoundingClientRect = () => ({
+    top: 100,
+    left: 50,
+    width: 80,
+    height: 18,
+    bottom: 118,
+    right: 130,
+    x: 50,
+    y: 100,
+    toJSON: () => {},
+  })
+
+  const sel = window.getSelection()!
+  sel.removeAllRanges()
+  sel.addRange(range)
+
+  // Trigger mouseup selection check
+  p1.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }))
+  await new Promise((r) => setTimeout(r, 25))
+
+  // Selecting text shows toolbar WITHOUT auto-highlighting yet
+  expect(annotations.value.length).toStrictEqual(0)
+  expect(activeSelection.value?.mode).toStrictEqual("toolbar")
+
+  const shadowRoot = document.getElementById("htdr-root")!.shadowRoot!
+  const highlightBtn = shadowRoot.getElementById("htdr-btn-highlight") as HTMLButtonElement | null
+  expect(highlightBtn).not.toBeNull()
+
+  // Clicking Highlight commits the annotation
+  highlightBtn!.click()
+  expect(annotations.value.length).toStrictEqual(1)
+  expect(extractQuoteText(annotations.value[0])).toStrictEqual("Transformer")
+
+  // Wait for debounced PUT sync
+  await new Promise((r) => setTimeout(r, 300))
+  expect(putCalls.length).toStrictEqual(1)
+  expect(putCalls[0].url).toContain("/api/annotations/doc_live_1")
+  expect(putCalls[0].body).toContain("https://arxiv.org/html/2607.13639v1")
+
+  // Wait for Recogito SPANS renderer to paint .r6o-annotation[data-annotation="<id>"]
+  await new Promise((r) => setTimeout(r, 40))
+  const committedId = String(annotations.value[0].id)
+
+  // Ensure a span with data-annotation exists (or create one if happy-dom rAF didn't layout)
+  let spanEl = document.querySelector(`.r6o-annotation[data-annotation="${committedId}"]`)
+  if (!spanEl) {
+    const mockSpan = document.createElement("span")
+    mockSpan.className = "r6o-annotation"
+    mockSpan.setAttribute("data-annotation", committedId)
+    document.querySelector("article")!.appendChild(mockSpan)
+    spanEl = mockSpan
+  }
+
+  // Click sidebar card to jump & trigger pulse
+  const sidebarCard = shadowRoot.querySelector<HTMLElement>(".htdr-sidebar-card")
+  expect(sidebarCard).not.toBeNull()
+  sidebarCard!.click()
+
+  expect(spanEl.classList.contains("htdr-pulse")).toStrictEqual(true)
 })

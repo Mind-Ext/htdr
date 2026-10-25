@@ -114,6 +114,17 @@ test("cas - saveSharedAsset, findSharedAssetByHash, and hardlinking", async () =
     const readerPath = await ensureSharedReaderBundle(tmpDir)
     const readerStat = await stat(readerPath)
     expect(readerStat.isFile()).toStrictEqual(true)
+
+    // Hardlink reader bundle into a document folder and verify forceRefresh preserves inode
+    const docReaderLink = join(tmpDir, "documents", "doc1", "shared_assets", "htdr-reader.js")
+    await linkOrCopyAsset(readerPath, docReaderLink)
+    const statBefore = await stat(docReaderLink)
+
+    // Calling ensureSharedReaderBundle(tmpDir, true) when unchanged preserves mtime and inode
+    await ensureSharedReaderBundle(tmpDir, true)
+    const statAfter = await stat(docReaderLink)
+    expect(statAfter.ino).toStrictEqual(statBefore.ino)
+    expect(statAfter.mtimeMs).toStrictEqual(statBefore.mtimeMs)
   } finally {
     await rm(tmpDir, { recursive: true, force: true })
   }

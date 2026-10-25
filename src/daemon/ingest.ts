@@ -4,44 +4,43 @@ import { INDEX_HTML_FILE } from "./config.ts"
 
 export interface InjectOptions {
   docId?: string
-  recogitoJsPath?: string
-  recogitoCssPath?: string
-  annotatorJsPath?: string
+  readerJsPath?: string
 }
 
 const HTDR_MARKER = 'data-htdr="true"'
+const HTDR_INJECTED_MARKER = 'data-htdr-injected="true"'
 
 /**
- * Injects RecogitoJS and HTDR annotation script into document HTML.
+ * Injects the prebuilt htdr-reader.js bundle into document HTML if not already injected.
  */
 export function injectAnnotationScript(html: string, options?: InjectOptions): string {
-  if (html.includes(HTDR_MARKER)) {
+  if (
+    html.includes(HTDR_MARKER) ||
+    (html.includes(HTDR_INJECTED_MARKER) && html.includes("htdr-reader.js"))
+  ) {
     return html
   }
 
-  const recogitoCss = options?.recogitoCssPath ?? "/static/recogito/text-annotator.css"
-  const recogitoJs = options?.recogitoJsPath ?? "/static/recogito/text-annotator.umd.js"
-  const annotatorJs = options?.annotatorJsPath ?? "/static/htdr-annotator.js"
-
+  const readerJs = options?.readerJsPath ?? "/static/htdr-reader.js"
   const docId = options?.docId
   const metaTag = docId ? `  <meta name="htdr-doc-id" content="${docId}" ${HTDR_MARKER}>\n` : ""
-  const cssTag = `  <link rel="stylesheet" href="${recogitoCss}" ${HTDR_MARKER}>\n`
 
   const jsTags = `
-  <!-- htdr annotation layer -->
-  <script src="${recogitoJs}" ${HTDR_MARKER}></script>
-  <script src="${annotatorJs}" ${HTDR_MARKER}></script>
+  <!-- htdr reader workspace -->
+  <script src="${readerJs}" ${HTDR_MARKER}></script>
 `
 
   let result = html
 
-  // 1. Inject meta and CSS into <head>
-  if (result.includes("</head>")) {
-    result = result.replace("</head>", `${metaTag}${cssTag}</head>`)
-  } else if (result.includes("<head>")) {
-    result = result.replace("<head>", `<head>\n${metaTag}${cssTag}`)
-  } else {
-    result = `<head>\n${metaTag}${cssTag}</head>\n${result}`
+  // 1. Inject meta into <head>
+  if (metaTag) {
+    if (result.includes("</head>")) {
+      result = result.replace("</head>", `${metaTag}</head>`)
+    } else if (result.includes("<head>")) {
+      result = result.replace("<head>", `<head>\n${metaTag}`)
+    } else {
+      result = `<head>\n${metaTag}</head>\n${result}`
+    }
   }
 
   // 2. Inject JS before </body>

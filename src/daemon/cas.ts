@@ -307,24 +307,51 @@ export async function saveSharedAsset(
 
 /**
  * Ensures named static reader bundle exists at .shared_assets/htdr-reader.js.
+ * When forceRefresh is true (e.g. on daemon startup), writes the latest dist/htdr-reader.js
+ * in-place only if content differs, preserving hardlink inodes across documents/<docId>/shared_assets/
+ * without needlessly bumping mtimes when unchanged.
+ * (Documents that fell back to physical copy on cross-device/FAT filesystems are tracked by self-healing scan.)
  */
-export async function ensureSharedReaderBundle(archiveDir: string): Promise<string> {
+export async function ensureSharedReaderBundle(
+  archiveDir: string,
+  forceRefresh = false,
+): Promise<string> {
   const sharedDir = getSharedAssetsDir(archiveDir)
   await ensureDir(sharedDir)
   const targetPath = join(sharedDir, "htdr-reader.js")
 
-  try {
-    await stat(targetPath)
-    return targetPath
-  } catch {
-    // Check if dist/htdr-reader.js exists
-    const distPath = join(resolveDistDir(), "htdr-reader.js")
+  if (!forceRefresh) {
     try {
-      const content = await readFile(distPath)
-      await writeFile(targetPath, content)
+      await stat(targetPath)
       return targetPath
     } catch {
-      // Fallback standalone bundle content
+      // Proceed to write
+    }
+  }
+
+  // Check if dist/htdr-reader.js exists
+  const distPath = join(resolveDistDir(), "htdr-reader.js")
+  try {
+    const content = await readFile(distPath)
+    try {
+      const existing = await readFile(targetPath)
+      if (Buffer.compare(existing, content) === 0) {
+        return targetPath
+      }
+    } catch {
+      // targetPath does not exist yet
+    }
+    // Truncate and write in-place to preserve hardlink inode across document directories
+    await writeFile(targetPath, content)
+    return targetPath
+  } catch {
+    try {
+      await stat(targetPath)
+      return targetPath
+    } catch {
+      console.warn(
+        "[htdr] Warning: dist/htdr-reader.js not found; writing fallback stub. Run 'pnpm build:reader' to build the full reader bundle.",
+      )
       const fallback = `// htdr reader runtime bundle\nwindow.__HTDR_READER_ACTIVE__ = true;\n`
       await writeFile(targetPath, fallback, "utf8")
       return targetPath

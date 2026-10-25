@@ -1,0 +1,598 @@
+import { computed, signal } from "@preact/signals"
+import type { HighlightStyle } from "@recogito/text-annotator"
+import {
+  HTDR_DATA_HEADER,
+  type HtdrData,
+  type HtdrMetadata,
+  type W3CAnnotation,
+} from "../shared/types.ts"
+
+export type HighlightColor = "yellow" | "green" | "blue" | "orange" | "purple"
+export type HighlightMode = "fill" | "underline" | "wavy" | "fill-and-underline"
+
+export interface HighlightStyleConfig {
+  color: HighlightColor
+  mode: HighlightMode
+}
+
+export interface PaletteEntry {
+  fill: string
+  fillOpacity: number
+  rgba: string
+  hex: string
+  label: string
+}
+
+export const HIGHLIGHT_PALETTE: Record<HighlightColor, PaletteEntry> = {
+  yellow: {
+    fill: "#facc15",
+    fillOpacity: 0.3,
+    rgba: "rgba(250, 204, 21, 0.3)",
+    hex: "#facc15",
+    label: "Soft Yellow",
+  },
+  green: {
+    fill: "#22c55e",
+    fillOpacity: 0.25,
+    rgba: "rgba(34, 197, 94, 0.25)",
+    hex: "#22c55e",
+    label: "Sage Green",
+  },
+  blue: {
+    fill: "#0ea5e9",
+    fillOpacity: 0.25,
+    rgba: "rgba(14, 165, 233, 0.25)",
+    hex: "#38bdf8",
+    label: "Cyan / Sky",
+  },
+  orange: {
+    fill: "#f97316",
+    fillOpacity: 0.25,
+    rgba: "rgba(249, 115, 22, 0.25)",
+    hex: "#fb923c",
+    label: "Warm Amber",
+  },
+  purple: {
+    fill: "#a855f7",
+    fillOpacity: 0.25,
+    rgba: "rgba(168, 85, 247, 0.25)",
+    hex: "#c084fc",
+    label: "Purple / Violet",
+  },
+}
+
+export const HIGHLIGHT_COLORS: HighlightColor[] = ["yellow", "green", "blue", "orange", "purple"]
+
+export type PopupMode = "toolbar" | "editor" | "viewer"
+
+export interface PopupRect {
+  top: number
+  left: number
+  width: number
+  height: number
+  bottom: number
+}
+
+export interface SelectionState {
+  annotationId: string
+  mode: PopupMode
+  rect: PopupRect
+  initialNote?: string
+}
+
+export interface MinimapTick {
+  id: string
+  topPercent: number
+  color: HighlightColor
+  quote: string
+}
+
+// --- Reactive Signals Store ---
+
+export const DEFAULT_SIDEBAR_WIDTH = 300
+export const MIN_SIDEBAR_WIDTH = 200
+export const MAX_SIDEBAR_WIDTH = 600
+export const SIDEBAR_WIDTH_STORAGE_KEY = "htdr_sidebar_width"
+
+export function clampSidebarWidth(width: number): number {
+  return Math.round(Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, width)))
+}
+
+export function loadPersistedSidebarWidth(): number {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      const raw = window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)
+      if (raw) {
+        const parsed = Number.parseInt(raw, 10)
+        if (!Number.isNaN(parsed)) {
+          return clampSidebarWidth(parsed)
+        }
+      }
+    }
+  } catch {
+    // ignore localStorage restrictions
+  }
+  return DEFAULT_SIDEBAR_WIDTH
+}
+
+export const annotations = signal<W3CAnnotation[]>([])
+export const docMetadata = signal<HtdrMetadata>({})
+export const currentDocId = signal<string | null>(null)
+export const activeSelection = signal<SelectionState | null>(null)
+export const isSidebarOpen = signal<boolean>(false)
+export const sidebarWidth = signal<number>(DEFAULT_SIDEBAR_WIDTH)
+
+export function setSidebarWidth(width: number): void {
+  const clamped = clampSidebarWidth(width)
+  sidebarWidth.value = clamped
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      window.localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(clamped))
+    }
+  } catch {
+    // ignore localStorage write errors
+  }
+}
+
+export const isBannerCollapsed = signal<boolean>(false)
+export const isReadOnlyMode = signal<boolean>(false)
+export const searchQuery = signal<string>("")
+export const syncStatus = signal<{ text: string; color: string }>({
+  text: "htdr: ready",
+  color: "#10b981",
+})
+export const highlightStyleConfig = signal<HighlightStyleConfig>({
+  color: "yellow",
+  mode: "fill-and-underline",
+})
+export const minimapTicks = signal<MinimapTick[]>([])
+
+// Computed filtered annotations for sidebar search
+export const filteredAnnotations = computed(() => {
+  const query = searchQuery.value.toLowerCase().trim()
+  if (!query) return annotations.value
+  return annotations.value.filter((a) => {
+    const text = extractQuoteText(a).toLowerCase()
+    const note = extractNoteText(a).toLowerCase()
+    return text.includes(query) || note.includes(query)
+  })
+})
+
+// --- Environment & Metadata Detection ---
+
+declare global {
+  interface Window {
+    __HTDR_DATA__?: HtdrData
+    __HTDR_READER_ACTIVE__?: boolean
+  }
+}
+
+/**
+ * Determines whether the reader is running connected to a live local htdr daemon
+ * vs. static/offline mode (e.g. file:/// or external static web host).
+ */
+export function detectLiveDaemon(loc?: Location): boolean {
+  const locationObj = loc ?? (typeof window !== "undefined" ? window.location : undefined)
+  if (!locationObj) return false
+  if (!locationObj.protocol.startsWith("http")) return false
+
+  return locationObj.pathname.startsWith("/read/") || locationObj.port === "23742"
+}
+
+/**
+ * Resolves the document ID from DOM meta tags, attributes, URL path, or window.__HTDR_DATA__.
+ */
+export function detectDocId(doc?: Document, loc?: Location, winData?: HtdrData): string | null {
+  const documentObj = doc ?? (typeof document !== "undefined" ? document : undefined)
+  const locationObj = loc ?? (typeof window !== "undefined" ? window.location : undefined)
+  const dataObj = winData ?? (typeof window !== "undefined" ? window.__HTDR_DATA__ : undefined)
+
+  if (documentObj) {
+    const metaTag = documentObj.querySelector('meta[name="htdr-doc-id"]')
+    const metaContent = metaTag?.getAttribute("content")
+    if (metaContent) return metaContent
+
+    const docAttr = documentObj.documentElement?.dataset?.docId || documentObj.body?.dataset?.docId
+    if (docAttr) return docAttr
+  }
+
+  if (locationObj) {
+    const match = locationObj.pathname.match(/\/read\/([^/]+)/)
+    if (match && match[1]) return decodeURIComponent(match[1])
+  }
+
+  if (dataObj?.metadata?.id && typeof dataObj.metadata.id === "string") {
+    return dataObj.metadata.id
+  }
+
+  return null
+}
+
+// --- W3C Annotation Extraction & Manipulation Helpers ---
+
+interface BodyLike {
+  type?: string
+  purpose?: string
+  value?: string
+  [key: string]: unknown
+}
+
+function getBodiesArray(annotation: W3CAnnotation | Record<string, unknown>): BodyLike[] {
+  const rawBody = annotation.body ?? annotation.bodies
+  if (!rawBody) return []
+  if (Array.isArray(rawBody)) {
+    return rawBody.filter((b): b is BodyLike => typeof b === "object" && b !== null)
+  }
+  if (typeof rawBody === "object") {
+    return [rawBody as BodyLike]
+  }
+  return []
+}
+
+/**
+ * Extracts the highlighted quote text from a W3C or Recogito annotation.
+ */
+export function extractQuoteText(annotation: W3CAnnotation | Record<string, unknown>): string {
+  const target = annotation.target as
+    { selector?: unknown } | Array<{ selector?: unknown }> | undefined
+  if (!target) return ""
+
+  const targets = Array.isArray(target) ? target : [target]
+  for (const t of targets) {
+    if (!t || typeof t !== "object") continue
+    const rawSelectors = t.selector
+    const selectors = Array.isArray(rawSelectors)
+      ? rawSelectors
+      : rawSelectors
+        ? [rawSelectors]
+        : []
+
+    for (const sel of selectors) {
+      if (!sel || typeof sel !== "object") continue
+      const s = sel as Record<string, unknown>
+      if (typeof s.exact === "string" && s.exact.length > 0) {
+        return s.exact
+      }
+      if (typeof s.quote === "string" && s.quote.length > 0) {
+        return s.quote
+      }
+    }
+  }
+
+  return ""
+}
+
+/**
+ * Extracts the user note/commentary text from a W3C or Recogito annotation.
+ */
+export function extractNoteText(annotation: W3CAnnotation | Record<string, unknown>): string {
+  const bodies = getBodiesArray(annotation)
+  for (const b of bodies) {
+    if (b.purpose === "commenting" && typeof b.value === "string") {
+      return b.value
+    }
+  }
+  for (const b of bodies) {
+    if (!b.purpose && b.type === "TextualBody" && typeof b.value === "string") {
+      return b.value
+    }
+  }
+  return ""
+}
+
+/**
+ * Extracts the highlight color assigned to an annotation, falling back to active config color.
+ */
+export function extractAnnotationColor(
+  annotation: W3CAnnotation | Record<string, unknown>,
+  fallback: HighlightColor = highlightStyleConfig.value.color,
+): HighlightColor {
+  const bodies = getBodiesArray(annotation)
+  for (const b of bodies) {
+    if (b.purpose === "highlighting" && typeof b.value === "string") {
+      if (b.value in HIGHLIGHT_PALETTE) {
+        return b.value as HighlightColor
+      }
+    }
+  }
+  return fallback
+}
+
+/**
+ * Builds and applies updated bodies for commentary and highlight color on a Recogito/W3C annotation.
+ */
+export function applyAnnotationBodies(
+  annotation: Record<string, unknown>,
+  options: { note?: string; color?: HighlightColor },
+): BodyLike[] {
+  const existing = getBodiesArray(annotation)
+  const currentNote = options.note !== undefined ? options.note.trim() : extractNoteText(annotation)
+  const currentColor = options.color ?? extractAnnotationColor(annotation)
+  const annoId = typeof annotation.id === "string" ? annotation.id : "anno"
+
+  const preserved = existing.filter(
+    (b) => b.purpose !== "commenting" && b.purpose !== "highlighting",
+  )
+
+  const nextBodies: BodyLike[] = [
+    ...preserved,
+    {
+      id: `${annoId}-highlight`,
+      annotation: annoId,
+      type: "TextualBody",
+      value: currentColor,
+      purpose: "highlighting",
+    },
+  ]
+
+  if (currentNote.length > 0) {
+    nextBodies.push({
+      id: `${annoId}-comment`,
+      annotation: annoId,
+      type: "TextualBody",
+      value: currentNote,
+      purpose: "commenting",
+    })
+  }
+
+  if ("bodies" in annotation || !("body" in annotation)) {
+    annotation.bodies = nextBodies
+  }
+  if ("body" in annotation) {
+    annotation.body = nextBodies
+  }
+  return nextBodies
+}
+
+/**
+ * Formats an annotation as Markdown for clipboard export.
+ */
+export function formatAnnotationMarkdown(annotation: W3CAnnotation): string {
+  const quote = extractQuoteText(annotation).trim()
+  const note = extractNoteText(annotation).trim()
+  const lines: string[] = []
+  if (quote) {
+    lines.push(`> ${quote.replace(/\n/g, "\n> ")}`)
+  }
+  if (note) {
+    if (lines.length > 0) lines.push("")
+    lines.push(note)
+  }
+  return lines.join("\n")
+}
+
+/**
+ * Computes the Recogito HighlightStyle for a given annotation and style config.
+ */
+export function computeRecogitoHighlightStyle(
+  annotation: W3CAnnotation | Record<string, unknown>,
+  config: HighlightStyleConfig = highlightStyleConfig.value,
+): HighlightStyle {
+  const colorKey = extractAnnotationColor(annotation, config.color)
+  const palette = HIGHLIGHT_PALETTE[colorKey] ?? HIGHLIGHT_PALETTE.yellow
+  const mode = config.mode
+
+  if (mode === "fill") {
+    return {
+      fill: palette.fill,
+      fillOpacity: palette.fillOpacity,
+    }
+  }
+
+  if (mode === "underline") {
+    return {
+      fillOpacity: 0,
+      underlineStyle: "solid",
+      underlineColor: palette.hex,
+      underlineThickness: 2,
+      underlineOffset: 2,
+    }
+  }
+
+  if (mode === "wavy") {
+    return {
+      fillOpacity: 0,
+      underlineStyle: "wavy",
+      underlineColor: palette.hex,
+      underlineThickness: 2,
+      underlineOffset: 2,
+    }
+  }
+
+  // Default: "fill-and-underline"
+  return {
+    fill: palette.fill,
+    fillOpacity: palette.fillOpacity,
+    underlineStyle: "solid",
+    underlineColor: palette.hex,
+    underlineThickness: 2,
+    underlineOffset: 2,
+  }
+}
+
+// --- Network & Cross-Tab Synchronization ---
+
+const TAB_ID =
+  typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `tab_${Math.random().toString(36).slice(2)}`
+
+let annotationsChannel: BroadcastChannel | null = null
+let settingsChannel: BroadcastChannel | null = null
+
+export interface AnnotationsBroadcastMessage {
+  docId: string
+  annotations: W3CAnnotation[]
+  tabId: string
+}
+
+export interface SettingsBroadcastMessage {
+  highlightStyle?: Partial<HighlightStyleConfig>
+}
+
+export function initBroadcastChannels(
+  docId: string | null,
+  onRemoteAnnotations: (incoming: W3CAnnotation[]) => void,
+  onStyleUpdate: (cfg: HighlightStyleConfig) => void,
+): () => void {
+  if (typeof BroadcastChannel === "undefined" || isReadOnlyMode.value) {
+    return () => {}
+  }
+
+  try {
+    annotationsChannel = new BroadcastChannel("htdr_annotations_sync")
+    annotationsChannel.onmessage = (ev: MessageEvent<AnnotationsBroadcastMessage>) => {
+      const data = ev.data
+      if (
+        data &&
+        data.docId === docId &&
+        data.tabId !== TAB_ID &&
+        Array.isArray(data.annotations)
+      ) {
+        annotations.value = data.annotations
+        onRemoteAnnotations(data.annotations)
+        const count = data.annotations.length
+        syncStatus.value = {
+          text: `htdr: ${count} annotation${count === 1 ? "" : "s"} synced`,
+          color: "#10b981",
+        }
+      }
+    }
+
+    settingsChannel = new BroadcastChannel("htdr_settings_sync")
+    settingsChannel.onmessage = (ev: MessageEvent<SettingsBroadcastMessage>) => {
+      const data = ev.data
+      if (data?.highlightStyle) {
+        const next: HighlightStyleConfig = {
+          color: data.highlightStyle.color ?? highlightStyleConfig.value.color,
+          mode: data.highlightStyle.mode ?? highlightStyleConfig.value.mode,
+        }
+        highlightStyleConfig.value = next
+        onStyleUpdate(next)
+      }
+    }
+  } catch {
+    // BroadcastChannel might be blocked in restricted contexts
+  }
+
+  return () => {
+    annotationsChannel?.close()
+    settingsChannel?.close()
+    annotationsChannel = null
+    settingsChannel = null
+  }
+}
+
+export async function saveAnnotationsToDaemon(
+  docId: string,
+  w3cPayload: W3CAnnotation[],
+): Promise<boolean> {
+  if (isReadOnlyMode.value || !docId) return false
+
+  syncStatus.value = { text: "Saving...", color: "#f59e0b" }
+  try {
+    const res = await fetch(`/api/annotations/${encodeURIComponent(docId)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(w3cPayload),
+      keepalive: true,
+    })
+
+    if (!res.ok) {
+      throw new Error(`HTTP error ${res.status}`)
+    }
+
+    const data = (await res.json()) as { count?: number }
+    const count = data.count ?? w3cPayload.length
+    syncStatus.value = {
+      text: `htdr: ${count} annotation${count === 1 ? "" : "s"} synced`,
+      color: "#10b981",
+    }
+
+    annotationsChannel?.postMessage({
+      docId,
+      annotations: w3cPayload,
+      tabId: TAB_ID,
+    } satisfies AnnotationsBroadcastMessage)
+
+    return true
+  } catch (err) {
+    console.error("[htdr] Failed to save annotations:", err)
+    syncStatus.value = { text: "htdr: save failed", color: "#ef4444" }
+    return false
+  }
+}
+
+export async function fetchInitialAnnotations(docId: string | null): Promise<W3CAnnotation[]> {
+  const winData = typeof window !== "undefined" ? window.__HTDR_DATA__ : undefined
+  if (winData?.metadata) {
+    docMetadata.value = winData.metadata
+  }
+
+  if (!isReadOnlyMode.value && docId) {
+    syncStatus.value = { text: "Loading...", color: "#60a5fa" }
+    try {
+      const res = await fetch(`/api/annotations/${encodeURIComponent(docId)}`)
+      if (res.ok) {
+        const list = (await res.json()) as W3CAnnotation[]
+        if (Array.isArray(list)) {
+          annotations.value = list
+          syncStatus.value = {
+            text: `htdr: ${list.length} annotation${list.length === 1 ? "" : "s"} synced`,
+            color: "#10b981",
+          }
+          return list
+        }
+      } else {
+        // Non-OK response (e.g. 404 on static server) -> switch to offline read-only mode
+        isReadOnlyMode.value = true
+      }
+    } catch {
+      // Daemon unreachable -> fall back to offline read-only mode
+      isReadOnlyMode.value = true
+    }
+  }
+
+  // Offline / static fallback from window.__HTDR_DATA__ or ./htdr-data.js
+  if (winData && Array.isArray(winData.annotations)) {
+    const list = winData.annotations
+    annotations.value = list
+    syncStatus.value = {
+      text: `htdr: ${list.length} annotation${list.length === 1 ? "" : "s"} (offline)`,
+      color: "#9ca3af",
+    }
+    return list
+  }
+
+  try {
+    const res = await fetch("./htdr-data.js")
+    if (res.ok) {
+      const text = await res.text()
+      let trimmed = text.trim()
+      if (trimmed.startsWith(HTDR_DATA_HEADER)) {
+        trimmed = trimmed.slice(HTDR_DATA_HEADER.length).trim()
+      }
+      trimmed = trimmed.replace(/;\s*$/, "").trim()
+      const parsed = JSON.parse(trimmed) as HtdrData
+      if (parsed.metadata) {
+        docMetadata.value = parsed.metadata
+      }
+      if (Array.isArray(parsed.annotations)) {
+        annotations.value = parsed.annotations
+        syncStatus.value = {
+          text: `htdr: ${parsed.annotations.length} annotation${parsed.annotations.length === 1 ? "" : "s"} (offline)`,
+          color: "#9ca3af",
+        }
+        return parsed.annotations
+      }
+    }
+  } catch {
+    // file:// fetch restriction is normal when htdr-data.js already loaded via <script>
+  }
+
+  syncStatus.value = {
+    text: isReadOnlyMode.value ? "htdr: offline" : "htdr: ready",
+    color: isReadOnlyMode.value ? "#9ca3af" : "#10b981",
+  }
+  return []
+}
