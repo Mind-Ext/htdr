@@ -69,6 +69,37 @@ test("connector assets - discoverAssets finds all stylesheets, images, media, an
   ])
 })
 
+test("connector assets - discoverAssets extracts preload links and noscript subresources", () => {
+  const baseUrl = "https://example.com/paper/"
+  const window = new Window({ url: baseUrl })
+  const doc = window.document
+
+  doc.body.innerHTML = `
+    <link rel="preload" href="fonts/custom.woff2" as="font" type="font/woff2">
+    <link rel="preload" href="styles/preload.css" as="style">
+    <link rel="preload" href="img/hero.png" as="image">
+    <noscript>
+      <link rel="stylesheet" href="styles/fallback.css">
+      <img src="img/fallback.png">
+    </noscript>
+  `
+
+  const assets = discoverAssets(doc.body as unknown as Element, baseUrl)
+  const urls = assets.map((a) => a.url).sort()
+
+  expect(urls).toStrictEqual([
+    "https://example.com/paper/fonts/custom.woff2",
+    "https://example.com/paper/img/fallback.png",
+    "https://example.com/paper/img/hero.png",
+    "https://example.com/paper/styles/fallback.css",
+    "https://example.com/paper/styles/preload.css",
+  ])
+
+  const fontAsset = assets.find((a) => a.url.includes("custom.woff2"))
+  expect(fontAsset?.type).toStrictEqual("font")
+  expect(fontAsset?.contentType).toStrictEqual("font/woff2")
+})
+
 test("connector hash - computeHash16Client matches daemon computeHash16 exactly", async () => {
   const testBytes = new TextEncoder().encode(
     "htdr content-addressed storage verification string 2026",

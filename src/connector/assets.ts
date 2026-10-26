@@ -59,15 +59,15 @@ export function resolveAbsoluteUrl(raw: string, baseUrl: string): string | null 
 export function discoverAssets(root: Element, baseUrl: string): DiscoveredAsset[] {
   const assetMap = new Map<string, DiscoveredAsset>()
 
-  function addAsset(rawUrl: string, type: DiscoveredAsset["type"]) {
+  function addAsset(rawUrl: string, type: DiscoveredAsset["type"], contentType?: string) {
     const absUrl = resolveAbsoluteUrl(rawUrl, baseUrl)
     if (!absUrl || absUrl.startsWith("data:")) return
     if (!assetMap.has(absUrl)) {
-      assetMap.set(absUrl, { url: absUrl, type })
+      assetMap.set(absUrl, { url: absUrl, type, contentType })
     }
   }
 
-  // 1. Stylesheets & Icons (<link>)
+  // 1. Stylesheets, Icons & Preloaded Subresources (<link>)
   const links = root.querySelectorAll("link[href]")
   links.forEach((link) => {
     const rel = (link.getAttribute("rel") || "").toLowerCase()
@@ -75,9 +75,30 @@ export function discoverAssets(root: Element, baseUrl: string): DiscoveredAsset[
     if (!href) return
 
     if (rel.includes("stylesheet")) {
-      addAsset(href, "stylesheet")
+      addAsset(href, "stylesheet", "text/css")
     } else if (rel.includes("icon")) {
       addAsset(href, "image")
+    } else if (rel.includes("preload") || rel.includes("prefetch")) {
+      const as = (link.getAttribute("as") || "").toLowerCase()
+      const type = (link.getAttribute("type") || "").toLowerCase()
+      if (as === "font" || type.includes("font") || /\.(woff2?|ttf|otf|eot)(\?|$)/i.test(href)) {
+        addAsset(href, "font", type || "font/woff2")
+      } else if (as === "style" || type.includes("css") || /\.css(\?|$)/i.test(href)) {
+        addAsset(href, "stylesheet", type || "text/css")
+      } else if (
+        as === "image" ||
+        type.includes("image") ||
+        /\.(png|jpe?g|gif|svg|webp|avif)(\?|$)/i.test(href)
+      ) {
+        addAsset(href, "image", type || undefined)
+      } else if (as === "media" || as === "video" || as === "audio") {
+        addAsset(href, "media", type || undefined)
+      } else if (as === "script") {
+        const absUrl = resolveAbsoluteUrl(href, baseUrl)
+        if (absUrl && DEFAULT_SCRIPT_WHITELIST_PATTERNS.some((re) => re.test(absUrl))) {
+          addAsset(href, "other", type || "text/javascript")
+        }
+      }
     }
   })
 
@@ -140,6 +161,28 @@ export function discoverAssets(root: Element, baseUrl: string): DiscoveredAsset[
     if (!absUrl) return
     if (DEFAULT_SCRIPT_WHITELIST_PATTERNS.some((re) => re.test(absUrl))) {
       addAsset(src, "other")
+    }
+  })
+
+  // 7. Fallback subresources inside <noscript>
+  const noscripts = root.querySelectorAll("noscript")
+  noscripts.forEach((ns) => {
+    const text = ns.textContent || ""
+    if (text.includes("<link") || text.includes("<img") || text.includes("<source")) {
+      try {
+        if (typeof DOMParser !== "undefined") {
+          const parser = new DOMParser()
+          const parsedDoc = parser.parseFromString(text, "text/html")
+          const nested = discoverAssets(parsedDoc.body || parsedDoc.documentElement, baseUrl)
+          for (const asset of nested) {
+            if (!assetMap.has(asset.url)) {
+              assetMap.set(asset.url, asset)
+            }
+          }
+        }
+      } catch {
+        // ignore parse error
+      }
     }
   })
 

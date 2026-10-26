@@ -362,7 +362,7 @@ export async function rewriteDom(
 
   let doc: parse5.DefaultTreeAdapterMap["document"]
   try {
-    doc = parse5.parse(html, { sourceCodeLocationInfo: true })
+    doc = parse5.parse(html, { sourceCodeLocationInfo: true, scriptingEnabled: false })
   } catch {
     return { html, extractedDataUris: [], modifiedCount: 0 }
   }
@@ -640,7 +640,12 @@ export async function rewriteDom(
     if (tagName === "link") {
       const relAttr = elem.attrs.find((a) => a.name === "rel")
       const rel = relAttr ? relAttr.value.toLowerCase() : ""
-      if (rel.includes("stylesheet") || rel.includes("icon")) {
+      if (
+        rel.includes("stylesheet") ||
+        rel.includes("icon") ||
+        rel.includes("preload") ||
+        rel.includes("prefetch")
+      ) {
         rewriteAttr("href")
       }
     } else if (tagName === "a") {

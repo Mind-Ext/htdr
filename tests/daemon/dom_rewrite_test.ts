@@ -289,3 +289,47 @@ test("dom_rewrite - applySliceReplacements safely detects overlaps and merges id
   const res3 = applySliceReplacements(source, overlapping)
   expect(res3).toStrictEqual("01VALID6789")
 })
+
+test("dom_rewrite - rewrites preloaded assets and noscript fallback subresources", async () => {
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+  <link rel="preload" href="/fonts/HardingText.woff2" as="font" type="font/woff2">
+  <link rel="prefetch" href="/styles/future.css" as="style">
+  <noscript>
+    <link rel="stylesheet" href="/fallback.css">
+    <img src="/fallback.png">
+  </noscript>
+</head>
+<body>
+</body>
+</html>`
+
+  const assetMap = new Map<string, string>([
+    ["https://example.com/fonts/HardingText.woff2", "./shared_assets/font123.woff2"],
+    ["/fonts/HardingText.woff2", "./shared_assets/font123.woff2"],
+    ["https://example.com/styles/future.css", "./shared_assets/css123.css"],
+    ["/styles/future.css", "./shared_assets/css123.css"],
+    ["https://example.com/fallback.css", "./shared_assets/fallback.css"],
+    ["/fallback.css", "./shared_assets/fallback.css"],
+    ["https://example.com/fallback.png", "./assets/fallback.png"],
+    ["/fallback.png", "./assets/fallback.png"],
+  ])
+
+  const result = await rewriteDom(html, {
+    pageUrl: "https://example.com/article/",
+    assetMap,
+  })
+
+  // Preload & prefetch rewritten
+  expect(result.html).toContain('href="./shared_assets/font123.woff2"')
+  expect(result.html).toContain('data-htdr-original-href="/fonts/HardingText.woff2"')
+  expect(result.html).toContain('href="./shared_assets/css123.css"')
+  expect(result.html).toContain('data-htdr-original-href="/styles/future.css"')
+
+  // Fallback inside noscript rewritten
+  expect(result.html).toContain('href="./shared_assets/fallback.css"')
+  expect(result.html).toContain('data-htdr-original-href="/fallback.css"')
+  expect(result.html).toContain('src="./assets/fallback.png"')
+  expect(result.html).toContain('data-htdr-original-src="/fallback.png"')
+})
