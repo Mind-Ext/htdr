@@ -13,7 +13,7 @@ import {
   resolveDistDir,
   SHARED_ASSETS_DIR_NAME,
 } from "./config.ts"
-import { isAddrInUse } from "./fs_util.ts"
+import { isAddrInUse, openFolderInSystem } from "./fs_util.ts"
 import { createAnnotationsRouter } from "./routes/annotations.ts"
 import { createIngestRouter } from "./routes/ingest.ts"
 import { cleanupStagingDirectories, IngestionService } from "./ingest_service.ts"
@@ -183,7 +183,18 @@ export function createApp(options?: {
     createIngestRouter(() => ingestService),
   )
 
-  // 5. Serve internal static assets (/static/*)
+  // 5. Mount Library folder opening API (/api/library/:docId/open)
+  app.post("/api/library/:docId/open", async (c) => {
+    const docId = c.req.param("docId")
+    const docDir = getDocumentDir(archiveDir, docId)
+    const success = await openFolderInSystem(docDir)
+    if (!success) {
+      return c.json({ ok: false, error: "Could not open folder" }, 404)
+    }
+    return c.json({ ok: true, path: docDir })
+  })
+
+  // 6. Serve internal static assets (/static/*)
   const staticFilesRoot = resolveDistDir()
 
   app.get("/static/*", async (c) => {

@@ -11,6 +11,7 @@ import {
   activeSelection,
   annotations,
   applyAnnotationBodies,
+  checkDaemonHealth,
   computeRecogitoHighlightStyle,
   currentDocId,
   detectDocId,
@@ -24,6 +25,7 @@ import {
   formatAnnotationMarkdown,
   highlightStyleConfig,
   isBannerCollapsed,
+  isDaemonOnline,
   isReadOnlyMode,
   isSidebarOpen,
   loadPersistedSidebarWidth,
@@ -39,6 +41,13 @@ const originalLocationDesc = Object.getOwnPropertyDescriptor(window, "location")
 const originalLocalStorageDesc = Object.getOwnPropertyDescriptor(window, "localStorage")
 const originalFetch = globalThis.fetch
 
+if (typeof globalThis.requestAnimationFrame === "undefined") {
+  globalThis.requestAnimationFrame = (cb: FrameRequestCallback) => Number(setTimeout(cb, 16))
+  globalThis.cancelAnimationFrame = (id: number) => {
+    clearTimeout(id)
+  }
+}
+
 beforeEach(() => {
   ;(window as unknown as Record<string, unknown>).__HTDR_DISABLE_AUTO_INIT__ = true
   annotations.value = []
@@ -49,6 +58,7 @@ beforeEach(() => {
   sidebarWidth.value = 300
   isBannerCollapsed.value = false
   isReadOnlyMode.value = false
+  isDaemonOnline.value = null
   searchQuery.value = ""
   highlightStyleConfig.value = { color: "yellow", mode: "fill-and-underline" }
   minimapTicks.value = []
@@ -298,6 +308,12 @@ test("reader - initReader mounts isolated Shadow DOM workspace and renders UI co
   const shadowHtml = host?.shadowRoot?.innerHTML ?? ""
   expect(shadowHtml).toContain("htdr-archival-banner")
   expect(shadowHtml).toContain("arxiv.org/html/2607.13639v1")
+  expect(shadowHtml).toContain("Open containing folder")
+  expect(shadowHtml).toContain("Open with htdr")
+  expect(shadowHtml).not.toContain("🎓")
+  expect(shadowHtml).not.toContain("htdr-banner-dismiss")
+  expect(host?.style.width).toStrictEqual("100%")
+  expect(host?.style.gridColumn).toStrictEqual("1 / -1")
   expect(shadowHtml).toContain("htdr-sidebar-toggle")
   expect(shadowHtml).toContain("htdr-sidebar-drawer")
   expect(shadowHtml).toContain("htdr-sidebar-resizer")
@@ -343,6 +359,14 @@ test("reader - live mode selection -> toolbar -> Highlight commits annotation, s
     "<article><p id='p1'>Transformer attention mechanism details.</p></article>"
 
   await initReader()
+
+  const host = document.getElementById("htdr-root")!
+  expect(host).not.toBeNull()
+  const liveShadowHtml = host.shadowRoot!.innerHTML
+  expect(liveShadowHtml).toContain("htdr-archival-banner")
+  expect(liveShadowHtml).toContain("Open containing folder")
+  expect(liveShadowHtml).not.toContain("Open with htdr")
+  expect(liveShadowHtml).not.toContain("🎓")
 
   const p1 = document.getElementById("p1")!
   const textNode = p1.firstChild!
@@ -408,4 +432,46 @@ test("reader - live mode selection -> toolbar -> Highlight commits annotation, s
   sidebarCard!.click()
 
   expect(spanEl.classList.contains("htdr-pulse")).toStrictEqual(true)
+})
+
+test("reader - checkDaemonHealth and offline banner notice when daemon unreachable", async () => {
+  globalThis.fetch = vi.fn().mockRejectedValue(new Error("Connection refused"))
+
+  const isHealthy = await checkDaemonHealth("http://127.0.0.1:23742")
+  expect(isHealthy).toStrictEqual(false)
+  expect(isDaemonOnline.value).toStrictEqual(false)
+
+  // Configure file:/// offline mode
+  Object.defineProperty(window, "location", {
+    value: {
+      protocol: "file:",
+      pathname: "/docs/paper/index.html",
+      href: "file:///docs/paper/index.html",
+      port: "",
+      hostname: "",
+    },
+    configurable: true,
+    writable: true,
+  })
+
+  window.__HTDR_DATA__ = {
+    metadata: {
+      id: "doc_offline_hint",
+      sourceUrl: "https://arxiv.org/html/2607.99999",
+      date: "2026-10-25",
+    },
+    annotations: [],
+  }
+
+  document.body.innerHTML = "<article><p>Offline content</p></article>"
+  await initReader()
+
+  const host = document.getElementById("htdr-root")!
+  expect(host).not.toBeNull()
+  const shadowHtml = host.shadowRoot!.innerHTML
+  expect(shadowHtml).toContain("htdr-archival-banner")
+  expect(shadowHtml).toContain("(server offline, please start htdr first)")
+  expect(shadowHtml).toContain("Open containing folder")
+
+  await new Promise((r) => setTimeout(r, 50))
 })

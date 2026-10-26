@@ -18,6 +18,7 @@ import {
   activeSelection,
   annotations,
   applyAnnotationBodies,
+  checkDaemonHealth,
   computeRecogitoHighlightStyle,
   currentDocId,
   detectDocId,
@@ -29,6 +30,7 @@ import {
   type HighlightColor,
   highlightStyleConfig,
   initBroadcastChannels,
+  isDaemonOnline,
   isReadOnlyMode,
   loadPersistedSidebarWidth,
   type MinimapTick,
@@ -44,6 +46,10 @@ import { ArchivalBanner } from "./banner.tsx"
 export const READER_VERSION = "0.1.0"
 
 const LIGHT_DOM_RECOGITO_CSS = `
+#htdr-root {
+  width: 100%;
+  grid-column: 1 / -1;
+}
 .r6o-annotatable .r6o-span-highlight-layer {
   position: absolute;
   top: 0;
@@ -132,11 +138,10 @@ export const SHADOW_DOM_CSS = `
 
 /* Archival Top Banner */
 .htdr-archival-banner {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 999999;
+  position: relative;
+  width: 100%;
+  box-sizing: border-box;
+  z-index: 1000;
   background: var(--htdr-bg-overlay);
   border-bottom: 1px solid var(--htdr-border);
   padding: 5px 12px;
@@ -170,39 +175,8 @@ export const SHADOW_DOM_CSS = `
 .htdr-banner-notice {
   color: var(--htdr-text-dim);
 }
-.htdr-banner-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.htdr-banner-open-btn {
-  background: var(--htdr-bg-surface);
-  color: var(--htdr-text-primary);
-  border: 1px solid var(--htdr-border);
-  border-radius: 4px;
-  padding: 2px 8px;
-  font-size: 11px;
-  text-decoration: none;
-  font-weight: 500;
-}
-.htdr-banner-open-btn:hover {
-  background: var(--htdr-bg-surface-hover);
-}
-.htdr-banner-collapsed-pill {
-  position: fixed;
-  top: 8px;
-  left: 8px;
-  z-index: 999999;
-  background: var(--htdr-bg-overlay);
+.htdr-banner-offline-hint {
   color: var(--htdr-text-muted);
-  border: 1px solid var(--htdr-border);
-  border-radius: 9999px;
-  padding: 3px 8px;
-  font-size: 11px;
-  cursor: pointer;
-}
-.htdr-banner-collapsed-pill:hover {
-  color: var(--htdr-text-primary);
 }
 
 /* Selection & Note Popup */
@@ -742,7 +716,13 @@ export async function initReader(): Promise<void> {
   // 1. Detect environment & document identity
   const docId = detectDocId(document, window.location, window.__HTDR_DATA__)
   currentDocId.value = docId
-  isReadOnlyMode.value = !detectLiveDaemon(window.location)
+  const live = detectLiveDaemon(window.location)
+  isReadOnlyMode.value = !live
+  if (live) {
+    isDaemonOnline.value = true
+  } else {
+    checkDaemonHealth().catch(() => {})
+  }
   sidebarWidth.value = loadPersistedSidebarWidth()
 
   if (window.__HTDR_DATA__?.metadata) {
@@ -767,7 +747,13 @@ export async function initReader(): Promise<void> {
     hostEl.id = "htdr-root"
     hostEl.className = "not-annotatable"
     hostEl.setAttribute("data-htdr-injected", "true")
-    document.body.appendChild(hostEl)
+    hostEl.style.width = "100%"
+    hostEl.style.gridColumn = "1 / -1"
+    if (document.body.firstChild) {
+      document.body.insertBefore(hostEl, document.body.firstChild)
+    } else {
+      document.body.appendChild(hostEl)
+    }
   }
 
   const shadowRoot = hostEl.shadowRoot ?? hostEl.attachShadow({ mode: "open" })

@@ -1,5 +1,4 @@
-import { currentDocId, docMetadata, isBannerCollapsed, isReadOnlyMode } from "./state.ts"
-import { CloseIcon } from "./annotator.tsx"
+import { currentDocId, docMetadata, isDaemonOnline, isReadOnlyMode } from "./state.ts"
 
 function formatBannerDate(iso?: string): string {
   if (!iso) return ""
@@ -27,10 +26,6 @@ function formatSourceDisplay(url?: string): string {
 }
 
 export function ArchivalBanner() {
-  if (!isReadOnlyMode.value) {
-    return null
-  }
-
   const meta = docMetadata.value
   const docId = currentDocId.value ?? meta.id
   const liveUrl = docId
@@ -39,26 +34,20 @@ export function ArchivalBanner() {
   const dateDisplay = formatBannerDate(meta.capturedAt ?? meta.date)
   const sourceDisplay = formatSourceDisplay(meta.sourceUrl)
 
-  if (isBannerCollapsed.value) {
-    return (
-      <button
-        id="htdr-banner-collapsed"
-        type="button"
-        class="htdr-banner-collapsed-pill"
-        title="Expand htdr archival info"
-        onClick={() => {
-          isBannerCollapsed.value = false
-        }}
-      >
-        🎓 htdr (read-only)
-      </button>
-    )
+  const handleOpenFolder = (e: MouseEvent) => {
+    if (isDaemonOnline.value !== false && docId) {
+      e.preventDefault()
+      const daemonBase = !isReadOnlyMode.value ? "" : "http://127.0.0.1:23742"
+      fetch(`${daemonBase}/api/library/${encodeURIComponent(docId)}/open`, {
+        method: "POST",
+      }).catch(() => {})
+    }
   }
 
   return (
     <div id="htdr-archival-banner" class="htdr-archival-banner" role="banner">
       <div class="htdr-banner-left">
-        <span class="htdr-banner-brand">🎓 htdr</span>
+        <span class="htdr-banner-brand">htdr</span>
         {dateDisplay && <span class="htdr-banner-meta">Archived on {dateDisplay}</span>}
         {sourceDisplay && meta.sourceUrl && (
           <span class="htdr-banner-meta">
@@ -73,31 +62,37 @@ export function ArchivalBanner() {
             </a>
           </span>
         )}
-        <span class="htdr-banner-notice">
-          (Read-only copy. Open with htdr to enable annotations)
+        <span class="htdr-banner-meta">
+          ·{" "}
+          <a
+            href={isReadOnlyMode.value ? "./" : "#"}
+            class="htdr-banner-link"
+            title="Open paper directory in system file manager"
+            onClick={handleOpenFolder}
+          >
+            Open containing folder
+          </a>
         </span>
-      </div>
-      <div class="htdr-banner-right">
-        <a
-          id="htdr-banner-open-live"
-          href={liveUrl}
-          class="htdr-banner-open-btn"
-          title="Open in local htdr daemon"
-        >
-          ↗ Open
-        </a>
-        <button
-          id="htdr-banner-dismiss"
-          type="button"
-          class="htdr-icon-btn"
-          title="Collapse banner"
-          aria-label="Collapse banner"
-          onClick={() => {
-            isBannerCollapsed.value = true
-          }}
-        >
-          <CloseIcon />
-        </button>
+        {isReadOnlyMode.value && (
+          <span class="htdr-banner-notice">
+            · Read-only copy.{" "}
+            <a
+              id="htdr-banner-open-live"
+              href={liveUrl}
+              class="htdr-banner-link"
+              title="Open in local htdr daemon"
+            >
+              Open with htdr
+            </a>
+            {" to enable annotations"}
+            {isDaemonOnline.value === false && (
+              <span class="htdr-banner-offline-hint">
+                {" "}
+                (server offline, please start htdr first)
+              </span>
+            )}
+          </span>
+        )}
       </div>
     </div>
   )

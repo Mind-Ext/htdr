@@ -136,6 +136,7 @@ export function setSidebarWidth(width: number): void {
 
 export const isBannerCollapsed = signal<boolean>(false)
 export const isReadOnlyMode = signal<boolean>(false)
+export const isDaemonOnline = signal<boolean | null>(null)
 export const searchQuery = signal<string>("")
 export const syncStatus = signal<{ text: string; color: string }>({
   text: "htdr: ready",
@@ -177,6 +178,26 @@ export function detectLiveDaemon(loc?: Location): boolean {
   if (!locationObj.protocol.startsWith("http")) return false
 
   return locationObj.pathname.startsWith("/read/") || locationObj.port === "23742"
+}
+
+/**
+ * Probes the local htdr daemon health endpoint via fetch.
+ * Sets isDaemonOnline to true if reachable, or false if unreachable/offline.
+ */
+export async function checkDaemonHealth(daemonUrl = "http://127.0.0.1:23742"): Promise<boolean> {
+  try {
+    const res = await fetch(`${daemonUrl}/api/health`, {
+      method: "GET",
+      mode: "cors",
+      signal: AbortSignal.timeout(800),
+    })
+    const ok = res.ok
+    isDaemonOnline.value = ok
+    return ok
+  } catch {
+    isDaemonOnline.value = false
+    return false
+  }
 }
 
 /**

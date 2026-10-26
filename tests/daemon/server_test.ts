@@ -58,6 +58,20 @@ test("server - dynamic HTML injection and file preservation on disk", async () =
     const clientRes = await app.request("http://localhost/static/htdr-reader.js")
     expect(clientRes.status).toStrictEqual(200)
     expect(await clientRes.text()).toContain("htdr reader bundle")
+
+    // 6. Test library open folder endpoint
+    const openRes = await app.request("http://localhost/api/library/doc_xyz/open", {
+      method: "POST",
+    })
+    expect(openRes.status).toStrictEqual(200)
+    const openData = (await openRes.json()) as { ok: boolean; path: string }
+    expect(openData.ok).toStrictEqual(true)
+    expect(openData.path).toStrictEqual(documentDir)
+
+    const notFoundOpenRes = await app.request("http://localhost/api/library/non_existent/open", {
+      method: "POST",
+    })
+    expect(notFoundOpenRes.status).toStrictEqual(404)
   } finally {
     await rm(tmpDir, { recursive: true, force: true })
   }
