@@ -119,11 +119,11 @@ test("dom_rewrite - third-party script neutralization and lenient arXiv whitelis
     `<script type="text/plain" data-htdr-modified="true" data-htdr-original-type="">window.tracker = 1;</script>`,
   )
 
-  // 2. External tracking script neutralized
+  // 2. External tracking script neutralized (src is unchanged, so data-htdr-original-src is not added)
   expect(result.html).toContain('src="https://cdn.telemetry.io/analytics.js"')
   expect(result.html).toContain('type="text/plain"')
   expect(result.html).toContain('data-htdr-original-type="application/javascript"')
-  expect(result.html).toContain('data-htdr-original-src="https://cdn.telemetry.io/analytics.js"')
+  expect(result.html).not.toContain("data-htdr-original-src=")
 
   // 3. Whitelisted arXiv script keeps its type intact (not neutralized to text/plain!)
   expect(result.html).toContain(

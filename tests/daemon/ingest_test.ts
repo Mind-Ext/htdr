@@ -444,10 +444,11 @@ test("ingest service - Step 3 end-to-end: asset URL rewriting, script neutraliza
       '<script type="text/plain" data-htdr-modified="true" data-htdr-original-type="">window.__TRACKER = true;</script>',
     )
 
-    // Third-party telemetry script neutralized
+    // Third-party telemetry script neutralized (src is unchanged, so data-htdr-original-src is omitted)
+    expect(indexHtml).toContain('src="https://telemetry.example.com/log.js"')
     expect(indexHtml).toContain('type="text/plain"')
     expect(indexHtml).toContain('data-htdr-original-type="module"')
-    expect(indexHtml).toContain('data-htdr-original-src="https://telemetry.example.com/log.js"')
+    expect(indexHtml).not.toContain('data-htdr-original-src="https://telemetry.example.com/log.js"')
 
     // Whitelisted arXiv script retains its type
     expect(indexHtml).toContain(

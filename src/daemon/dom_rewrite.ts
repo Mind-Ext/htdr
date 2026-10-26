@@ -523,12 +523,11 @@ export async function rewriteDom(
               )}"`,
             })
           }
-          if (srcLoc) {
-            const newSrc = relPath || rawSrc
+          if (srcLoc && relPath && relPath !== rawSrc) {
             replacements.push({
               start: srcLoc.startOffset,
               end: srcLoc.endOffset,
-              replacement: `src="${escapeHtmlAttr(newSrc)}" data-htdr-original-src="${escapeHtmlAttr(
+              replacement: `src="${escapeHtmlAttr(relPath)}" data-htdr-original-src="${escapeHtmlAttr(
                 rawSrc,
               )}"`,
             })
