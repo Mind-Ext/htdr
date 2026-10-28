@@ -35,6 +35,14 @@ export function extractCanonicalUrlFromHtml(html: string): string | undefined {
 }
 
 /**
+ * Extracts base URL from the first <base href="..."> in HTML.
+ */
+export function extractBaseHrefFromHtml(html: string): string | undefined {
+  const match = html.match(/<base[^>]+href=["']?([^"'\s>]+)["']?/i)
+  return match ? match[1].trim() : undefined
+}
+
+/**
  * Extracts arXiv ID from a URL or text string (e.g. "2401.00001", "2401.00001v1", "math/0306233").
  */
 export function extractArxivId(urlOrText: string): string | undefined {

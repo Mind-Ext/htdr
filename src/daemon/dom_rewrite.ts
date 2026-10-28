@@ -56,6 +56,26 @@ export function isSameDocumentAnchor(resolvedUrl: URL, baseUrls: URL[]): boolean
 }
 
 /**
+ * Finds the first <base href="..."> in the parsed AST.
+ */
+export function findFirstBaseHref(node: parse5.DefaultTreeAdapterMap["node"]): string | null {
+  if ("tagName" in node && node.tagName.toLowerCase() === "base") {
+    const hrefAttr = node.attrs.find((a) => a.name.toLowerCase() === "href")
+    if (hrefAttr && hrefAttr.value) {
+      const trimmed = hrefAttr.value.trim()
+      if (trimmed) return trimmed
+    }
+  }
+  if ("childNodes" in node && node.childNodes) {
+    for (const child of node.childNodes) {
+      const found = findFirstBaseHref(child)
+      if (found) return found
+    }
+  }
+  return null
+}
+
+/**
  * Resolves an asset URL against page URL and checks the asset map.
  */
 export function lookupAssetRelativePath(
@@ -379,12 +399,36 @@ export async function rewriteDom(
   const extractedMap = new Map<string, ExtractedDataUriAsset>()
   let modifiedCount = 0
 
-  const isHttpPage = /^https?:\/\//i.test(options.pageUrl)
+  let doc: parse5.DefaultTreeAdapterMap["document"]
+  try {
+    doc = parse5.parse(html, { sourceCodeLocationInfo: true, scriptingEnabled: false })
+  } catch {
+    return { html, extractedDataUris: [], modifiedCount: 0 }
+  }
+
+  const rawBaseHref = findFirstBaseHref(doc)
+  let effectiveBaseUrl = options.pageUrl
+  if (rawBaseHref) {
+    try {
+      effectiveBaseUrl = new URL(rawBaseHref, options.pageUrl).href
+    } catch {
+      effectiveBaseUrl = options.pageUrl
+    }
+  }
+
+  const isHttpPage = /^https?:\/\//i.test(effectiveBaseUrl) || /^https?:\/\//i.test(options.pageUrl)
   const baseUrls: URL[] = []
   try {
     baseUrls.push(new URL(options.pageUrl))
   } catch {
     // ignore
+  }
+  if (effectiveBaseUrl !== options.pageUrl) {
+    try {
+      baseUrls.push(new URL(effectiveBaseUrl))
+    } catch {
+      // ignore
+    }
   }
 
   const rawCanonical =
@@ -396,9 +440,9 @@ export async function rewriteDom(
 
   if (rawCanonical) {
     try {
-      // Relative canonical URLs (e.g. href="/articles/X") are resolved against options.pageUrl
-      const canonicalUrl = new URL(rawCanonical, options.pageUrl)
-      if (canonicalUrl.href !== options.pageUrl) {
+      // Relative canonical URLs are resolved against effectiveBaseUrl
+      const canonicalUrl = new URL(rawCanonical, effectiveBaseUrl)
+      if (canonicalUrl.href !== options.pageUrl && canonicalUrl.href !== effectiveBaseUrl) {
         baseUrls.push(canonicalUrl)
       }
     } catch {
@@ -407,13 +451,6 @@ export async function rewriteDom(
   }
 
   const replacements: SliceReplacement[] = []
-
-  let doc: parse5.DefaultTreeAdapterMap["document"]
-  try {
-    doc = parse5.parse(html, { sourceCodeLocationInfo: true, scriptingEnabled: false })
-  } catch {
-    return { html, extractedDataUris: [], modifiedCount: 0 }
-  }
 
   const visitNode = async (node: parse5.DefaultTreeAdapterMap["node"]): Promise<void> => {
     if (!("tagName" in node) || !node.sourceCodeLocation) {
@@ -457,12 +494,14 @@ export async function rewriteDom(
         if (textLoc) {
           const styleText = html.slice(textLoc.startOffset, textLoc.endOffset)
           const res = rewriteCss(styleText, {
-            cssSourceUrl: options.pageUrl,
+            cssSourceUrl: effectiveBaseUrl,
             isInline: true,
             context: "stylesheet",
             resolveRelativePath: (resolvedUrl, rawUrl) => {
               return (
+                lookupAssetRelativePath(resolvedUrl, effectiveBaseUrl, options.assetMap) ||
                 lookupAssetRelativePath(resolvedUrl, options.pageUrl, options.assetMap) ||
+                lookupAssetRelativePath(rawUrl, effectiveBaseUrl, options.assetMap) ||
                 lookupAssetRelativePath(rawUrl, options.pageUrl, options.assetMap)
               )
             },
@@ -526,7 +565,7 @@ export async function rewriteDom(
         const rawSrc = srcAttr.value
         let absSrc = rawSrc
         try {
-          absSrc = new URL(rawSrc, options.pageUrl).href
+          absSrc = new URL(rawSrc, effectiveBaseUrl).href
         } catch {
           // ignore
         }
@@ -535,7 +574,9 @@ export async function rewriteDom(
           isScriptWhitelisted(absSrc, options.scriptWhitelist) ||
           isScriptWhitelisted(rawSrc, options.scriptWhitelist)
 
-        const relPath = lookupAssetRelativePath(rawSrc, options.pageUrl, options.assetMap)
+        const relPath =
+          lookupAssetRelativePath(rawSrc, effectiveBaseUrl, options.assetMap) ||
+          lookupAssetRelativePath(rawSrc, options.pageUrl, options.assetMap)
 
         if (whitelisted) {
           const targetSrc =
@@ -609,7 +650,9 @@ export async function rewriteDom(
       if (!attr || !loc || !attr.value) return
 
       const origVal = attr.value
-      const relPath = lookupAssetRelativePath(origVal, options.pageUrl, options.assetMap)
+      const relPath =
+        lookupAssetRelativePath(origVal, effectiveBaseUrl, options.assetMap) ||
+        lookupAssetRelativePath(origVal, options.pageUrl, options.assetMap)
       if (relPath) {
         tagModified = true
         replacements.push({
@@ -633,7 +676,9 @@ export async function rewriteDom(
       const rewrittenCandidates = candidates.map((cand) => {
         const parts = cand.trim().split(/\s+/)
         const candUrl = parts[0]
-        const relPath = lookupAssetRelativePath(candUrl, options.pageUrl, options.assetMap)
+        const relPath =
+          lookupAssetRelativePath(candUrl, effectiveBaseUrl, options.assetMap) ||
+          lookupAssetRelativePath(candUrl, options.pageUrl, options.assetMap)
         if (relPath) {
           srcsetModified = true
           parts[0] = relPath
@@ -662,12 +707,14 @@ export async function rewriteDom(
 
       const origStyle = styleAttr.value
       const res = rewriteCss(origStyle, {
-        cssSourceUrl: options.pageUrl,
+        cssSourceUrl: effectiveBaseUrl,
         isInline: true,
         context: "declarationList",
         resolveRelativePath: (resolvedUrl, rawUrl) => {
           return (
+            lookupAssetRelativePath(resolvedUrl, effectiveBaseUrl, options.assetMap) ||
             lookupAssetRelativePath(resolvedUrl, options.pageUrl, options.assetMap) ||
+            lookupAssetRelativePath(rawUrl, effectiveBaseUrl, options.assetMap) ||
             lookupAssetRelativePath(rawUrl, options.pageUrl, options.assetMap)
           )
         },
@@ -685,7 +732,18 @@ export async function rewriteDom(
       }
     }
 
-    if (tagName === "link") {
+    if (tagName === "base") {
+      const hrefAttr = elem.attrs.find((a) => a.name.toLowerCase() === "href")
+      const loc = tagAttrsMap["href"]
+      if (hrefAttr && loc && hrefAttr.value) {
+        tagModified = true
+        replacements.push({
+          start: loc.startOffset,
+          end: loc.endOffset,
+          replacement: `data-htdr-original-href="${escapeHtmlAttr(hrefAttr.value)}"`,
+        })
+      }
+    } else if (tagName === "link") {
       const relAttr = elem.attrs.find((a) => a.name === "rel")
       const rel = relAttr ? relAttr.value.toLowerCase() : ""
       if (
@@ -709,13 +767,13 @@ export async function rewriteDom(
           const isAbsoluteHttp = /^(?:https?:|\/\/)/i.test(origHref)
           // Asset map lookup is reserved for relative subresources (e.g. ./figures/perf.png)
           const relPath = !isAbsoluteHttp
-            ? lookupAssetRelativePath(origHref, options.pageUrl, options.assetMap)
+            ? lookupAssetRelativePath(origHref, effectiveBaseUrl, options.assetMap) ||
+              lookupAssetRelativePath(origHref, options.pageUrl, options.assetMap)
             : null
           let targetHref = relPath
           if (!targetHref && baseUrls.length > 0) {
             try {
-              // TODO: If the document contains a <base href="...">, links should resolve against it.
-              const resolvedUrl = new URL(origHref, options.pageUrl)
+              const resolvedUrl = new URL(origHref, effectiveBaseUrl)
               if (isSameDocumentAnchor(resolvedUrl, baseUrls)) {
                 targetHref = resolvedUrl.hash
               } else if (isHttpPage && !isAbsoluteHttp) {

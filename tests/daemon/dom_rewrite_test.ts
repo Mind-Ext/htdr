@@ -547,3 +547,52 @@ test("dom_rewrite - non-HTTP pageUrl does not absolutize relative hyperlinks, an
   )
   expect(httpResult.html).not.toContain("./assets/paper.pdf")
 })
+
+test("dom_rewrite - resolves links and subresources against <base href> and neutralizes active base href", async () => {
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+  <base href="https://example.com/site/paper/" target="_blank">
+  <title>Paper with Base</title>
+</head>
+<body>
+  <a id="cite" href="paper#ref1">Citation 1</a>
+  <a id="other" href="other-paper#sec2">Other Paper</a>
+  <img src="figures/fig1.png" alt="Figure 1">
+</body>
+</html>`
+
+  const assetMap = new Map<string, string>([
+    ["https://example.com/site/paper/figures/fig1.png", "./assets/fig1.png"],
+  ])
+
+  const result = await rewriteDom(html, {
+    pageUrl: "https://example.com/site/paper/paper",
+    assetMap,
+  })
+
+  // 1. <base href="..."> is neutralized to prevent offline URL hijacking, keeping target="_blank"
+  expect(result.html).toContain(
+    '<base data-htdr-original-href="https://example.com/site/paper/" target="_blank" data-htdr-modified="true">',
+  )
+  expect(result.html).not.toContain("<base href=")
+
+  // 2. Relative link resolves against base href and matches same-document anchor -> rewritten to fragment
+  expect(result.html).toContain(
+    '<a id="cite" href="#ref1" data-htdr-original-href="paper#ref1" data-htdr-modified="true">Citation 1</a>',
+  )
+
+  // 3. Out-of-document link resolves against base href and is absolutized
+  expect(result.html).toContain(
+    '<a id="other" href="https://example.com/site/paper/other-paper#sec2" data-htdr-original-href="other-paper#sec2" data-htdr-modified="true">Other Paper</a>',
+  )
+
+  // 4. Subresource resolved against base href and found in assetMap
+  expect(result.html).toContain('src="./assets/fig1.png" data-htdr-original-src="figures/fig1.png"')
+
+  // 5. Base without href (e.g. <base target="_blank"> only) is untouched
+  const noHrefHtml = `<html><head><base target="_blank"></head><body><p>Hello</p></body></html>`
+  const noHrefResult = await rewriteDom(noHrefHtml, { pageUrl: "https://example.com/doc" })
+  expect(noHrefResult.html).toContain('<base target="_blank">')
+  expect(noHrefResult.html).not.toContain("data-htdr-original-href")
+})
