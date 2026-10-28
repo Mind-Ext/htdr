@@ -1,6 +1,7 @@
 import * as parse5 from "parse5"
 import { computeHash16, resolveAssetExtension } from "./cas.ts"
 import { rewriteCss } from "./css_rewrite.ts"
+import { extractCanonicalUrlFromHtml } from "./metadata.ts"
 import { isScriptWhitelisted } from "./settings.ts"
 import type { HtdrMetadata } from "../shared/types.ts"
 
@@ -16,6 +17,7 @@ export interface ExtractedDataUriAsset {
 
 export interface RewriteDomOptions {
   pageUrl: string
+  canonicalUrl?: string
   metadata?: HtdrMetadata
   assetMap?: Map<string, string> // maps full URL or raw URL to relative path (e.g. ./shared_assets/... or ./assets/...)
   scriptWhitelist?: string[]
@@ -32,6 +34,25 @@ export interface RewriteDomResult {
  */
 export function escapeHtmlAttr(str: string): string {
   return str.replace(/&/g, "&amp;").replace(/"/g, "&quot;")
+}
+
+/**
+ * Checks if a resolved URL points to the same document anchor as the base page or canonical URL.
+ * Matches origin and pathname (normalizing trailing slashes), and strictly compares query strings
+ * so query-routed articles (e.g. /view?id=1 vs /view?id=2) are not misclassified.
+ */
+export function isSameDocumentAnchor(resolvedUrl: URL, baseUrls: URL[]): boolean {
+  if (!resolvedUrl.hash) return false
+
+  const targetPath = resolvedUrl.pathname.replace(/\/+$/, "")
+  for (const base of baseUrls) {
+    if (resolvedUrl.origin !== base.origin) continue
+    const basePath = base.pathname.replace(/\/+$/, "")
+    if (targetPath !== basePath) continue
+    if (resolvedUrl.search !== base.search) continue
+    return true
+  }
+  return false
 }
 
 /**
@@ -358,6 +379,33 @@ export async function rewriteDom(
   const extractedMap = new Map<string, ExtractedDataUriAsset>()
   let modifiedCount = 0
 
+  const isHttpPage = /^https?:\/\//i.test(options.pageUrl)
+  const baseUrls: URL[] = []
+  try {
+    baseUrls.push(new URL(options.pageUrl))
+  } catch {
+    // ignore
+  }
+
+  const rawCanonical =
+    options.canonicalUrl ||
+    (typeof options.metadata?.canonicalUrl === "string"
+      ? options.metadata.canonicalUrl
+      : undefined) ||
+    extractCanonicalUrlFromHtml(html)
+
+  if (rawCanonical) {
+    try {
+      // Relative canonical URLs (e.g. href="/articles/X") are resolved against options.pageUrl
+      const canonicalUrl = new URL(rawCanonical, options.pageUrl)
+      if (canonicalUrl.href !== options.pageUrl) {
+        baseUrls.push(canonicalUrl)
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   const replacements: SliceReplacement[] = []
 
   let doc: parse5.DefaultTreeAdapterMap["document"]
@@ -656,13 +704,23 @@ export async function rewriteDom(
         if (
           origHref &&
           !origHref.startsWith("#") &&
-          !/^(?:https?:|\/\/|javascript:|mailto:|tel:|data:|blob:)/i.test(origHref)
+          !/^(?:javascript:|mailto:|tel:|data:|blob:)/i.test(origHref)
         ) {
-          const relPath = lookupAssetRelativePath(origHref, options.pageUrl, options.assetMap)
+          const isAbsoluteHttp = /^(?:https?:|\/\/)/i.test(origHref)
+          // Asset map lookup is reserved for relative subresources (e.g. ./figures/perf.png)
+          const relPath = !isAbsoluteHttp
+            ? lookupAssetRelativePath(origHref, options.pageUrl, options.assetMap)
+            : null
           let targetHref = relPath
-          if (!targetHref && /^https?:\/\//i.test(options.pageUrl)) {
+          if (!targetHref && baseUrls.length > 0) {
             try {
-              targetHref = new URL(origHref, options.pageUrl).href
+              // TODO: If the document contains a <base href="...">, links should resolve against it.
+              const resolvedUrl = new URL(origHref, options.pageUrl)
+              if (isSameDocumentAnchor(resolvedUrl, baseUrls)) {
+                targetHref = resolvedUrl.hash
+              } else if (isHttpPage && !isAbsoluteHttp) {
+                targetHref = resolvedUrl.href
+              }
             } catch {
               targetHref = null
             }

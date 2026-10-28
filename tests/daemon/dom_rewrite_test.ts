@@ -1,5 +1,9 @@
 import { expect, test } from "vitest"
-import { applySliceReplacements, rewriteDom } from "../../src/daemon/dom_rewrite.ts"
+import {
+  applySliceReplacements,
+  isSameDocumentAnchor,
+  rewriteDom,
+} from "../../src/daemon/dom_rewrite.ts"
 
 test("dom_rewrite - rewrites subresource refs with data-htdr-modified and data-htdr-original-*", async () => {
   const html = `<!DOCTYPE html>
@@ -332,4 +336,214 @@ test("dom_rewrite - rewrites preloaded assets and noscript fallback subresources
   expect(result.html).toContain('data-htdr-original-href="/fallback.css"')
   expect(result.html).toContain('src="./assets/fallback.png"')
   expect(result.html).toContain('data-htdr-original-src="/fallback.png"')
+})
+
+test("dom_rewrite - in-page citation and section anchors rewritten to relative #hash", async () => {
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+  <title>Nature Article</title>
+  <link rel="canonical" href="https://www.nature.com/articles/s41467-025-67785-3">
+</head>
+<body>
+  <p>Citation 1: <a href="/articles/s41467-025-67785-3#ref-CR1">1</a></p>
+  <p>Citation 2 (absolute): <a href="https://www.nature.com/articles/s41467-025-67785-3#ref-CR2">2</a></p>
+  <p>Citation 3 (already fragment): <a href="#ref-CR3">3</a></p>
+  <p>Figure 1: <a href="/articles/s41467-025-67785-3#Fig1">Fig 1</a></p>
+  <p>External figure page: <a href="/articles/s41467-025-67785-3/figures/1">Full size</a></p>
+  <p>External DOI: <a href="https://doi.org/10.1038/s41467-025-67785-3">DOI</a></p>
+  <p>Protocol link: <a href="mailto:author@example.com">Contact</a></p>
+</body>
+</html>`
+
+  const result = await rewriteDom(html, {
+    pageUrl: "https://www.nature.com/articles/s41467-025-67785-3",
+    metadata: {
+      canonicalUrl: "https://www.nature.com/articles/s41467-025-67785-3",
+    },
+  })
+
+  // 1. Root-relative anchor rewritten to fragment
+  expect(result.html).toContain(
+    '<a href="#ref-CR1" data-htdr-original-href="/articles/s41467-025-67785-3#ref-CR1" data-htdr-modified="true">1</a>',
+  )
+
+  // 2. Full absolute URL anchor matching page rewritten to fragment
+  expect(result.html).toContain(
+    '<a href="#ref-CR2" data-htdr-original-href="https://www.nature.com/articles/s41467-025-67785-3#ref-CR2" data-htdr-modified="true">2</a>',
+  )
+
+  // 3. Existing fragment anchor stays untouched
+  expect(result.html).toContain('<a href="#ref-CR3">3</a>')
+  expect(result.html).not.toContain('data-htdr-original-href="#ref-CR3"')
+
+  // 4. In-page figure anchor rewritten to fragment
+  expect(result.html).toContain(
+    '<a href="#Fig1" data-htdr-original-href="/articles/s41467-025-67785-3#Fig1" data-htdr-modified="true">Fig 1</a>',
+  )
+
+  // 5. External figure page (different pathname) rewritten to absolute URL
+  expect(result.html).toContain(
+    '<a href="https://www.nature.com/articles/s41467-025-67785-3/figures/1" data-htdr-original-href="/articles/s41467-025-67785-3/figures/1" data-htdr-modified="true">Full size</a>',
+  )
+
+  // 6. External absolute link untouched
+  expect(result.html).toContain('<a href="https://doi.org/10.1038/s41467-025-67785-3">DOI</a>')
+
+  // 7. Mailto link untouched
+  expect(result.html).toContain('<a href="mailto:author@example.com">Contact</a>')
+})
+
+test("isSameDocumentAnchor - unit coverage for all matching and boundary cases", () => {
+  const pageUrl = new URL("https://example.com/articles/paper?v=1")
+  const canonicalUrl = new URL("https://example.com/canonical/paper")
+  const baseUrls = [pageUrl, canonicalUrl]
+
+  // 1. No hash -> false
+  expect(
+    isSameDocumentAnchor(new URL("https://example.com/articles/paper?v=1"), baseUrls),
+  ).toStrictEqual(false)
+
+  // 2. Matches pageUrl with exact hash and query -> true
+  expect(
+    isSameDocumentAnchor(new URL("https://example.com/articles/paper?v=1#sec1"), baseUrls),
+  ).toStrictEqual(true)
+
+  // 3. Matches canonicalUrl (differing path) -> true
+  expect(
+    isSameDocumentAnchor(new URL("https://example.com/canonical/paper#ref1"), baseUrls),
+  ).toStrictEqual(true)
+
+  // 4. Trailing slash variations (/articles/paper/ vs /articles/paper) -> true
+  expect(
+    isSameDocumentAnchor(new URL("https://example.com/articles/paper/?v=1#sec1"), baseUrls),
+  ).toStrictEqual(true)
+
+  // 5. Different origin -> false
+  expect(
+    isSameDocumentAnchor(new URL("https://other.com/articles/paper?v=1#sec1"), baseUrls),
+  ).toStrictEqual(false)
+
+  // 6. Protocol-relative on same host resolves to same origin -> true
+  const protoRel = new URL("//example.com/canonical/paper#ref1", "https://example.com")
+  expect(isSameDocumentAnchor(protoRel, baseUrls)).toStrictEqual(true)
+
+  // 7. Strict query mismatch in both directions -> false
+  // Link has query, base does not
+  expect(
+    isSameDocumentAnchor(
+      new URL("https://example.com/canonical/paper?tracking=true#ref1"),
+      baseUrls,
+    ),
+  ).toStrictEqual(false)
+  // Base has query, link does not
+  expect(
+    isSameDocumentAnchor(new URL("https://example.com/articles/paper#sec1"), baseUrls),
+  ).toStrictEqual(false)
+
+  // 8. Non-HTTP scheme (file://) support -> true for same file anchor
+  const fileBase = [new URL("file:///tmp/doc/index.html")]
+  expect(isSameDocumentAnchor(new URL("file:///tmp/doc/index.html#sec1"), fileBase)).toStrictEqual(
+    true,
+  )
+  expect(isSameDocumentAnchor(new URL("file:///tmp/doc/other.html#sec1"), fileBase)).toStrictEqual(
+    false,
+  )
+})
+
+test("dom_rewrite - relative canonical URL extracted from HTML handles differing pageUrl and query-routed links", async () => {
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+  <!-- Relative canonical link in HTML -->
+  <link rel="canonical" href="/canonical-article">
+</head>
+<body>
+  <a href="/canonical-article#cite1">Cite 1</a>
+  <a href="/other-article#cite2">Cite 2</a>
+</body>
+</html>`
+
+  // pageUrl has tracking parameters and different pathname, but HTML has relative canonical URL
+  const result = await rewriteDom(html, {
+    pageUrl: "https://example.com/tracked/article?utm_source=twitter",
+  })
+
+  // 1. Anchor matching canonical URL rewritten to fragment
+  expect(result.html).toContain(
+    '<a href="#cite1" data-htdr-original-href="/canonical-article#cite1" data-htdr-modified="true">Cite 1</a>',
+  )
+
+  // 2. Anchor pointing to another article absolutized
+  expect(result.html).toContain(
+    '<a href="https://example.com/other-article#cite2" data-htdr-original-href="/other-article#cite2" data-htdr-modified="true">Cite 2</a>',
+  )
+})
+
+test("dom_rewrite - strict query comparison for query-routed pages", async () => {
+  const html = `<!DOCTYPE html>
+<html><body>
+  <a id="same" href="/view.php?id=1#sec">Same view</a>
+  <a id="diff" href="/view.php?id=2#sec">Different view</a>
+  <a id="top" href="/view.php#top">Index top</a>
+</body></html>`
+
+  const result = await rewriteDom(html, {
+    pageUrl: "https://example.com/view.php?id=1",
+  })
+
+  // 1. Same query param -> in-page anchor
+  expect(result.html).toContain(
+    '<a id="same" href="#sec" data-htdr-original-href="/view.php?id=1#sec" data-htdr-modified="true">Same view</a>',
+  )
+
+  // 2. Different query param -> external absolute link
+  expect(result.html).toContain(
+    '<a id="diff" href="https://example.com/view.php?id=2#sec" data-htdr-original-href="/view.php?id=2#sec" data-htdr-modified="true">Different view</a>',
+  )
+
+  // 3. Missing query param -> external absolute link
+  expect(result.html).toContain(
+    '<a id="top" href="https://example.com/view.php#top" data-htdr-original-href="/view.php#top" data-htdr-modified="true">Index top</a>',
+  )
+})
+
+test("dom_rewrite - non-HTTP pageUrl does not absolutize relative hyperlinks, and absolute links with hashes avoid assetMap corruption", async () => {
+  // 1. Non-HTTP pageUrl (file:///...)
+  const fileHtml = `<html><body>
+    <a href="other.html">Relative Page</a>
+    <a href="file:///tmp/doc/index.html#sec1">Same file anchor</a>
+  </body></html>`
+
+  const fileResult = await rewriteDom(fileHtml, {
+    pageUrl: "file:///tmp/doc/index.html",
+  })
+
+  // Relative link is untouched (NOT rewritten to file:///tmp/doc/other.html)
+  expect(fileResult.html).toContain('<a href="other.html">Relative Page</a>')
+  expect(fileResult.html).not.toContain('href="file:///tmp/doc/other.html"')
+
+  // Same document anchor is still rewritten to fragment
+  expect(fileResult.html).toContain(
+    '<a href="#sec1" data-htdr-original-href="file:///tmp/doc/index.html#sec1" data-htdr-modified="true">Same file anchor</a>',
+  )
+
+  // 2. Absolute link with hash does not get corrupted or stripped of fragment by assetMap
+  const assetMap = new Map<string, string>([
+    ["https://cdn.example.com/paper.pdf", "./assets/paper.pdf"],
+  ])
+  const httpHtml = `<html><body>
+    <a href="https://cdn.example.com/paper.pdf#page=3">External PDF Page 3</a>
+  </body></html>`
+
+  const httpResult = await rewriteDom(httpHtml, {
+    pageUrl: "https://example.com/doc",
+    assetMap,
+  })
+
+  // Absolute external link is untouched; does NOT become ./assets/paper.pdf and does NOT lose #page=3
+  expect(httpResult.html).toContain(
+    '<a href="https://cdn.example.com/paper.pdf#page=3">External PDF Page 3</a>',
+  )
+  expect(httpResult.html).not.toContain("./assets/paper.pdf")
 })

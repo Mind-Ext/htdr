@@ -140,7 +140,7 @@ export class IngestionService {
     // 1. Invariant Document ID
     const canonicalUrl =
       extractCanonicalUrlFromHtml(params.html) ||
-      (params.metadata?.canonicalUrl as string | undefined)
+      (typeof params.metadata?.canonicalUrl === "string" ? params.metadata.canonicalUrl : undefined)
     const docId = await normalizeDocId(params.url, canonicalUrl)
 
     // 2. Concurrency Lock: coalesce duplicate requests for same docId
@@ -149,7 +149,7 @@ export class IngestionService {
       return await existingPromise
     }
 
-    const ingestPromise = this.executeIngest(docId, params)
+    const ingestPromise = this.executeIngest(docId, params, canonicalUrl)
     this.inFlightIngestions.set(docId, ingestPromise)
 
     try {
@@ -169,6 +169,7 @@ export class IngestionService {
       uploadedBlobs?: Map<string, UploadedBlobItem>
       jsonBlobs?: IngestNewAssetBlob[]
     },
+    canonicalUrl?: string,
   ): Promise<IngestSuccessResponse> {
     const documentsDir = getDocumentsDir(this.archiveDir)
     await ensureDir(documentsDir)
@@ -548,11 +549,17 @@ export class IngestionService {
       const autoMetadata = await extractDocumentMetadata(params.html, params.url)
       const clientMeta = params.metadata ?? {}
 
+      const resolvedCanonical =
+        canonicalUrl ||
+        extractCanonicalUrlFromHtml(params.html) ||
+        (typeof clientMeta?.canonicalUrl === "string" ? clientMeta.canonicalUrl : undefined)
+
       const htdrData: HtdrData = {
         metadata: {
           ...autoMetadata,
           ...clientMeta,
           id: docId,
+          canonicalUrl: resolvedCanonical || undefined,
           sourceUrl: params.url,
           capturedAt: new Date().toISOString(),
         },
@@ -563,6 +570,7 @@ export class IngestionService {
       // DOM Rewriting & synthetic provenance auditing
       const domResult = await rewriteDom(params.html, {
         pageUrl: params.url,
+        canonicalUrl: resolvedCanonical || undefined,
         metadata: htdrData.metadata,
         assetMap,
         scriptWhitelist: settings.scriptWhitelist,

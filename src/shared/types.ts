@@ -12,6 +12,7 @@ export interface HtdrMetadata {
   doi?: string
   arxivId?: string
   abstract?: string
+  canonicalUrl?: string
   sourceUrl?: string
   capturedAt?: string
   [key: string]: unknown
