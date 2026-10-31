@@ -14,6 +14,7 @@ import {
   checkDaemonHealth,
   computeRecogitoHighlightStyle,
   currentDocId,
+  daemonBaseUrl,
   detectDocId,
   detectLiveDaemon,
   docMetadata,
@@ -35,6 +36,7 @@ import {
   sidebarWidth,
 } from "../../src/reader/state.ts"
 import { initReader, READER_VERSION } from "../../src/reader/index.tsx"
+import { formatBannerDate } from "../../src/reader/banner.tsx"
 import type { W3CAnnotation } from "../../src/shared/types.ts"
 
 const originalLocationDesc = Object.getOwnPropertyDescriptor(window, "location")
@@ -59,6 +61,7 @@ beforeEach(() => {
   isBannerCollapsed.value = false
   isReadOnlyMode.value = false
   isDaemonOnline.value = null
+  daemonBaseUrl.value = "http://127.0.0.1:23742"
   searchQuery.value = ""
   highlightStyleConfig.value = { color: "yellow", mode: "fill-and-underline" }
   minimapTicks.value = []
@@ -309,7 +312,8 @@ test("reader - initReader mounts isolated Shadow DOM workspace and renders UI co
   expect(shadowHtml).toContain("htdr-archival-banner")
   expect(shadowHtml).toContain("arxiv.org/html/2607.13639v1")
   expect(shadowHtml).toContain("Open containing folder")
-  expect(shadowHtml).toContain("Open with htdr")
+  expect(shadowHtml).toContain("To enable annotations,")
+  expect(shadowHtml).toContain("open with htdr")
   expect(shadowHtml).not.toContain("🎓")
   expect(shadowHtml).not.toContain("htdr-banner-dismiss")
   expect(host?.style.width).toStrictEqual("100%")
@@ -365,7 +369,7 @@ test("reader - live mode selection -> toolbar -> Highlight commits annotation, s
   const liveShadowHtml = host.shadowRoot!.innerHTML
   expect(liveShadowHtml).toContain("htdr-archival-banner")
   expect(liveShadowHtml).toContain("Open containing folder")
-  expect(liveShadowHtml).not.toContain("Open with htdr")
+  expect(liveShadowHtml).not.toContain("open with htdr")
   expect(liveShadowHtml).not.toContain("🎓")
 
   const p1 = document.getElementById("p1")!
@@ -470,8 +474,35 @@ test("reader - checkDaemonHealth and offline banner notice when daemon unreachab
   expect(host).not.toBeNull()
   const shadowHtml = host.shadowRoot!.innerHTML
   expect(shadowHtml).toContain("htdr-archival-banner")
-  expect(shadowHtml).toContain("(server offline, please start htdr first)")
+  expect(shadowHtml).toContain("(server offline, please start htdr first).")
   expect(shadowHtml).toContain("Open containing folder")
 
   await new Promise((r) => setTimeout(r, 50))
+})
+
+test("banner - formatBannerDate formats ISO dates and preserves date strings without locale drift", () => {
+  expect(formatBannerDate(undefined)).toStrictEqual("")
+  expect(formatBannerDate("")).toStrictEqual("")
+  expect(formatBannerDate("2024-03-15")).toStrictEqual("2024-03-15")
+  expect(formatBannerDate("2024/03/15")).toStrictEqual("2024-03-15")
+  expect(formatBannerDate("2024")).toStrictEqual("2024")
+  expect(formatBannerDate("invalid-date")).toStrictEqual("invalid-date")
+
+  const now = new Date(2026, 9, 30, 12, 0, 0)
+  expect(formatBannerDate(now.toISOString())).toMatch(/^2026-10-/)
+})
+
+test("reader - checkDaemonHealth probes fallback ports and discovers active daemon on 23743", async () => {
+  globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+    if (url === "http://127.0.0.1:23743/api/health") {
+      return new Response(JSON.stringify({ status: "ok" }), { status: 200 })
+    }
+    throw new Error("Connection refused")
+  })
+
+  const isHealthy = await checkDaemonHealth()
+  expect(isHealthy).toStrictEqual(true)
+  expect(isDaemonOnline.value).toStrictEqual(true)
+  expect(daemonBaseUrl.value).toStrictEqual("http://127.0.0.1:23743")
 })

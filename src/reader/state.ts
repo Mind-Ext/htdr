@@ -137,6 +137,9 @@ export function setSidebarWidth(width: number): void {
 export const isBannerCollapsed = signal<boolean>(false)
 export const isReadOnlyMode = signal<boolean>(false)
 export const isDaemonOnline = signal<boolean | null>(null)
+export const DEFAULT_DAEMON_PORT = 23742
+export const DAEMON_PORT_ATTEMPTS = 10
+export const daemonBaseUrl = signal<string>(`http://127.0.0.1:${DEFAULT_DAEMON_PORT}`)
 export const searchQuery = signal<string>("")
 export const syncStatus = signal<{ text: string; color: string }>({
   text: "htdr: ready",
@@ -172,32 +175,86 @@ declare global {
  * Determines whether the reader is running connected to a live local htdr daemon
  * vs. static/offline mode (e.g. file:/// or external static web host).
  */
+export function isDaemonPort(portStr: string): boolean {
+  const p = Number.parseInt(portStr, 10)
+  return (
+    !Number.isNaN(p) && p >= DEFAULT_DAEMON_PORT && p < DEFAULT_DAEMON_PORT + DAEMON_PORT_ATTEMPTS
+  )
+}
+
 export function detectLiveDaemon(loc?: Location): boolean {
   const locationObj = loc ?? (typeof window !== "undefined" ? window.location : undefined)
   if (!locationObj) return false
   if (!locationObj.protocol.startsWith("http")) return false
 
-  return locationObj.pathname.startsWith("/read/") || locationObj.port === "23742"
+  return locationObj.pathname.startsWith("/read/") || isDaemonPort(locationObj.port)
+}
+
+/**
+ * Probes a candidate daemon health endpoint via fetch.
+ */
+export async function probeDaemonHealth(url: string, timeoutMs = 600): Promise<boolean> {
+  try {
+    const res = await fetch(`${url}/api/health`, {
+      method: "GET",
+      mode: "cors",
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+    return res.ok
+  } catch {
+    return false
+  }
 }
 
 /**
  * Probes the local htdr daemon health endpoint via fetch.
- * Sets isDaemonOnline to true if reachable, or false if unreachable/offline.
+ * Probes the default port (23742) first, and falls back to scanning alternative daemon
+ * ports (23743..23751) in case the daemon shifted due to port collisions.
+ * Sets isDaemonOnline to true if reachable, and updates daemonBaseUrl with the active port.
  */
-export async function checkDaemonHealth(daemonUrl = "http://127.0.0.1:23742"): Promise<boolean> {
-  try {
-    const res = await fetch(`${daemonUrl}/api/health`, {
-      method: "GET",
-      mode: "cors",
-      signal: AbortSignal.timeout(800),
-    })
-    const ok = res.ok
+export async function checkDaemonHealth(
+  daemonUrl = `http://127.0.0.1:${DEFAULT_DAEMON_PORT}`,
+): Promise<boolean> {
+  // If an explicit non-default daemonUrl was provided
+  if (daemonUrl !== `http://127.0.0.1:${DEFAULT_DAEMON_PORT}`) {
+    const ok = await probeDaemonHealth(daemonUrl, 800)
     isDaemonOnline.value = ok
+    if (ok) {
+      daemonBaseUrl.value = daemonUrl
+    }
     return ok
-  } catch {
-    isDaemonOnline.value = false
-    return false
   }
+
+  // 1. Probe default port 23742 first
+  if (await probeDaemonHealth(daemonUrl, 600)) {
+    daemonBaseUrl.value = daemonUrl
+    isDaemonOnline.value = true
+    return true
+  }
+
+  // 2. Concurrently probe fallback ports (23743..23751)
+  const fallbackPorts = Array.from(
+    { length: DAEMON_PORT_ATTEMPTS - 1 },
+    (_, i) => DEFAULT_DAEMON_PORT + 1 + i,
+  )
+  try {
+    const discoveredPort = await Promise.any(
+      fallbackPorts.map(async (port) => {
+        const candidateUrl = `http://127.0.0.1:${port}`
+        const ok = await probeDaemonHealth(candidateUrl, 600)
+        if (ok) return port
+        throw new Error("unreachable")
+      }),
+    )
+    daemonBaseUrl.value = `http://127.0.0.1:${discoveredPort}`
+    isDaemonOnline.value = true
+    return true
+  } catch {
+    // All probes failed
+  }
+
+  isDaemonOnline.value = false
+  return false
 }
 
 /**

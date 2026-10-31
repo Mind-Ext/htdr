@@ -21,6 +21,7 @@ import {
   checkDaemonHealth,
   computeRecogitoHighlightStyle,
   currentDocId,
+  daemonBaseUrl,
   detectDocId,
   detectLiveDaemon,
   docMetadata,
@@ -155,12 +156,17 @@ export const SHADOW_DOM_CSS = `
 .htdr-banner-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 .htdr-banner-brand {
   font-weight: 600;
   color: var(--htdr-text-primary);
+}
+.htdr-banner-sep {
+  color: var(--htdr-text-muted);
+  user-select: none;
+  opacity: 0.6;
 }
 .htdr-banner-meta {
   color: var(--htdr-text-muted);
@@ -720,6 +726,13 @@ export async function initReader(): Promise<void> {
   isReadOnlyMode.value = !live
   if (live) {
     isDaemonOnline.value = true
+    if (
+      typeof window !== "undefined" &&
+      window.location?.origin &&
+      window.location.origin !== "null"
+    ) {
+      daemonBaseUrl.value = window.location.origin
+    }
   } else {
     checkDaemonHealth().catch(() => {})
   }
