@@ -24,6 +24,7 @@ export interface ServerOptions {
   port?: number
   host?: string
   archiveDir?: string
+  openFolder?: (folderPath: string) => Promise<boolean>
 }
 
 export function getContentType(filePath: string, requestPath: string): string {
@@ -145,9 +146,11 @@ export function createApp(options?: {
   host?: string
   port?: number
   ingestService?: IngestionService
+  openFolder?: (folderPath: string) => Promise<boolean>
 }): Hono {
   const app = new Hono()
   const archiveDir = options?.archiveDir ?? getDefaultArchiveDir()
+  const openFolder = options?.openFolder ?? openFolderInSystem
   const ingestService =
     options?.ingestService ??
     new IngestionService({
@@ -187,7 +190,7 @@ export function createApp(options?: {
   app.post("/api/library/:docId/open", async (c) => {
     const docId = c.req.param("docId")
     const docDir = getDocumentDir(archiveDir, docId)
-    const success = await openFolderInSystem(docDir)
+    const success = await openFolder(docDir)
     if (!success) {
       return c.json({ ok: false, error: "Could not open folder" }, 404)
     }
@@ -318,7 +321,7 @@ export async function startServer(options?: ServerOptions) {
     console.warn(`[htdr] Port ${targetPort} is occupied. Falling back to port ${port}.`)
   }
 
-  const app = createApp({ archiveDir, host, port })
+  const app = createApp({ archiveDir, host, port, openFolder: options?.openFolder })
 
   // Ensure latest compiled dist/htdr-reader.js is synced to .shared_assets/htdr-reader.js on disk
   ensureSharedReaderBundle(archiveDir, true).catch((err) => {

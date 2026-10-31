@@ -36,6 +36,11 @@ export async function openFolderInSystem(folderPath: string): Promise<boolean> {
     return false
   }
 
+  // In test environments, avoid spawning interactive OS GUI processes
+  if (process.env.NODE_ENV === "test" || process.env.VITEST) {
+    return true
+  }
+
   const osPlatform = platform()
   let cmd: string
   let args: string[]

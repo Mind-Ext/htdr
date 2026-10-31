@@ -76,3 +76,27 @@ test("server - dynamic HTML injection and file preservation on disk", async () =
     await rm(tmpDir, { recursive: true, force: true })
   }
 })
+
+test("server - library open folder endpoint supports custom openFolder handler", async () => {
+  const tmpDir = await mkdtemp(join(tmpdir(), "htdr-"))
+  try {
+    const documentDir = join(tmpDir, "documents", "doc_custom")
+    await mkdir(documentDir, { recursive: true })
+    const openedDirs: string[] = []
+    const app = createApp({
+      archiveDir: tmpDir,
+      openFolder: async (dir) => {
+        openedDirs.push(dir)
+        return true
+      },
+    })
+
+    const res = await app.request("http://localhost/api/library/doc_custom/open", {
+      method: "POST",
+    })
+    expect(res.status).toStrictEqual(200)
+    expect(openedDirs).toStrictEqual([documentDir])
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true })
+  }
+})
