@@ -16,6 +16,7 @@ import {
 import { isAddrInUse, openFolderInSystem } from "./fs_util.ts"
 import { createAnnotationsRouter } from "./routes/annotations.ts"
 import { createIngestRouter } from "./routes/ingest.ts"
+import { createPruneRouter } from "./routes/prune.ts"
 import { cleanupStagingDirectories, IngestionService } from "./ingest_service.ts"
 import { injectAnnotationScript } from "./ingest.ts"
 import { ensureSharedReaderBundle } from "./cas.ts"
@@ -186,7 +187,16 @@ export function createApp(options?: {
     createIngestRouter(() => ingestService),
   )
 
-  // 5. Mount Library folder opening API (/api/library/:docId/open)
+  // 5. Mount Prune API (/api/prune)
+  app.route(
+    "/api/prune",
+    createPruneRouter(
+      () => archiveDir,
+      () => ingestService,
+    ),
+  )
+
+  // 6. Mount Library folder opening API (/api/library/:docId/open)
   app.post("/api/library/:docId/open", async (c) => {
     const docId = c.req.param("docId")
     const docDir = getDocumentDir(archiveDir, docId)

@@ -110,6 +110,23 @@ export class IngestionService {
   }
 
   /**
+   * Checks whether any document ingestions are currently in-flight.
+   */
+  hasInFlightIngestions(): boolean {
+    return this.inFlightIngestions.size > 0
+  }
+
+  /**
+   * Awaits all currently in-flight document ingestions.
+   */
+  async waitForInFlightIngestions(): Promise<void> {
+    while (this.inFlightIngestions.size > 0) {
+      const active = Array.from(this.inFlightIngestions.values())
+      await Promise.allSettled(active)
+    }
+  }
+
+  /**
    * Preflight check: scans .shared_assets/ and returns hashes not yet present.
    */
   async preflight(req: PreflightRequest): Promise<PreflightResponse> {

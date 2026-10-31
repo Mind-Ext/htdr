@@ -3,6 +3,7 @@ import { dirname, join } from "node:path"
 import {
   getAssetsJsonPath,
   getSharedAssetsDir,
+  HTDR_READER_BUNDLE_NAME,
   MIME_EXTENSION_MAP,
   resolveDistDir,
 } from "./config.ts"
@@ -318,7 +319,7 @@ export async function ensureSharedReaderBundle(
 ): Promise<string> {
   const sharedDir = getSharedAssetsDir(archiveDir)
   await ensureDir(sharedDir)
-  const targetPath = join(sharedDir, "htdr-reader.js")
+  const targetPath = join(sharedDir, HTDR_READER_BUNDLE_NAME)
 
   if (!forceRefresh) {
     try {
@@ -330,7 +331,7 @@ export async function ensureSharedReaderBundle(
   }
 
   // Check if dist/htdr-reader.js exists
-  const distPath = join(resolveDistDir(), "htdr-reader.js")
+  const distPath = join(resolveDistDir(), HTDR_READER_BUNDLE_NAME)
   try {
     const content = await readFile(distPath)
     try {

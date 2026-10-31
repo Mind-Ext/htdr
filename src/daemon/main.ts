@@ -2,6 +2,7 @@ import { parseArgs } from "node:util"
 import { DEFAULT_HOST, DEFAULT_PORT, getDefaultArchiveDir } from "./config.ts"
 import { startServer } from "./server.ts"
 import { injectDocumentFile } from "./ingest.ts"
+import { formatBytes, pruneSharedAssets, type PruneResult } from "./storage_maintenance.ts"
 
 export const VERSION = "0.1.0"
 
@@ -14,6 +15,7 @@ USAGE:
 
 COMMANDS:
   serve [options]           Start local ingestion and reading daemon (default)
+  prune [options]           Purge unreferenced asset blobs from .shared_assets
   inject <path> [docId]     Inject annotation scripts into a document directory or HTML file
   help                      Show this help message
 
@@ -21,6 +23,7 @@ OPTIONS:
   -p, --port <number>      Port to bind daemon to (default: ${DEFAULT_PORT})
   -H, --host <string>      Host address to bind (default: ${DEFAULT_HOST})
   -d, --archive-dir <path> Root archive directory (default: ~/htdr-library)
+  -n, --dry-run            Simulate prune without deleting files (prune only)
   -h, --help               Show help
   -v, --version            Show version
 `)
@@ -35,6 +38,7 @@ export function parseCliArgs(rawArgs: string[]) {
       port: { type: "string", short: "p", default: String(DEFAULT_PORT) },
       host: { type: "string", short: "H", default: DEFAULT_HOST },
       "archive-dir": { type: "string", short: "d", default: getDefaultArchiveDir() },
+      "dry-run": { type: "boolean", short: "n", default: false },
       help: { type: "boolean", short: "h", default: false },
       version: { type: "boolean", short: "v", default: false },
     },
@@ -56,6 +60,7 @@ export function parseCliArgs(rawArgs: string[]) {
     port: parseInt(portStr, 10) || DEFAULT_PORT,
     host: hostStr,
     archiveDir: archiveDirStr,
+    dryRun: Boolean(values["dry-run"]),
     help: Boolean(values.help),
     version: Boolean(values.version),
   }
@@ -72,6 +77,76 @@ if (import.meta.main) {
   if (args.version) {
     console.log(`htdr v${VERSION}`)
     process.exit(0)
+  }
+
+  if (args.command === "prune") {
+    try {
+      console.log(`[htdr] Scanning library at: ${args.archiveDir}`)
+
+      let res: PruneResult | null = null
+
+      // If local daemon is running, coordinate through its HTTP endpoint
+      try {
+        const probe = await fetch(`http://${args.host}:${args.port}/api/health`, {
+          signal: AbortSignal.timeout(1000),
+        })
+        if (probe.ok) {
+          const pruneRes = await fetch(`http://${args.host}:${args.port}/api/prune`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ dryRun: args.dryRun, confirm: !args.dryRun }),
+          })
+          if (pruneRes.status === 409) {
+            console.error(
+              "[htdr] Prune aborted: Ingestion is currently in progress in the active daemon.",
+            )
+            process.exit(1)
+          }
+          if (pruneRes.ok) {
+            const data = (await pruneRes.json()) as { ok: boolean; result: PruneResult }
+            res = data.result
+          }
+        }
+      } catch {
+        // Daemon not running or unreachable, fallback to direct disk execution
+      }
+
+      if (!res) {
+        res = await pruneSharedAssets(args.archiveDir, { dryRun: args.dryRun })
+      }
+
+      if (res.dryRun) {
+        console.log(
+          `[htdr] [Dry Run] Found ${res.prunedCount} unreferenced asset blobs (${formatBytes(res.reclaimedBytes)}). No files were deleted.`,
+        )
+        if (res.prunedFiles.length > 0) {
+          console.log(`[htdr] Unreferenced assets:`)
+          for (const f of res.prunedFiles) {
+            console.log(`  - ${f}`)
+          }
+        }
+      } else {
+        console.log(
+          `[htdr] Successfully pruned ${res.prunedCount} unreferenced asset blobs (${formatBytes(res.reclaimedBytes)} freed).`,
+        )
+        if (res.cleanedAssetsJsonEntries > 0) {
+          console.log(
+            `[htdr] Cleaned up ${res.cleanedAssetsJsonEntries} stale entries from assets.json.`,
+          )
+        }
+        if (res.failedFiles && res.failedFiles.length > 0) {
+          console.warn(`[htdr] Warning: failed to delete ${res.failedFiles.length} files:`)
+          for (const f of res.failedFiles) {
+            console.warn(`  - ${f}`)
+          }
+          process.exit(1)
+        }
+      }
+      process.exit(0)
+    } catch (err) {
+      console.error(`[htdr] Prune failed:`, err instanceof Error ? err.message : err)
+      process.exit(1)
+    }
   }
 
   if (args.command === "inject") {

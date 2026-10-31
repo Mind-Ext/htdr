@@ -17,6 +17,7 @@ export const ASSETS_JSON_FILE = "assets.json"
 export const SETTINGS_JSON_FILE = "settings.json"
 export const HTDR_DATA_JS_FILE = "htdr-data.js"
 export const INDEX_HTML_FILE = "index.html"
+export const HTDR_READER_BUNDLE_NAME = "htdr-reader.js"
 
 /**
  * Common MIME type extensions mapping
