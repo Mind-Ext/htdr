@@ -98,11 +98,20 @@ export const DESIGN_TOKENS_CSS = `
   --oc-yellow-4: #ffd43b;
   --oc-yellow-5: #fcc419;
   --oc-yellow-6: #fab005;
+  --oc-yellow-7: #f59f00;
   --oc-yellow-8: #f08c00;
+
+  --oc-lime-4: #a9e34b;
+  --oc-lime-5: #94d82d;
+  --oc-lime-6: #82c91e;
+  --oc-lime-7: #74b816;
+  --oc-lime-8: #66a80f;
+  --oc-lime-9: #5c940d;
 
   --oc-green-5: #51cf66;
   --oc-green-6: #40c057;
   --oc-green-7: #37b24d;
+  --oc-green-8: #2f9e44;
 
   --oc-teal-5: #20c997;
   --oc-teal-7: #0ca678;
@@ -119,6 +128,7 @@ export const DESIGN_TOKENS_CSS = `
 
   --oc-orange-5: #ff922b;
   --oc-orange-6: #fd7e14;
+  --oc-orange-7: #f76707;
   --oc-orange-8: #e8590c;
 
   --oc-grape-5: #cc5de8;
@@ -171,14 +181,16 @@ export const DESIGN_TOKENS_CSS = `
   --htdr-text-muted: var(--oc-gray-7);
   --htdr-text-dim: #6c757d;
 
-  /* Actions & Status */
-  --htdr-accent-primary: var(--oc-blue-8);
-  --htdr-accent-hover: var(--oc-blue-9);
-  --htdr-accent-subtle: rgba(25, 113, 194, 0.12);
+  /* Actions & Status (oc-lime brand accent, oc-blue hyperlinks, oc-green success) */
+  --htdr-accent-primary: var(--oc-lime-5);
+  --htdr-accent-hover: var(--oc-lime-6);
+  --htdr-accent-text: var(--oc-dark-canvas);
+  --htdr-accent-border: var(--oc-lime-7);
+  --htdr-accent-subtle: rgba(116, 184, 22, 0.14);
   --htdr-link: var(--oc-blue-8);
-  --htdr-focus-ring: var(--oc-blue-6);
+  --htdr-focus-ring: var(--oc-lime-7);
 
-  --htdr-status-success: var(--oc-teal-7);
+  --htdr-status-success: var(--oc-green-8);
   --htdr-status-warning: var(--oc-orange-8);
   --htdr-status-danger: var(--oc-red-8);
   --htdr-danger-subtle: rgba(224, 49, 49, 0.12);
@@ -202,13 +214,15 @@ export const DESIGN_TOKENS_CSS = `
     --htdr-text-muted: var(--oc-gray-4);
     --htdr-text-dim: var(--oc-gray-5);
 
-    --htdr-accent-primary: var(--oc-blue-6);
-    --htdr-accent-hover: var(--oc-blue-5);
-    --htdr-accent-subtle: rgba(51, 154, 240, 0.16);
+    --htdr-accent-primary: var(--oc-lime-5);
+    --htdr-accent-hover: var(--oc-lime-4);
+    --htdr-accent-text: var(--oc-dark-canvas);
+    --htdr-accent-border: transparent;
+    --htdr-accent-subtle: rgba(148, 216, 45, 0.16);
     --htdr-link: var(--oc-blue-4);
-    --htdr-focus-ring: var(--oc-blue-4);
+    --htdr-focus-ring: var(--oc-lime-5);
 
-    --htdr-status-success: var(--oc-teal-5);
+    --htdr-status-success: var(--oc-green-5);
     --htdr-status-warning: var(--oc-yellow-5);
     --htdr-status-danger: var(--oc-red-5);
     --htdr-danger-subtle: rgba(255, 107, 107, 0.16);
@@ -232,13 +246,15 @@ export const DESIGN_TOKENS_CSS = `
   --htdr-text-muted: var(--oc-gray-4);
   --htdr-text-dim: var(--oc-gray-5);
 
-  --htdr-accent-primary: var(--oc-blue-6);
-  --htdr-accent-hover: var(--oc-blue-5);
-  --htdr-accent-subtle: rgba(51, 154, 240, 0.16);
+  --htdr-accent-primary: var(--oc-lime-5);
+  --htdr-accent-hover: var(--oc-lime-4);
+  --htdr-accent-text: var(--oc-dark-canvas);
+  --htdr-accent-border: transparent;
+  --htdr-accent-subtle: rgba(148, 216, 45, 0.16);
   --htdr-link: var(--oc-blue-4);
-  --htdr-focus-ring: var(--oc-blue-4);
+  --htdr-focus-ring: var(--oc-lime-5);
 
-  --htdr-status-success: var(--oc-teal-5);
+  --htdr-status-success: var(--oc-green-5);
   --htdr-status-warning: var(--oc-yellow-5);
   --htdr-status-danger: var(--oc-red-5);
   --htdr-danger-subtle: rgba(255, 107, 107, 0.16);
@@ -286,7 +302,8 @@ export const A11Y_BASELINE_CSS = `
 
 .htdr-btn-primary {
   background: var(--htdr-accent-primary);
-  color: #ffffff;
+  color: var(--htdr-accent-text);
+  border-color: var(--htdr-accent-border);
 }
 
 .htdr-btn-primary:hover:not(:disabled) {

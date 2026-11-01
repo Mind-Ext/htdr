@@ -266,8 +266,8 @@ ${A11Y_BASELINE_CSS}
 }
 .htdr-save-btn {
   background: var(--htdr-accent-primary);
-  color: #ffffff;
-  border: none;
+  color: var(--htdr-accent-text);
+  border: 1px solid var(--htdr-accent-border);
   border-radius: var(--htdr-radius-sm);
   padding: 4px 8px;
   font-size: 12px;

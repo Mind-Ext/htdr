@@ -135,7 +135,7 @@ export const daemonBaseUrl = signal<string>(`http://127.0.0.1:${DEFAULT_DAEMON_P
 export const searchQuery = signal<string>("")
 export const syncStatus = signal<{ text: string; color: string }>({
   text: "htdr: ready",
-  color: "#10b981",
+  color: "#51cf66",
 })
 export const highlightStyleConfig = signal<HighlightStyleConfig>({
   color: "yellow",
@@ -526,7 +526,7 @@ export function initBroadcastChannels(
         const count = data.annotations.length
         syncStatus.value = {
           text: `htdr: ${count} annotation${count === 1 ? "" : "s"} synced`,
-          color: "#20c997",
+          color: "#51cf66",
         }
       }
     }
@@ -582,7 +582,7 @@ export async function saveAnnotationsToDaemon(
     const count = data.count ?? w3cPayload.length
     syncStatus.value = {
       text: `htdr: ${count} annotation${count === 1 ? "" : "s"} synced`,
-      color: "#10b981",
+      color: "#51cf66",
     }
 
     annotationsChannel?.postMessage({
@@ -615,7 +615,7 @@ export async function fetchInitialAnnotations(docId: string | null): Promise<W3C
           annotations.value = list
           syncStatus.value = {
             text: `htdr: ${list.length} annotation${list.length === 1 ? "" : "s"} synced`,
-            color: "#10b981",
+            color: "#51cf66",
           }
           return list
         }
@@ -668,7 +668,7 @@ export async function fetchInitialAnnotations(docId: string | null): Promise<W3C
 
   syncStatus.value = {
     text: isReadOnlyMode.value ? "htdr: offline" : "htdr: ready",
-    color: isReadOnlyMode.value ? "#9ca3af" : "#10b981",
+    color: isReadOnlyMode.value ? "#adb5bd" : "#51cf66",
   }
   return []
 }

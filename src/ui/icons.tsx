@@ -91,7 +91,7 @@ export function TrashIcon({ color = "currentColor", size = 14, class: cls }: Ico
   )
 }
 
-export function CheckIcon({ color = "#ffffff", size = 14, class: cls }: IconProps) {
+export function CheckIcon({ color = "currentColor", size = 14, class: cls }: IconProps) {
   return (
     <svg
       width={size}
