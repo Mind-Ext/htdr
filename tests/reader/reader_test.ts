@@ -169,7 +169,7 @@ test("state - computeRecogitoHighlightStyle supports fill, underline, wavy, and 
   }
 
   const fillStyle = computeRecogitoHighlightStyle(anno, { color: "yellow", mode: "fill" })
-  expect(fillStyle.fill).toStrictEqual("#f97316")
+  expect(fillStyle.fill).toStrictEqual("#ff922b")
   expect(fillStyle.underlineStyle).toBeUndefined()
 
   const underlineStyle = computeRecogitoHighlightStyle(anno, {
@@ -178,7 +178,7 @@ test("state - computeRecogitoHighlightStyle supports fill, underline, wavy, and 
   })
   expect(underlineStyle.fillOpacity).toStrictEqual(0)
   expect(underlineStyle.underlineStyle).toStrictEqual("solid")
-  expect(underlineStyle.underlineColor).toStrictEqual("#fb923c")
+  expect(underlineStyle.underlineColor).toStrictEqual("#fd7e14")
 
   const wavyStyle = computeRecogitoHighlightStyle(anno, { color: "yellow", mode: "wavy" })
   expect(wavyStyle.underlineStyle).toStrictEqual("wavy")
@@ -187,7 +187,7 @@ test("state - computeRecogitoHighlightStyle supports fill, underline, wavy, and 
     color: "yellow",
     mode: "fill-and-underline",
   })
-  expect(bothStyle.fill).toStrictEqual("#f97316")
+  expect(bothStyle.fill).toStrictEqual("#ff922b")
   expect(bothStyle.underlineStyle).toStrictEqual("solid")
 })
 
@@ -324,6 +324,17 @@ test("reader - initReader mounts isolated Shadow DOM workspace and renders UI co
   expect(shadowHtml).toContain("htdr-sidebar-collapse")
   expect(shadowHtml).not.toContain("htdr-status-badge")
   expect(shadowHtml).toContain("Offline note")
+  expect(shadowHtml).toContain("--oc-gray-0")
+
+  // Verify accessibility attributes on toggle and drawer
+  const toggleBtn = host?.shadowRoot?.getElementById("htdr-sidebar-toggle")
+  expect(toggleBtn?.getAttribute("aria-expanded")).toStrictEqual("false")
+  expect(toggleBtn?.getAttribute("aria-controls")).toStrictEqual("htdr-sidebar-drawer")
+  const drawerEl = host?.shadowRoot?.getElementById("htdr-sidebar-drawer")
+  expect(drawerEl?.hasAttribute("inert")).toStrictEqual(true)
+  const resizerEl = host?.shadowRoot?.getElementById("htdr-sidebar-resizer")
+  expect(resizerEl?.getAttribute("role")).toStrictEqual("separator")
+  expect(resizerEl?.getAttribute("aria-orientation")).toStrictEqual("vertical")
 })
 
 test("reader - live mode selection -> toolbar -> Highlight commits annotation, syncs PUT, and pulses on jump", async () => {
@@ -404,6 +415,8 @@ test("reader - live mode selection -> toolbar -> Highlight commits annotation, s
   const shadowRoot = document.getElementById("htdr-root")!.shadowRoot!
   const highlightBtn = shadowRoot.getElementById("htdr-btn-highlight") as HTMLButtonElement | null
   expect(highlightBtn).not.toBeNull()
+  const activeSwatch = shadowRoot.querySelector(".htdr-swatch.active")
+  expect(activeSwatch?.getAttribute("aria-pressed")).toStrictEqual("true")
 
   // Clicking Highlight commits the annotation
   highlightBtn!.click()

@@ -1,5 +1,16 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import {
+  CheckIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  CopyIcon,
+  HighlighterIcon,
+  MessageSquareIcon,
+  NotebookIcon,
+  PencilIcon,
+  TrashIcon,
+} from "../ui/icons.tsx"
+import {
   activeSelection,
   annotations,
   extractAnnotationColor,
@@ -11,172 +22,16 @@ import {
   isReadOnlyMode,
 } from "./state.ts"
 
-// --- Compact SVG Icons (Lucide-aligned) ---
-
-export function HighlighterIcon({ color = "currentColor" }: { color?: string }) {
-  return (
-    <svg
-      width="15"
-      height="15"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke={color}
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-    >
-      <path d="m9 11-6 6v3h9l3-3" />
-      <path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4" />
-    </svg>
-  )
-}
-
-export function MessageSquareIcon({ color = "currentColor" }: { color?: string }) {
-  return (
-    <svg
-      width="15"
-      height="15"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke={color}
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-    >
-      <path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z" />
-    </svg>
-  )
-}
-
-export function PencilIcon({ color = "currentColor" }: { color?: string }) {
-  return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke={color}
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-    >
-      <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
-      <path d="m15 5 4 4" />
-    </svg>
-  )
-}
-
-export function TrashIcon({ color = "currentColor" }: { color?: string }) {
-  return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke={color}
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-    >
-      <path d="M10 11v6" />
-      <path d="M14 11v6" />
-      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
-      <path d="M3 6h18" />
-      <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-    </svg>
-  )
-}
-
-export function CheckIcon({ color = "#ffffff" }: { color?: string }) {
-  return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke={color}
-      stroke-width="2.5"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-    >
-      <path d="M20 6 9 17l-5-5" />
-    </svg>
-  )
-}
-
-export function CloseIcon({ color = "currentColor" }: { color?: string }) {
-  return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke={color}
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-    >
-      <path d="M18 6 6 18" />
-      <path d="m6 6 12 12" />
-    </svg>
-  )
-}
-
-export function ChevronRightIcon({ color = "currentColor" }: { color?: string }) {
-  return (
-    <svg
-      width="15"
-      height="15"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke={color}
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-    >
-      <path d="m9 18 6-6-6-6" />
-    </svg>
-  )
-}
-
-export function NotebookIcon({ color = "#f4f4f5" }: { color?: string }) {
-  return (
-    <svg
-      width="15"
-      height="15"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke={color}
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-    >
-      <path d="M2 6h4" />
-      <path d="M2 10h4" />
-      <path d="M2 14h4" />
-      <path d="M2 18h4" />
-      <rect width="16" height="20" x="4" y="2" rx="2" />
-      <path d="M16 2v20" />
-    </svg>
-  )
-}
-
-export function CopyIcon({ color = "currentColor" }: { color?: string }) {
-  return (
-    <svg
-      width="13"
-      height="13"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke={color}
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-    >
-      <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
-      <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
-    </svg>
-  )
+export {
+  CheckIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  CopyIcon,
+  HighlighterIcon,
+  MessageSquareIcon,
+  NotebookIcon,
+  PencilIcon,
+  TrashIcon,
 }
 
 // --- Annotation Layer Props ---
@@ -288,6 +143,14 @@ export function AnnotatorPopup({
       ref={popupRef}
       id="htdr-annotation-popup"
       class="htdr-popup"
+      role="dialog"
+      aria-label={
+        sel.mode === "toolbar"
+          ? "Text selection actions"
+          : sel.mode === "editor"
+            ? "Annotation note editor"
+            : "Annotation viewer"
+      }
       style={{
         top: `${Math.max(4, Math.round(top))}px`,
         left: `${Math.max(4, Math.round(left))}px`,
@@ -295,7 +158,7 @@ export function AnnotatorPopup({
       onMouseDown={(e) => e.stopPropagation()}
     >
       {sel.mode === "toolbar" && (
-        <div class="htdr-toolbar-pill">
+        <div class="htdr-toolbar-pill" role="toolbar" aria-label="Annotation actions">
           <button
             id="htdr-btn-highlight"
             type="button"
@@ -309,7 +172,7 @@ export function AnnotatorPopup({
           >
             <HighlighterIcon color={HIGHLIGHT_PALETTE[selectedColor].hex} />
           </button>
-          <div class="htdr-divider" />
+          <div class="htdr-divider" aria-hidden="true" />
           <button
             id="htdr-btn-annotate"
             type="button"
@@ -326,8 +189,8 @@ export function AnnotatorPopup({
           >
             <MessageSquareIcon />
           </button>
-          <div class="htdr-divider" />
-          <div class="htdr-color-swatches">
+          <div class="htdr-divider" aria-hidden="true" />
+          <div class="htdr-color-swatches" role="group" aria-label="Highlight color">
             {HIGHLIGHT_COLORS.map((c) => (
               <button
                 key={c}
@@ -336,6 +199,7 @@ export function AnnotatorPopup({
                 style={{ backgroundColor: HIGHLIGHT_PALETTE[c].hex }}
                 title={HIGHLIGHT_PALETTE[c].label}
                 aria-label={HIGHLIGHT_PALETTE[c].label}
+                aria-pressed={selectedColor === c}
                 onClick={() => handleColorPick(c)}
               />
             ))}
@@ -350,6 +214,7 @@ export function AnnotatorPopup({
             id="htdr-note-input"
             class="htdr-note-textarea"
             rows={3}
+            aria-label="Annotation note"
             placeholder="Add a note... (Ctrl+Enter to save)"
             value={draftNote}
             onInput={(e) => setDraftNote((e.target as HTMLTextAreaElement).value)}
@@ -364,7 +229,7 @@ export function AnnotatorPopup({
             }}
           />
           <div class="htdr-card-footer">
-            <div class="htdr-color-swatches">
+            <div class="htdr-color-swatches" role="group" aria-label="Highlight color">
               {HIGHLIGHT_COLORS.map((c) => (
                 <button
                   key={c}
@@ -373,6 +238,7 @@ export function AnnotatorPopup({
                   style={{ backgroundColor: HIGHLIGHT_PALETTE[c].hex }}
                   title={HIGHLIGHT_PALETTE[c].label}
                   aria-label={HIGHLIGHT_PALETTE[c].label}
+                  aria-pressed={selectedColor === c}
                   onClick={() => setSelectedColor(c)}
                 />
               ))}
@@ -411,7 +277,7 @@ export function AnnotatorPopup({
             <div class="htdr-viewer-empty">Highlight</div>
           )}
           <div class="htdr-card-footer htdr-viewer-footer">
-            <div class="htdr-color-swatches">
+            <div class="htdr-color-swatches" role="group" aria-label="Highlight color">
               {HIGHLIGHT_COLORS.map((c) => (
                 <button
                   key={c}
@@ -420,6 +286,7 @@ export function AnnotatorPopup({
                   style={{ backgroundColor: HIGHLIGHT_PALETTE[c].hex }}
                   title={HIGHLIGHT_PALETTE[c].label}
                   aria-label={HIGHLIGHT_PALETTE[c].label}
+                  aria-pressed={selectedColor === c}
                   onClick={() => handleColorPick(c)}
                 />
               ))}

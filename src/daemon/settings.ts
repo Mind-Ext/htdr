@@ -1,15 +1,18 @@
 import { readFile } from "node:fs/promises"
+import { isValidThemeMode, type ThemeMode } from "../ui/tokens.ts"
 import { getSettingsJsonPath } from "./config.ts"
 import { isNotFound } from "./fs_util.ts"
 import { writeTextFileAtomic } from "./storage.ts"
 
 export interface HtdrSettings {
+  theme?: ThemeMode
   scriptWhitelist?: string[]
   pruneSelectors?: Record<string, string[]>
   [key: string]: unknown
 }
 
 export const DEFAULT_SETTINGS: HtdrSettings = {
+  theme: "system",
   scriptWhitelist: ["^https?://([^/]+\\.)?arxiv\\.org/.*\\.js"],
   pruneSelectors: {
     "*": [".cookie-banner", "#onetrust-banner-sdk", ".modal-backdrop", ".feedback-modal"],
@@ -33,6 +36,7 @@ export async function loadSettings(archiveDir: string): Promise<HtdrSettings> {
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      theme: isValidThemeMode(parsed.theme) ? parsed.theme : DEFAULT_SETTINGS.theme,
       scriptWhitelist: Array.isArray(parsed.scriptWhitelist)
         ? (parsed.scriptWhitelist as string[])
         : DEFAULT_SETTINGS.scriptWhitelist,

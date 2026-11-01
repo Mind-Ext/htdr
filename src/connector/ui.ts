@@ -2,6 +2,8 @@
  * Contextual academic page detection and non-intrusive Shadow DOM UI.
  */
 
+import { ALERT_TRIANGLE_ICON_SVG, DOWNLOAD_ICON_SVG } from "../ui/icons.tsx"
+import { A11Y_BASELINE_CSS, DESIGN_TOKENS_CSS } from "../ui/tokens.ts"
 import type { ConnectorUiHandle, MountUiOptions } from "./types.ts"
 
 export const SCHOLARLY_DOMAINS = [
@@ -108,34 +110,38 @@ export function mountConnectorUi(options: MountUiOptions): ConnectorUiHandle {
       bottom: 24px;
       right: 24px;
       z-index: 2147483647;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-family: var(--htdr-font-sans);
       font-size: 13px;
       line-height: 1.4;
-      color: #18181b;
+      color: var(--htdr-text-primary);
       user-select: none;
       -webkit-user-select: none;
     }
+
+    ${DESIGN_TOKENS_CSS}
+    ${A11Y_BASELINE_CSS}
 
     .htdr-pill {
       display: inline-flex;
       align-items: center;
       gap: 6px;
       padding: 8px 14px;
-      background: #18181b;
-      color: #f4f4f5;
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      border-radius: 9999px;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15), 0 2px 4px rgba(0, 0, 0, 0.1);
+      background: var(--htdr-bg-overlay);
+      color: var(--htdr-text-primary);
+      border: 1px solid var(--htdr-border);
+      border-radius: var(--htdr-radius-pill);
+      box-shadow: var(--htdr-shadow-sm);
       cursor: pointer;
-      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-      opacity: 0.88;
+      backdrop-filter: blur(8px);
+      transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease, background 0.15s ease, opacity 0.15s ease;
+      opacity: 0.92;
     }
 
     .htdr-pill:hover {
       opacity: 1;
       transform: translateY(-1px);
-      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22), 0 2px 6px rgba(0, 0, 0, 0.12);
-      background: #09090b;
+      box-shadow: var(--htdr-shadow-md);
+      background: var(--htdr-bg-surface-hover);
     }
 
     .htdr-pill:active {
@@ -144,20 +150,21 @@ export function mountConnectorUi(options: MountUiOptions): ConnectorUiHandle {
 
     .htdr-pill[data-state="saving"] {
       cursor: wait;
-      opacity: 0.95;
-      background: #27272a;
+      opacity: 0.96;
+      background: var(--htdr-bg-surface);
     }
 
     .htdr-pill[data-state="error"] {
-      background: #7f1d1d;
-      color: #fef2f2;
-      border-color: #991b1b;
+      background: var(--oc-red-9);
+      color: var(--oc-red-0);
+      border-color: var(--oc-red-7);
       cursor: pointer;
     }
 
     .htdr-icon {
-      font-size: 14px;
-      display: inline-block;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       line-height: 1;
     }
 
@@ -165,8 +172,8 @@ export function mountConnectorUi(options: MountUiOptions): ConnectorUiHandle {
       display: inline-block;
       width: 12px;
       height: 12px;
-      border: 2px solid rgba(255, 255, 255, 0.3);
-      border-top-color: #ffffff;
+      border: 2px solid var(--htdr-border);
+      border-top-color: var(--htdr-text-primary);
       border-radius: 50%;
       animation: htdr-spin 0.8s linear infinite;
     }
@@ -185,10 +192,12 @@ export function mountConnectorUi(options: MountUiOptions): ConnectorUiHandle {
   pill.className = "htdr-pill"
   pill.setAttribute("type", "button")
   pill.setAttribute("data-state", "idle")
+  pill.setAttribute("aria-live", "polite")
 
   const iconSpan = doc.createElement("span")
   iconSpan.className = "htdr-icon"
-  iconSpan.textContent = "📥"
+  iconSpan.setAttribute("aria-hidden", "true")
+  iconSpan.innerHTML = DOWNLOAD_ICON_SVG
 
   const textSpan = doc.createElement("span")
   textSpan.className = "htdr-text"
@@ -214,13 +223,13 @@ export function mountConnectorUi(options: MountUiOptions): ConnectorUiHandle {
     } catch (err) {
       isSaving = false
       pill.setAttribute("data-state", "error")
-      iconSpan.textContent = "⚠️"
+      iconSpan.innerHTML = ALERT_TRIANGLE_ICON_SVG
       const msg = err instanceof Error ? err.message : "Failed to save"
       textSpan.textContent = msg
       setTimeout(() => {
         if (!isSaving) {
           pill.setAttribute("data-state", "idle")
-          iconSpan.textContent = "📥"
+          iconSpan.innerHTML = DOWNLOAD_ICON_SVG
           textSpan.textContent = "Save to htdr"
         }
       }, 4000)
@@ -242,12 +251,12 @@ export function mountConnectorUi(options: MountUiOptions): ConnectorUiHandle {
     showError(message: string) {
       isSaving = false
       pill.setAttribute("data-state", "error")
-      iconSpan.textContent = "⚠️"
+      iconSpan.innerHTML = ALERT_TRIANGLE_ICON_SVG
       textSpan.textContent = message
       setTimeout(() => {
         if (!isSaving) {
           pill.setAttribute("data-state", "idle")
-          iconSpan.textContent = "📥"
+          iconSpan.innerHTML = DOWNLOAD_ICON_SVG
           textSpan.textContent = "Save to htdr"
         }
       }, 5000)
@@ -259,7 +268,7 @@ export function mountConnectorUi(options: MountUiOptions): ConnectorUiHandle {
         iconSpan.innerHTML = '<span class="htdr-spinner"></span>'
       } else {
         pill.setAttribute("data-state", "idle")
-        iconSpan.textContent = "📥"
+        iconSpan.innerHTML = DOWNLOAD_ICON_SVG
         textSpan.textContent = "Save to htdr"
       }
     },

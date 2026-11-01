@@ -34,12 +34,15 @@ import {
   isDaemonOnline,
   isReadOnlyMode,
   loadPersistedSidebarWidth,
+  loadPersistedTheme,
   type MinimapTick,
   minimapTicks,
   type PopupRect,
   saveAnnotationsToDaemon,
   sidebarWidth,
+  themeMode,
 } from "./state.ts"
+import { A11Y_BASELINE_CSS, applyThemeToElement, DESIGN_TOKENS_CSS } from "../ui/tokens.ts"
 import { AnnotatorPopup } from "./annotator.tsx"
 import { SidebarLayer } from "./sidebar.tsx"
 import { ArchivalBanner } from "./banner.tsx"
@@ -86,55 +89,31 @@ const LIGHT_DOM_RECOGITO_CSS = `
   cursor: pointer;
 }
 @keyframes htdrPulse {
-  0% { filter: brightness(1.35); box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.75); }
-  100% { filter: brightness(1); box-shadow: 0 0 0 0 rgba(250, 204, 21, 0); }
+  0% { filter: brightness(1.35); box-shadow: 0 0 0 3px rgba(252, 196, 25, 0.75); }
+  100% { filter: brightness(1); box-shadow: 0 0 0 0 rgba(252, 196, 25, 0); }
 }
 .htdr-pulse {
   animation: htdrPulse 1.1s ease-out;
 }
+@media (prefers-reduced-motion: reduce) {
+  .r6o-annotatable .r6o-span-highlight-layer .r6o-annotation {
+    transition: none;
+  }
+  .htdr-pulse {
+    animation: none;
+  }
+}
 `
 
 export const SHADOW_DOM_CSS = `
+${DESIGN_TOKENS_CSS}
+${A11Y_BASELINE_CSS}
+
 :host {
-  /* Neutral Dark Surfaces */
-  --htdr-bg-overlay: rgba(24, 24, 27, 0.96);
-  --htdr-bg-surface: #27272a;
-  --htdr-bg-surface-hover: #3f3f46;
-  --htdr-border: rgba(255, 255, 255, 0.12);
-
-  /* Typography (Compact & High Contrast) */
-  --htdr-font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --htdr-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  --htdr-text-primary: #f4f4f5;
-  --htdr-text-muted: #a1a1aa;
-  --htdr-text-dim: #71717a;
-
-  /* Configurable Highlight Palette */
-  --htdr-color-yellow: #facc15;
-  --htdr-color-green: #22c55e;
-  --htdr-color-blue: #38bdf8;
-  --htdr-color-orange: #fb923c;
-  --htdr-color-purple: #c084fc;
-
-  /* Active Highlight Style Tokens */
-  --htdr-highlight-bg: rgba(250, 204, 21, 0.3);
-  --htdr-highlight-border-bottom: 2px solid #facc15;
-
-  /* Compact Spacing Scale (4px base) */
-  --htdr-space-xs: 4px;
-  --htdr-space-sm: 6px;
-  --htdr-space-md: 10px;
-  --htdr-space-lg: 14px;
-  --htdr-radius: 6px;
-
   font-family: var(--htdr-font-sans);
   font-size: 13px;
   line-height: 1.45;
   color: var(--htdr-text-primary);
-}
-
-* {
-  box-sizing: border-box;
 }
 
 /* Archival Top Banner */
@@ -172,8 +151,9 @@ export const SHADOW_DOM_CSS = `
   color: var(--htdr-text-muted);
 }
 .htdr-banner-link {
-  color: var(--htdr-color-blue);
+  color: var(--htdr-link);
   text-decoration: none;
+  border-radius: 2px;
 }
 .htdr-banner-link:hover {
   text-decoration: underline;
@@ -193,7 +173,7 @@ export const SHADOW_DOM_CSS = `
   color: var(--htdr-text-primary);
   border: 1px solid var(--htdr-border);
   border-radius: var(--htdr-radius);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+  box-shadow: var(--htdr-shadow-md);
   backdrop-filter: blur(8px);
 }
 .htdr-toolbar-pill {
@@ -208,36 +188,20 @@ export const SHADOW_DOM_CSS = `
   background: var(--htdr-border);
   margin: 0 2px;
 }
-.htdr-icon-btn {
-  background: transparent;
-  border: none;
-  padding: 5px;
-  border-radius: 4px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--htdr-text-muted);
-  transition: color 0.12s ease, background 0.12s ease;
-}
-.htdr-icon-btn:hover {
-  color: var(--htdr-text-primary);
-  background: var(--htdr-bg-surface-hover);
-}
 .htdr-edit-btn:hover {
-  color: #60a5fa;
-  background: rgba(96, 165, 250, 0.14);
+  color: var(--htdr-link);
+  background: var(--htdr-accent-subtle);
 }
 .htdr-danger-btn:hover {
-  color: #ef4444;
-  background: rgba(239, 68, 68, 0.16);
+  color: var(--htdr-status-danger);
+  background: var(--htdr-danger-subtle);
 }
 .htdr-copy-btn:hover {
   color: var(--htdr-text-primary);
   background: var(--htdr-bg-surface-hover);
 }
 .htdr-copy-btn.copied {
-  color: #10b981;
+  color: var(--htdr-status-success);
 }
 .htdr-color-swatches {
   display: flex;
@@ -259,7 +223,7 @@ export const SHADOW_DOM_CSS = `
 .htdr-swatch.active {
   opacity: 1;
   transform: scale(1.15);
-  border-color: #ffffff;
+  border-color: var(--htdr-text-primary);
 }
 .htdr-note-card {
   width: 268px;
@@ -273,15 +237,17 @@ export const SHADOW_DOM_CSS = `
   background: var(--htdr-bg-surface);
   color: var(--htdr-text-primary);
   border: 1px solid var(--htdr-border);
-  border-radius: 4px;
+  border-radius: var(--htdr-radius-sm);
   font-family: var(--htdr-font-sans);
   font-size: 13px;
   padding: 6px 8px;
   resize: vertical;
-  outline: none;
 }
-.htdr-note-textarea:focus {
-  border-color: var(--htdr-color-blue);
+.htdr-note-textarea:focus,
+.htdr-note-textarea:focus-visible {
+  outline: 2px solid var(--htdr-focus-ring);
+  outline-offset: -1px;
+  border-color: var(--htdr-focus-ring);
 }
 .htdr-card-footer {
   display: flex;
@@ -299,10 +265,10 @@ export const SHADOW_DOM_CSS = `
   gap: 4px;
 }
 .htdr-save-btn {
-  background: #2563eb;
+  background: var(--htdr-accent-primary);
   color: #ffffff;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--htdr-radius-sm);
   padding: 4px 8px;
   font-size: 12px;
   font-weight: 500;
@@ -312,13 +278,13 @@ export const SHADOW_DOM_CSS = `
   justify-content: center;
 }
 .htdr-save-btn:hover {
-  background: #1d4ed8;
+  background: var(--htdr-accent-hover);
 }
 .htdr-text-btn {
   background: transparent;
   color: var(--htdr-text-muted);
   border: 1px solid var(--htdr-border);
-  border-radius: 4px;
+  border-radius: var(--htdr-radius-sm);
   padding: 3px 7px;
   font-size: 12px;
   cursor: pointer;
@@ -357,7 +323,7 @@ export const SHADOW_DOM_CSS = `
   flex-direction: column;
   align-items: center;
   gap: 3px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--htdr-shadow-sm);
   transition: right 0.2s ease, background 0.15s ease;
 }
 .htdr-sticky-toggle.resizing {
@@ -369,10 +335,10 @@ export const SHADOW_DOM_CSS = `
 .htdr-badge-count {
   font-size: 11px;
   font-family: var(--htdr-font-mono);
-  background: var(--htdr-bg-surface);
+  background: var(--htdr-bg-subtle);
   color: var(--htdr-text-primary);
   padding: 1px 4px;
-  border-radius: 4px;
+  border-radius: var(--htdr-radius-sm);
 }
 
 /* Side Strip Minimap */
@@ -390,13 +356,16 @@ export const SHADOW_DOM_CSS = `
   right: 1px;
   width: 8px;
   height: 4px;
+  border: none;
+  padding: 0;
   border-radius: 1px;
   pointer-events: auto;
   cursor: pointer;
   opacity: 0.85;
   transition: transform 0.1s ease, opacity 0.1s ease;
 }
-.htdr-minimap-tick:hover {
+.htdr-minimap-tick:hover,
+.htdr-minimap-tick:focus-visible {
   opacity: 1;
   transform: scaleX(1.3) scaleY(1.4);
 }
@@ -408,11 +377,12 @@ export const SHADOW_DOM_CSS = `
   background: var(--htdr-bg-overlay);
   color: var(--htdr-text-primary);
   border: 1px solid var(--htdr-border);
-  border-radius: 4px;
+  border-radius: var(--htdr-radius-sm);
   padding: 5px 8px;
   font-size: 12px;
   line-height: 1.4;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  text-align: left;
+  box-shadow: var(--htdr-shadow-sm);
   pointer-events: none;
   white-space: normal;
 }
@@ -432,12 +402,14 @@ export const SHADOW_DOM_CSS = `
   display: flex;
   flex-direction: column;
   transform: translateX(100%);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  visibility: hidden;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, visibility 0.2s;
   backdrop-filter: blur(10px);
 }
 .htdr-sidebar-drawer.open {
   transform: translateX(0);
-  box-shadow: -2px 0 8px rgba(0, 0, 0, 0.16);
+  visibility: visible;
+  box-shadow: var(--htdr-shadow-drawer);
 }
 .htdr-sidebar-drawer.resizing {
   transition: none;
@@ -454,8 +426,9 @@ export const SHADOW_DOM_CSS = `
   transition: background 0.15s ease;
 }
 .htdr-sidebar-resizer:hover,
+.htdr-sidebar-resizer:focus-visible,
 .htdr-sidebar-resizer.active {
-  background: rgba(56, 189, 248, 0.45);
+  background: var(--htdr-focus-ring);
 }
 .htdr-sidebar-header {
   padding: 12px;
@@ -479,10 +452,10 @@ export const SHADOW_DOM_CSS = `
 .htdr-count-pill {
   font-size: 12px;
   font-family: var(--htdr-font-mono);
-  background: var(--htdr-bg-surface);
+  background: var(--htdr-bg-subtle);
   color: var(--htdr-text-muted);
   padding: 1px 7px;
-  border-radius: 9999px;
+  border-radius: var(--htdr-radius-pill);
 }
 .htdr-sidebar-header-controls {
   display: flex;
@@ -494,13 +467,18 @@ export const SHADOW_DOM_CSS = `
   background: var(--htdr-bg-surface);
   color: var(--htdr-text-primary);
   border: 1px solid var(--htdr-border);
-  border-radius: 4px;
+  border-radius: var(--htdr-radius-sm);
   padding: 6px 9px;
   font-size: 13px;
-  outline: none;
 }
-.htdr-search-input:focus {
-  border-color: var(--htdr-color-blue);
+.htdr-search-input::placeholder {
+  color: var(--htdr-text-dim);
+}
+.htdr-search-input:focus,
+.htdr-search-input:focus-visible {
+  outline: 2px solid var(--htdr-focus-ring);
+  outline-offset: -1px;
+  border-color: var(--htdr-focus-ring);
 }
 .htdr-sidebar-list {
   flex: 1;
@@ -737,6 +715,7 @@ export async function initReader(): Promise<void> {
     checkDaemonHealth().catch(() => {})
   }
   sidebarWidth.value = loadPersistedSidebarWidth()
+  themeMode.value = loadPersistedTheme()
 
   if (window.__HTDR_DATA__?.metadata) {
     docMetadata.value = window.__HTDR_DATA__.metadata
@@ -768,6 +747,7 @@ export async function initReader(): Promise<void> {
       document.body.appendChild(hostEl)
     }
   }
+  applyThemeToElement(hostEl, themeMode.value)
 
   const shadowRoot = hostEl.shadowRoot ?? hostEl.attachShadow({ mode: "open" })
   shadowRoot.innerHTML = ""
@@ -1212,6 +1192,9 @@ export async function initReader(): Promise<void> {
     },
     () => {
       applyUpdatedHighlightStyles()
+    },
+    (nextTheme) => {
+      applyThemeToElement(hostEl, nextTheme)
     },
   )
 }

@@ -13,6 +13,7 @@ test("settings - loadSettings returns default settings when file does not exist"
   const tmpDir = await mkdtemp(join(tmpdir(), "htdr-"))
   try {
     const settings = await loadSettings(tmpDir)
+    expect(settings.theme).toStrictEqual("system")
     expect(settings.scriptWhitelist).toStrictEqual(DEFAULT_SETTINGS.scriptWhitelist)
     expect(settings.pruneSelectors).toStrictEqual(DEFAULT_SETTINGS.pruneSelectors)
   } finally {
@@ -24,11 +25,13 @@ test("settings - saveSettings persists and loadSettings merges with defaults", a
   const tmpDir = await mkdtemp(join(tmpdir(), "htdr-"))
   try {
     await saveSettings(tmpDir, {
+      theme: "dark",
       scriptWhitelist: ["my-custom-script\\.js"],
       customOption: 42,
     })
 
     const loaded = await loadSettings(tmpDir)
+    expect(loaded.theme).toStrictEqual("dark")
     expect(loaded.scriptWhitelist).toStrictEqual(["my-custom-script\\.js"])
     expect(loaded.customOption).toStrictEqual(42)
     // pruneSelectors falls back to default

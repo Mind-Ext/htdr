@@ -79,6 +79,10 @@ test("connector ui - mountConnectorUi mounts isolated Shadow DOM and responds to
 
   const pill = shadow?.querySelector(".htdr-pill") as HTMLElement | null
   expect(pill !== null).toStrictEqual(true)
+  expect(pill?.getAttribute("aria-live")).toStrictEqual("polite")
+  expect(shadow?.querySelector(".htdr-icon svg") !== null).toStrictEqual(true)
+  expect(shadow?.innerHTML).not.toContain("📥")
+  expect(shadow?.innerHTML).toContain("--oc-gray-0")
 
   // Trigger click
   pill?.click()

@@ -6,62 +6,26 @@ import {
   type HtdrMetadata,
   type W3CAnnotation,
 } from "../shared/types.ts"
+import {
+  HIGHLIGHT_COLORS,
+  HIGHLIGHT_PALETTE,
+  type HighlightColor,
+  type HighlightMode,
+  type HighlightStyleConfig,
+  isValidThemeMode,
+  type PaletteEntry,
+  type ThemeMode,
+} from "../ui/tokens.ts"
 
-export type HighlightColor = "yellow" | "green" | "blue" | "orange" | "purple"
-export type HighlightMode = "fill" | "underline" | "wavy" | "fill-and-underline"
-
-export interface HighlightStyleConfig {
-  color: HighlightColor
-  mode: HighlightMode
+export {
+  HIGHLIGHT_COLORS,
+  HIGHLIGHT_PALETTE,
+  type HighlightColor,
+  type HighlightMode,
+  type HighlightStyleConfig,
+  type PaletteEntry,
+  type ThemeMode,
 }
-
-export interface PaletteEntry {
-  fill: string
-  fillOpacity: number
-  rgba: string
-  hex: string
-  label: string
-}
-
-export const HIGHLIGHT_PALETTE: Record<HighlightColor, PaletteEntry> = {
-  yellow: {
-    fill: "#facc15",
-    fillOpacity: 0.3,
-    rgba: "rgba(250, 204, 21, 0.3)",
-    hex: "#facc15",
-    label: "Soft Yellow",
-  },
-  green: {
-    fill: "#22c55e",
-    fillOpacity: 0.25,
-    rgba: "rgba(34, 197, 94, 0.25)",
-    hex: "#22c55e",
-    label: "Sage Green",
-  },
-  blue: {
-    fill: "#0ea5e9",
-    fillOpacity: 0.25,
-    rgba: "rgba(14, 165, 233, 0.25)",
-    hex: "#38bdf8",
-    label: "Cyan / Sky",
-  },
-  orange: {
-    fill: "#f97316",
-    fillOpacity: 0.25,
-    rgba: "rgba(249, 115, 22, 0.25)",
-    hex: "#fb923c",
-    label: "Warm Amber",
-  },
-  purple: {
-    fill: "#a855f7",
-    fillOpacity: 0.25,
-    rgba: "rgba(168, 85, 247, 0.25)",
-    hex: "#c084fc",
-    label: "Purple / Violet",
-  },
-}
-
-export const HIGHLIGHT_COLORS: HighlightColor[] = ["yellow", "green", "blue", "orange", "purple"]
 
 export type PopupMode = "toolbar" | "editor" | "viewer"
 
@@ -93,6 +57,34 @@ export const DEFAULT_SIDEBAR_WIDTH = 300
 export const MIN_SIDEBAR_WIDTH = 200
 export const MAX_SIDEBAR_WIDTH = 600
 export const SIDEBAR_WIDTH_STORAGE_KEY = "htdr_sidebar_width"
+export const THEME_STORAGE_KEY = "htdr_theme"
+
+export function loadPersistedTheme(): ThemeMode {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      const raw = window.localStorage.getItem(THEME_STORAGE_KEY)
+      if (isValidThemeMode(raw)) {
+        return raw
+      }
+    }
+  } catch {
+    // ignore localStorage restrictions
+  }
+  return "system"
+}
+
+export const themeMode = signal<ThemeMode>("system")
+
+export function setThemeMode(mode: ThemeMode): void {
+  themeMode.value = mode
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      window.localStorage.setItem(THEME_STORAGE_KEY, mode)
+    }
+  } catch {
+    // ignore localStorage write errors
+  }
+}
 
 export function clampSidebarWidth(width: number): number {
   return Math.round(Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, width)))
@@ -506,12 +498,14 @@ export interface AnnotationsBroadcastMessage {
 
 export interface SettingsBroadcastMessage {
   highlightStyle?: Partial<HighlightStyleConfig>
+  theme?: ThemeMode
 }
 
 export function initBroadcastChannels(
   docId: string | null,
   onRemoteAnnotations: (incoming: W3CAnnotation[]) => void,
   onStyleUpdate: (cfg: HighlightStyleConfig) => void,
+  onThemeUpdate?: (mode: ThemeMode) => void,
 ): () => void {
   if (typeof BroadcastChannel === "undefined" || isReadOnlyMode.value) {
     return () => {}
@@ -532,7 +526,7 @@ export function initBroadcastChannels(
         const count = data.annotations.length
         syncStatus.value = {
           text: `htdr: ${count} annotation${count === 1 ? "" : "s"} synced`,
-          color: "#10b981",
+          color: "#20c997",
         }
       }
     }
@@ -547,6 +541,10 @@ export function initBroadcastChannels(
         }
         highlightStyleConfig.value = next
         onStyleUpdate(next)
+      }
+      if (isValidThemeMode(data?.theme)) {
+        setThemeMode(data.theme)
+        onThemeUpdate?.(data.theme)
       }
     }
   } catch {

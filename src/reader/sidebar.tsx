@@ -1,5 +1,6 @@
 import { useState } from "preact/hooks"
 import type { W3CAnnotation } from "../shared/types.ts"
+import { ChevronRightIcon, CopyIcon, NotebookIcon, PencilIcon, TrashIcon } from "../ui/icons.tsx"
 import {
   annotations,
   extractAnnotationColor,
@@ -18,7 +19,6 @@ import {
   setSidebarWidth,
   sidebarWidth,
 } from "./state.ts"
-import { ChevronRightIcon, CopyIcon, NotebookIcon, PencilIcon, TrashIcon } from "./annotator.tsx"
 
 export interface SidebarLayerProps {
   onJumpToAnnotation: (annotationId: string) => void
@@ -55,6 +55,8 @@ export function StickyNoteToggle({ isResizing = false }: { isResizing?: boolean 
       style={open ? { right: `min(${width + 4}px, calc(92vw + 4px))` } : undefined}
       title={open ? "Collapse annotations sidebar" : "Open annotations sidebar"}
       aria-label="Toggle annotations sidebar"
+      aria-expanded={open}
+      aria-controls="htdr-sidebar-drawer"
       onClick={() => {
         isSidebarOpen.value = !isSidebarOpen.value
       }}
@@ -76,29 +78,38 @@ export function SideStripMinimap({
   if (ticks.length === 0) return null
 
   return (
-    <div id="htdr-minimap" class="htdr-minimap-strip">
+    <div
+      id="htdr-minimap"
+      class="htdr-minimap-strip"
+      role="navigation"
+      aria-label="Annotation minimap"
+    >
       {ticks.map((tick) => {
         const palette = HIGHLIGHT_PALETTE[tick.color] ?? HIGHLIGHT_PALETTE.yellow
         const isHovered = hoveredTickId === tick.id
         const snippet = tick.quote.length > 90 ? `${tick.quote.slice(0, 90)}…` : tick.quote
 
         return (
-          <div
+          <button
             key={tick.id}
+            type="button"
             class="htdr-minimap-tick"
             style={{
               top: `${Math.min(99, Math.max(0.5, tick.topPercent)).toFixed(2)}%`,
               backgroundColor: palette.hex,
             }}
+            aria-label={snippet ? `Jump to highlight: ${snippet}` : "Jump to highlight"}
             onMouseEnter={() => setHoveredTickId(tick.id)}
             onMouseLeave={() => setHoveredTickId(null)}
+            onFocus={() => setHoveredTickId(tick.id)}
+            onBlur={() => setHoveredTickId(null)}
             onClick={(e) => {
               e.stopPropagation()
               onJumpToAnnotation(tick.id)
             }}
           >
-            {isHovered && snippet && <div class="htdr-minimap-tooltip">{snippet}</div>}
-          </div>
+            {isHovered && snippet && <span class="htdr-minimap-tooltip">{snippet}</span>}
+          </button>
         )
       })}
     </div>
@@ -144,8 +155,19 @@ function SidebarAnnotationCard({
   return (
     <div
       class="htdr-sidebar-card"
+      tabIndex={isEditing ? -1 : 0}
+      role="article"
+      aria-label={quote ? `Annotation: ${quote.slice(0, 60)}` : "Annotation"}
       onClick={() => {
         if (!isEditing && id) {
+          onJump(id)
+        }
+      }}
+      onKeyDown={(e) => {
+        if (isEditing || !id) return
+        if (e.target !== e.currentTarget) return
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault()
           onJump(id)
         }
       }}
@@ -161,6 +183,7 @@ function SidebarAnnotationCard({
           <textarea
             class="htdr-note-textarea"
             rows={3}
+            aria-label="Edit annotation note"
             value={editDraft}
             onInput={(e) => setEditDraft((e.target as HTMLTextAreaElement).value)}
             onKeyDown={(e) => {
@@ -201,7 +224,7 @@ function SidebarAnnotationCard({
             type="button"
             class={`htdr-icon-btn htdr-copy-btn ${copied ? "copied" : ""}`}
             title={copied ? "Copied!" : "Copy as Markdown"}
-            aria-label="Copy as Markdown"
+            aria-label={copied ? "Copied!" : "Copy as Markdown"}
             onClick={handleCopyMarkdown}
           >
             <CopyIcon />
@@ -273,6 +296,17 @@ export function SidebarLayer({
     window.addEventListener("pointerup", onPointerUp)
   }
 
+  const handleResizerKeyDown = (e: KeyboardEvent) => {
+    const step = e.shiftKey ? 40 : 16
+    if (e.key === "ArrowLeft") {
+      e.preventDefault()
+      setSidebarWidth(width + step)
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault()
+      setSidebarWidth(width - step)
+    }
+  }
+
   return (
     <>
       <StickyNoteToggle isResizing={isResizing} />
@@ -281,13 +315,23 @@ export function SidebarLayer({
         id="htdr-sidebar-drawer"
         class={`htdr-sidebar-drawer ${open ? "open" : ""} ${isResizing ? "resizing" : ""}`}
         style={{ width: `${width}px` }}
+        aria-label="Annotations sidebar"
         aria-hidden={!open}
+        inert={!open}
       >
         <div
           id="htdr-sidebar-resizer"
           class={`htdr-sidebar-resizer ${isResizing ? "active" : ""}`}
-          title="Drag to resize sidebar"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize annotations sidebar"
+          aria-valuenow={width}
+          aria-valuemin={MIN_SIDEBAR_WIDTH}
+          aria-valuemax={MAX_SIDEBAR_WIDTH}
+          tabIndex={open ? 0 : -1}
+          title="Drag or use Left/Right arrows to resize sidebar"
           onPointerDown={handleResizeStart}
+          onKeyDown={handleResizerKeyDown}
         />
         <div class="htdr-sidebar-header">
           <div class="htdr-sidebar-title-row">
@@ -313,6 +357,7 @@ export function SidebarLayer({
             id="htdr-sidebar-search"
             type="search"
             class="htdr-search-input"
+            aria-label="Filter quotes and notes"
             placeholder="Filter quotes & notes..."
             value={searchQuery.value}
             onInput={(e) => {
