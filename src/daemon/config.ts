@@ -3,6 +3,11 @@ import { basename, dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 /**
+ * Release version constant
+ */
+export const VERSION = "0.1.0"
+
+/**
  * Default networking constants
  */
 export const DEFAULT_PORT = 23742

@@ -12,6 +12,7 @@ import {
   getDocumentDir,
   resolveDistDir,
   SHARED_ASSETS_DIR_NAME,
+  VERSION,
 } from "./config.ts"
 import { isAddrInUse, openFolderInSystem } from "./fs_util.ts"
 import { createAnnotationsRouter } from "./routes/annotations.ts"
@@ -26,6 +27,7 @@ export interface ServerOptions {
   host?: string
   archiveDir?: string
   openFolder?: (folderPath: string) => Promise<boolean>
+  checkExistingHtdr?: boolean
 }
 
 export function getContentType(filePath: string, requestPath: string): string {
@@ -172,7 +174,7 @@ export function createApp(options?: {
 
   // 2. Health check
   app.get("/api/health", (c) => {
-    return c.json({ status: "ok", archiveDir })
+    return c.json({ status: "ok", service: "htdr", version: VERSION, archiveDir })
   })
 
   // 3. Mount Annotations API
@@ -285,14 +287,132 @@ export function createApp(options?: {
   return app
 }
 
+export class HtdrAlreadyRunningError extends Error {
+  readonly url: string
+  readonly archiveDir?: string
+
+  constructor(url: string, archiveDir?: string) {
+    super(`htdr is already running on ${url}`)
+    this.name = "HtdrAlreadyRunningError"
+    this.url = url
+    this.archiveDir = archiveDir
+  }
+}
+
+export interface HtdrInstanceInfo {
+  running: boolean
+  url: string
+  archiveDir?: string
+  version?: string
+}
+
+export interface FindPortOptions {
+  maxAttempts?: number
+  checkExistingHtdr?: boolean
+  archiveDir?: string
+  timeoutMs?: number
+}
+
+/**
+ * Normalizes host strings into valid URL host components (e.g. bracket IPv6 addresses, map 0.0.0.0 to 127.0.0.1).
+ * Note: mapping '::' to '[::1]' targets IPv6 loopback; if a service is bound to IPv4 127.0.0.1 only, dual-stack
+ * probing may need explicit host targeting.
+ */
+export function formatHostForUrl(host: string): string {
+  if (host === "0.0.0.0") return "127.0.0.1"
+  if (host === "::") return "[::1]"
+  if (host.includes(":") && !host.startsWith("[")) return `[${host}]`
+  return host
+}
+
+/**
+ * Probes a candidate host:port to determine if an active htdr daemon is running.
+ * Verifies that the endpoint responds on /api/health with service: "htdr" (or valid htdr health payload).
+ */
+export async function probeHtdrInstance(
+  host: string,
+  port: number,
+  timeoutMs = 300,
+): Promise<HtdrInstanceInfo | null> {
+  const urlHost = formatHostForUrl(host)
+  const url = `http://${urlHost}:${port}`
+  try {
+    const res = await fetch(`${url}/api/health`, {
+      method: "GET",
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+    if (!res.ok) return null
+    const data = (await res.json()) as {
+      status?: string
+      service?: string
+      version?: string
+      archiveDir?: string
+    }
+    const isHtdr =
+      data?.service === "htdr" || (data?.status === "ok" && typeof data?.archiveDir === "string")
+    if (!isHtdr) return null
+
+    return {
+      running: true,
+      url,
+      archiveDir: data.archiveDir,
+      version: data.version,
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Checks whether an active htdr daemon is responding at host:port.
+ */
+export async function isHtdrRunning(host: string, port: number, timeoutMs = 300): Promise<boolean> {
+  const info = await probeHtdrInstance(host, port, timeoutMs)
+  return info !== null
+}
+
 /**
  * Probes for an available port starting from startPort.
+ * If an active htdr instance serving the same archiveDir is found, halts and throws HtdrAlreadyRunningError.
  */
 export async function findAvailablePort(
   startPort: number,
   host: string,
-  maxAttempts = 10,
+  optionsOrMaxAttempts: FindPortOptions | number = 10,
+  legacyCheckExisting = true,
 ): Promise<number> {
+  const options: FindPortOptions =
+    typeof optionsOrMaxAttempts === "number"
+      ? { maxAttempts: optionsOrMaxAttempts, checkExistingHtdr: legacyCheckExisting }
+      : optionsOrMaxAttempts
+
+  const maxAttempts = options.maxAttempts ?? 10
+  const checkExistingHtdr = options.checkExistingHtdr ?? true
+  const targetArchiveDir = options.archiveDir ? resolve(options.archiveDir) : undefined
+  const timeoutMs = options.timeoutMs ?? 300
+
+  // 1. If checkExistingHtdr is enabled, probe candidate fallback ports (startPort..startPort + maxAttempts - 1)
+  // concurrently to detect if htdr is already running for the target archiveDir.
+  if (checkExistingHtdr) {
+    const candidatePorts = Array.from({ length: maxAttempts }, (_, i) => startPort + i)
+    const probeResults = await Promise.all(
+      candidatePorts.map((p) => probeHtdrInstance(host, p, timeoutMs)),
+    )
+    for (const info of probeResults) {
+      if (info) {
+        // If an archiveDir was specified, compare resolved paths; if different, allow separate daemon
+        if (targetArchiveDir && info.archiveDir) {
+          if (resolve(info.archiveDir) === targetArchiveDir) {
+            throw new HtdrAlreadyRunningError(info.url, info.archiveDir)
+          }
+        } else {
+          throw new HtdrAlreadyRunningError(info.url, info.archiveDir)
+        }
+      }
+    }
+  }
+
+  // 2. Scan sequentially for the first available port
   for (let i = 0; i < maxAttempts; i++) {
     const port = startPort + i
     const available = await new Promise<boolean>((resolvePort, rejectPort) => {
@@ -313,6 +433,7 @@ export async function findAvailablePort(
       return port
     }
   }
+
   throw new Error(
     `Could not find an available port in range ${startPort}-${startPort + maxAttempts - 1}`,
   )
@@ -325,8 +446,13 @@ export async function startServer(options?: ServerOptions) {
   const host = options?.host ?? DEFAULT_HOST
   const targetPort = options?.port ?? DEFAULT_PORT
   const archiveDir = options?.archiveDir ?? getDefaultArchiveDir()
+  const checkExistingHtdr = options?.checkExistingHtdr ?? true
 
-  const port = await findAvailablePort(targetPort, host)
+  const port = await findAvailablePort(targetPort, host, {
+    maxAttempts: 10,
+    checkExistingHtdr,
+    archiveDir,
+  })
   if (port !== targetPort) {
     console.warn(`[htdr] Port ${targetPort} is occupied. Falling back to port ${port}.`)
   }
@@ -346,7 +472,8 @@ export async function startServer(options?: ServerOptions) {
     })
     .catch(() => {})
 
-  console.log(`[htdr] Daemon active at http://${host}:${port}`)
+  const urlHost = formatHostForUrl(host)
+  console.log(`[htdr] Daemon active at http://${urlHost}:${port}`)
   console.log(`[htdr] Archive path: ${archiveDir}`)
 
   const server = serve(
@@ -356,7 +483,8 @@ export async function startServer(options?: ServerOptions) {
       hostname: host,
     },
     (info) => {
-      console.log(`[htdr] Listening on http://${host}:${info.port}/`)
+      const listenHost = formatHostForUrl(info.address || host)
+      console.log(`[htdr] Listening on http://${listenHost}:${info.port}/`)
     },
   )
 

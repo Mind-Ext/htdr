@@ -1,10 +1,10 @@
 import { parseArgs } from "node:util"
-import { DEFAULT_HOST, DEFAULT_PORT, getDefaultArchiveDir } from "./config.ts"
-import { startServer } from "./server.ts"
+import { DEFAULT_HOST, DEFAULT_PORT, getDefaultArchiveDir, VERSION } from "./config.ts"
+import { HtdrAlreadyRunningError, probeHtdrInstance, startServer } from "./server.ts"
 import { injectDocumentFile } from "./ingest.ts"
 import { formatBytes, pruneSharedAssets, type PruneResult } from "./storage_maintenance.ts"
 
-export const VERSION = "0.1.0"
+export { VERSION } from "./config.ts"
 
 export function printHelp(): void {
   console.log(`htdr — HyperText Do Read (v${VERSION})
@@ -66,8 +66,8 @@ export function parseCliArgs(rawArgs: string[]) {
   }
 }
 
-if (import.meta.main) {
-  const args = parseCliArgs(process.argv.slice(2))
+export async function runCli(rawArgs: string[] = process.argv.slice(2)): Promise<void> {
+  const args = parseCliArgs(rawArgs)
 
   if (args.help || args.command === "help") {
     printHelp()
@@ -87,11 +87,9 @@ if (import.meta.main) {
 
       // If local daemon is running, coordinate through its HTTP endpoint
       try {
-        const probe = await fetch(`http://${args.host}:${args.port}/api/health`, {
-          signal: AbortSignal.timeout(1000),
-        })
-        if (probe.ok) {
-          const pruneRes = await fetch(`http://${args.host}:${args.port}/api/prune`, {
+        const daemonInfo = await probeHtdrInstance(args.host, args.port)
+        if (daemonInfo) {
+          const pruneRes = await fetch(`${daemonInfo.url}/api/prune`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ dryRun: args.dryRun, confirm: !args.dryRun }),
@@ -168,14 +166,27 @@ if (import.meta.main) {
   }
 
   if (args.command === "serve") {
-    await startServer({
-      port: args.port,
-      host: args.host,
-      archiveDir: args.archiveDir,
-    })
+    try {
+      await startServer({
+        port: args.port,
+        host: args.host,
+        archiveDir: args.archiveDir,
+      })
+    } catch (err) {
+      if (err instanceof HtdrAlreadyRunningError) {
+        console.log(err.message)
+        process.exit(0)
+      }
+      console.error(`[htdr] Failed to start server:`, err)
+      process.exit(1)
+    }
   } else {
     console.error(`Unknown command: ${args.command}`)
     printHelp()
     process.exit(1)
   }
+}
+
+if (import.meta.main) {
+  await runCli()
 }
