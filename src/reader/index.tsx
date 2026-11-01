@@ -46,6 +46,7 @@ import { A11Y_BASELINE_CSS, applyThemeToElement, DESIGN_TOKENS_CSS } from "../ui
 import { AnnotatorPopup } from "./annotator.tsx"
 import { SidebarLayer } from "./sidebar.tsx"
 import { ArchivalBanner } from "./banner.tsx"
+import { updateFaviconBadge } from "./favicon.ts"
 
 export const READER_VERSION = "0.1.0"
 
@@ -854,6 +855,7 @@ export async function initReader(): Promise<void> {
     const serialized = serializeCurrentAnnotations()
     annotations.value = serialized
     recomputeMinimap()
+    void updateFaviconBadge(serialized.length > 0, document)
 
     if (isReadOnlyMode.value || !currentDocId.value) return
     if (syncDebounceTimer) clearTimeout(syncDebounceTimer)
@@ -1184,11 +1186,13 @@ export async function initReader(): Promise<void> {
   // 9. Load initial annotations and start cross-tab BroadcastChannel sync
   const initialList = await fetchInitialAnnotations(docId)
   loadW3CListIntoRecogito(initialList)
+  void updateFaviconBadge(initialList.length > 0, document)
 
   initBroadcastChannels(
     docId,
     (remoteList) => {
       loadW3CListIntoRecogito(remoteList)
+      void updateFaviconBadge(remoteList.length > 0, document)
     },
     () => {
       applyUpdatedHighlightStyles()

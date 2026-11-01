@@ -37,6 +37,13 @@ import {
 } from "../../src/reader/state.ts"
 import { initReader, READER_VERSION } from "../../src/reader/index.tsx"
 import { formatBannerDate } from "../../src/reader/banner.tsx"
+import {
+  drawSwallowtailRibbon,
+  FAVICON_RIBBON_ANNOTATED,
+  FAVICON_RIBBON_UNANNOTATED,
+  resetFaviconCache,
+  updateFaviconBadge,
+} from "../../src/reader/favicon.ts"
 import type { W3CAnnotation } from "../../src/shared/types.ts"
 
 const originalLocationDesc = Object.getOwnPropertyDescriptor(window, "location")
@@ -67,6 +74,7 @@ beforeEach(() => {
   minimapTicks.value = []
   window.__HTDR_READER_ACTIVE__ = false
   window.__HTDR_DATA__ = undefined
+  resetFaviconCache()
   document.head.innerHTML = ""
   document.body.innerHTML = ""
 })
@@ -518,4 +526,83 @@ test("reader - checkDaemonHealth probes fallback ports and discovers active daem
   expect(isHealthy).toStrictEqual(true)
   expect(isDaemonOnline.value).toStrictEqual(true)
   expect(daemonBaseUrl.value).toStrictEqual("http://127.0.0.1:23743")
+})
+
+test("favicon - drawSwallowtailRibbon strokes 2px outer white border before filling w=9 top-flush ribbon", () => {
+  const ops: string[] = []
+  const mockCtx = {
+    save: () => ops.push("save"),
+    restore: () => ops.push("restore"),
+    beginPath: () => ops.push("beginPath"),
+    moveTo: (x: number, y: number) => ops.push(`moveTo(${x},${y})`),
+    lineTo: (x: number, y: number) => ops.push(`lineTo(${x},${y})`),
+    closePath: () => ops.push("closePath"),
+    stroke: function (this: { lineWidth: number; strokeStyle: string }) {
+      ops.push(`stroke(${this.lineWidth},${this.strokeStyle})`)
+    },
+    fill: function (this: { fillStyle: string }) {
+      ops.push(`fill(${this.fillStyle})`)
+    },
+    lineWidth: 1,
+    lineJoin: "miter",
+    strokeStyle: "#000",
+    fillStyle: "#000",
+  } as unknown as CanvasRenderingContext2D
+
+  drawSwallowtailRibbon(mockCtx, FAVICON_RIBBON_ANNOTATED)
+  expect(ops).toStrictEqual([
+    "save",
+    "beginPath",
+    "moveTo(21,-2)",
+    "lineTo(30,-2)",
+    "lineTo(30,13)",
+    "lineTo(25.5,9.5)",
+    "lineTo(21,13)",
+    "closePath",
+    "stroke(4,#FFFFFF)",
+    `fill(${FAVICON_RIBBON_ANNOTATED})`,
+    "restore",
+  ])
+})
+
+test("favicon - updateFaviconBadge preserves original href and toggles between yellow-7 and lime-7 states", async () => {
+  document.head.innerHTML = '<link rel="icon" type="image/png" href="./assets/arxiv_favicon.png">'
+
+  // Mock Image so onload fires immediately and caches the base image
+  const OriginalImage = globalThis.Image
+  class MockImage {
+    onload: (() => void) | null = null
+    onerror: (() => void) | null = null
+    private _src = ""
+    get src() {
+      return this._src
+    }
+    set src(val: string) {
+      this._src = val
+      setTimeout(() => {
+        if (this.onload) this.onload()
+      }, 0)
+    }
+  }
+  globalThis.Image = MockImage as unknown as typeof Image
+
+  try {
+    await updateFaviconBadge(false, document)
+    const link = document.querySelector<HTMLLinkElement>("link[rel='icon']")!
+    expect(link).not.toBeNull()
+    expect(link.getAttribute("data-htdr-original-favicon")).toStrictEqual(
+      "./assets/arxiv_favicon.png",
+    )
+    expect(link.getAttribute("data-htdr-favicon-state")).toStrictEqual("unannotated")
+    expect(link.getAttribute("data-htdr-favicon-color")).toStrictEqual(FAVICON_RIBBON_UNANNOTATED)
+
+    await updateFaviconBadge(true, document)
+    expect(link.getAttribute("data-htdr-original-favicon")).toStrictEqual(
+      "./assets/arxiv_favicon.png",
+    )
+    expect(link.getAttribute("data-htdr-favicon-state")).toStrictEqual("annotated")
+    expect(link.getAttribute("data-htdr-favicon-color")).toStrictEqual(FAVICON_RIBBON_ANNOTATED)
+  } finally {
+    globalThis.Image = OriginalImage
+  }
 })
