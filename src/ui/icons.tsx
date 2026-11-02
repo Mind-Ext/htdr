@@ -403,6 +403,73 @@ export function MoonIcon({ color = "currentColor", size = 14, class: cls }: Icon
   )
 }
 
+export type HtdrPageFaviconVariant = "library" | "settings" | "init"
+
+export const HTDR_FAVICON_COLORS: Record<HtdrPageFaviconVariant, string> = {
+  library: "#74b816", // oc-lime-7
+  settings: "#f59f00", // oc-yellow-7
+  init: "#ae3ec9", // oc-grape-7
+}
+
+export const HTDR_PAGE_TITLES: Record<HtdrPageFaviconVariant, string> = {
+  library: "htdr: library",
+  settings: "htdr: settings",
+  init: "htdr: init",
+}
+
+/**
+ * Generates the raw SVG markup for the Crisp Paper `[h_]` monogram logo / favicon.
+ */
+export function getHtdrLogoSvg(barColor: string = HTDR_FAVICON_COLORS.library): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none"><rect x="1.5" y="1.5" width="29" height="29" rx="6.5" fill="#f8f9fa" stroke="#ced4da" stroke-width="1.5"/><rect x="6.6" y="22.8" width="18.2" height="4.2" rx="1.6" fill="${barColor}"/><path d="M9.8 6.0V19.4M9.8 14.2C9.8 12.0 11.8 11.0 14.7 11.0C17.6 11.0 19.6 12.4 19.6 15.0V19.4" stroke="#212529" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+}
+
+/**
+ * Returns a `data:image/svg+xml` URL for use in `<link rel="icon" type="image/svg+xml" href="...">`.
+ */
+export function getHtdrFaviconDataUrl(variant: HtdrPageFaviconVariant = "library"): string {
+  const svg = getHtdrLogoSvg(HTDR_FAVICON_COLORS[variant])
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`
+}
+
+export interface HtdrLogoIconProps {
+  variant?: HtdrPageFaviconVariant
+  barColor?: string
+  size?: number
+  class?: string
+}
+
+export function HtdrLogoIcon({
+  variant = "library",
+  barColor,
+  size = 16,
+  class: cls,
+}: HtdrLogoIconProps) {
+  const resolvedBarColor = barColor ?? HTDR_FAVICON_COLORS[variant]
+  return (
+    <svg width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true" class={cls}>
+      <rect
+        x="1.5"
+        y="1.5"
+        width="29"
+        height="29"
+        rx="6.5"
+        fill="#f8f9fa"
+        stroke="#ced4da"
+        stroke-width="1.5"
+      />
+      <rect x="6.6" y="22.8" width="18.2" height="4.2" rx="1.6" fill={resolvedBarColor} />
+      <path
+        d="M9.8 6.0V19.4M9.8 14.2C9.8 12.0 11.8 11.0 14.7 11.0C17.6 11.0 19.6 12.4 19.6 15.0V19.4"
+        stroke="#212529"
+        stroke-width="3.6"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+    </svg>
+  )
+}
+
 /**
  * Raw SVG markup strings for vanilla DOM usage in the browser connector userscript.
  */

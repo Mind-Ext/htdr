@@ -357,3 +357,40 @@ test("server - runCli exits with 0 and prints notice when htdr is already runnin
     await new Promise<void>((resolve) => htdrServer.close(() => resolve()))
   }
 })
+
+test("server - serves titles and Open Color step-7 SVG favicons for /, /init, and /favicon.svg", async () => {
+  const tmpDir = await mkdtemp(join(tmpdir(), "htdr-"))
+  try {
+    const app = createApp({ archiveDir: tmpDir })
+
+    // 1. Library root (/) uses 'htdr: library' and oc-lime-7 (#74b816)
+    const rootRes = await app.request("http://localhost/")
+    expect(rootRes.status).toStrictEqual(200)
+    const rootHtml = await rootRes.text()
+    expect(rootHtml).toContain("<title>htdr: library</title>")
+    expect(decodeURIComponent(rootHtml)).toContain("#74b816")
+
+    // 2. Init page (/init) uses 'htdr: init' and oc-grape-7 (#ae3ec9)
+    const initRes = await app.request("http://localhost/init")
+    expect(initRes.status).toStrictEqual(200)
+    const initHtml = await initRes.text()
+    expect(initHtml).toContain("<title>htdr: init</title>")
+    expect(decodeURIComponent(initHtml)).toContain("#ae3ec9")
+
+    // 3. /favicon.svg supports library (default), settings (#f59f00), and init (#ae3ec9)
+    const favDefault = await app.request("http://localhost/favicon.svg")
+    expect(favDefault.status).toStrictEqual(200)
+    expect(favDefault.headers.get("content-type")).toContain("image/svg+xml")
+    expect(await favDefault.text()).toContain("#74b816")
+
+    const favSettings = await app.request("http://localhost/favicon.svg?page=settings")
+    expect(favSettings.status).toStrictEqual(200)
+    expect(await favSettings.text()).toContain("#f59f00")
+
+    const favInit = await app.request("http://localhost/favicon.svg?page=init")
+    expect(favInit.status).toStrictEqual(200)
+    expect(await favInit.text()).toContain("#ae3ec9")
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true })
+  }
+})

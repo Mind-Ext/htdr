@@ -28,6 +28,13 @@ import { createPruneRouter } from "./routes/prune.ts"
 import { cleanupStagingDirectories, IngestionService } from "./ingest_service.ts"
 import { injectAnnotationScript } from "./ingest.ts"
 import { ensureSharedReaderBundle } from "./cas.ts"
+import {
+  getHtdrFaviconDataUrl,
+  getHtdrLogoSvg,
+  HTDR_FAVICON_COLORS,
+  HTDR_PAGE_TITLES,
+  type HtdrPageFaviconVariant,
+} from "../ui/icons.tsx"
 
 export interface ServerOptions {
   port?: number
@@ -269,13 +276,36 @@ export function createApp(options?: {
     return res ?? c.text("Not Found", 404)
   })
 
-  // 8. Root redirect / welcome
+  // 8. Standalone SVG Favicon & Web Pages (/, /init)
+  app.get("/favicon.svg", (c) => {
+    const pageParam = c.req.query("page")
+    const variant: HtdrPageFaviconVariant =
+      pageParam === "settings" || pageParam === "init" ? pageParam : "library"
+    return c.body(getHtdrLogoSvg(HTDR_FAVICON_COLORS[variant]), 200, {
+      "Content-Type": "image/svg+xml; charset=utf-8",
+    })
+  })
+
+  app.get("/init", (c) => {
+    return c.html(`<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>${HTDR_PAGE_TITLES.init}</title>
+  <link rel="icon" type="image/svg+xml" href="${getHtdrFaviconDataUrl("init")}">
+</head>
+<body>
+</body>
+</html>`)
+  })
+
   app.get("/", (c) => {
     return c.html(`<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8">
-  <title>htdr — Local Document Workspace</title>
+  <title>${HTDR_PAGE_TITLES.library}</title>
+  <link rel="icon" type="image/svg+xml" href="${getHtdrFaviconDataUrl("library")}">
   <style>
     body { font-family: ui-sans-serif, system-ui, sans-serif; max-width: 800px; margin: 40px auto; padding: 0 20px; line-height: 1.6; color: #18181b; }
     h1 { color: #09090b; }
