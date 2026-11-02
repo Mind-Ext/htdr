@@ -517,7 +517,7 @@ test("reader - checkDaemonHealth probes fallback ports and discovers active daem
   globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
     if (url === "http://127.0.0.1:23743/api/health") {
-      return new Response(JSON.stringify({ status: "ok" }), { status: 200 })
+      return new Response(JSON.stringify({ status: "ok", service: "htdr" }), { status: 200 })
     }
     throw new Error("Connection refused")
   })

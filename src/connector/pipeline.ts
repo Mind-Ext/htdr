@@ -17,8 +17,19 @@ import type {
   PreflightRequest,
   PreflightResponse,
 } from "../shared/types.ts"
+import { DEFAULT_DAEMON_URL, discoverActiveDaemon, probeDaemon } from "../shared/ports.ts"
 
-export const DEFAULT_DAEMON_URL = "http://127.0.0.1:23742"
+export { DEFAULT_DAEMON_URL }
+
+let cachedDaemonUrl: string | null = null
+
+export function getCachedDaemonUrl(): string | null {
+  return cachedDaemonUrl
+}
+
+export function setCachedDaemonUrl(url: string | null): void {
+  cachedDaemonUrl = url
+}
 
 /**
  * Runs tasks with a specified concurrency limit.
@@ -131,9 +142,35 @@ export async function captureAndIngest(options?: CaptureOptions): Promise<Ingest
   const doc = options?.doc || document
   const url =
     options?.url || (typeof globalThis !== "undefined" ? globalThis.location?.href || "" : "")
-  const daemonUrl = options?.daemonUrl || DEFAULT_DAEMON_URL
   const gmXhr = options?.gmXhr
   const fetchFn = options?.fetchFn
+  let daemonUrl = options?.daemonUrl
+  if (!daemonUrl) {
+    if (cachedDaemonUrl) {
+      try {
+        const parsed = new URL(cachedDaemonUrl)
+        const port = parsed.port
+          ? Number.parseInt(parsed.port, 10)
+          : parsed.protocol === "https:"
+            ? 443
+            : 80
+        const probe = await probeDaemon(parsed.hostname, port, { gmXhr, fetchFn, timeoutMs: 300 })
+        if (probe) {
+          daemonUrl = probe.url
+        }
+      } catch {
+        cachedDaemonUrl = null
+      }
+    }
+
+    if (!daemonUrl) {
+      const discovered = await discoverActiveDaemon({ gmXhr, fetchFn })
+      daemonUrl = discovered?.url || DEFAULT_DAEMON_URL
+      if (discovered) {
+        cachedDaemonUrl = discovered.url
+      }
+    }
+  }
   const onProgress = options?.onProgress
   const autoRedirect = options?.autoRedirect !== false
 

@@ -1,6 +1,8 @@
+import { resolve } from "node:path"
 import { parseArgs } from "node:util"
-import { DEFAULT_HOST, DEFAULT_PORT, getDefaultArchiveDir, VERSION } from "./config.ts"
-import { HtdrAlreadyRunningError, probeHtdrInstance, startServer } from "./server.ts"
+import { DEFAULT_HOST, getDefaultArchiveDir, VERSION } from "./config.ts"
+import { HtdrAlreadyRunningError, startServer } from "./server.ts"
+import { discoverActiveDaemon } from "../shared/ports.ts"
 import { injectDocumentFile } from "./ingest.ts"
 import { formatBytes, pruneSharedAssets, type PruneResult } from "./storage_maintenance.ts"
 
@@ -20,7 +22,6 @@ COMMANDS:
   help                      Show this help message
 
 OPTIONS:
-  -p, --port <number>      Port to bind daemon to (default: ${DEFAULT_PORT})
   -H, --host <string>      Host address to bind (default: ${DEFAULT_HOST})
   -d, --archive-dir <path> Root archive directory (default: ~/htdr-library)
   -n, --dry-run            Simulate prune without deleting files (prune only)
@@ -35,7 +36,6 @@ export function parseCliArgs(rawArgs: string[]) {
     allowPositionals: true,
     strict: false,
     options: {
-      port: { type: "string", short: "p", default: String(DEFAULT_PORT) },
       host: { type: "string", short: "H", default: DEFAULT_HOST },
       "archive-dir": { type: "string", short: "d", default: getDefaultArchiveDir() },
       "dry-run": { type: "boolean", short: "n", default: false },
@@ -48,7 +48,6 @@ export function parseCliArgs(rawArgs: string[]) {
   const targetPath = positionals[1] ? String(positionals[1]) : undefined
   const extraArg = positionals[2] ? String(positionals[2]) : undefined
 
-  const portStr = typeof values.port === "string" ? values.port : String(DEFAULT_PORT)
   const hostStr = typeof values.host === "string" ? values.host : DEFAULT_HOST
   const archiveDirStr =
     typeof values["archive-dir"] === "string" ? values["archive-dir"] : getDefaultArchiveDir()
@@ -57,7 +56,6 @@ export function parseCliArgs(rawArgs: string[]) {
     command,
     targetPath,
     extraArg,
-    port: parseInt(portStr, 10) || DEFAULT_PORT,
     host: hostStr,
     archiveDir: archiveDirStr,
     dryRun: Boolean(values["dry-run"]),
@@ -85,14 +83,24 @@ export async function runCli(rawArgs: string[] = process.argv.slice(2)): Promise
 
       let res: PruneResult | null = null
 
-      // If local daemon is running, coordinate through its HTTP endpoint
+      // If local daemon is running for this archive, coordinate through its HTTP endpoint
       try {
-        const daemonInfo = await probeHtdrInstance(args.host, args.port)
+        const targetArchiveDir = resolve(args.archiveDir)
+        const daemonInfo = await discoverActiveDaemon({
+          host: args.host,
+          archiveDir: targetArchiveDir,
+          matchArchiveDir: (cand, tgt) =>
+            cand && tgt ? resolve(cand) === resolve(tgt) : cand === tgt,
+        })
         if (daemonInfo) {
           const pruneRes = await fetch(`${daemonInfo.url}/api/prune`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ dryRun: args.dryRun, confirm: !args.dryRun }),
+            body: JSON.stringify({
+              dryRun: args.dryRun,
+              confirm: !args.dryRun,
+              archiveDir: targetArchiveDir,
+            }),
           })
           if (pruneRes.status === 409) {
             console.error(
@@ -168,7 +176,6 @@ export async function runCli(rawArgs: string[] = process.argv.slice(2)): Promise
   if (args.command === "serve") {
     try {
       await startServer({
-        port: args.port,
         host: args.host,
         archiveDir: args.archiveDir,
       })

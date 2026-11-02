@@ -2,29 +2,14 @@
  * Types and contracts for the htdr browser connector.
  */
 
+import type {
+  GMXmlHttpRequestFunction,
+  GMXmlHttpRequestOptions,
+  GMXmlHttpRequestResponse,
+} from "../shared/ports.ts"
 import type { PreflightAssetManifestItem } from "../shared/types.ts"
 
-export interface GMXmlHttpRequestResponse {
-  status: number
-  statusText: string
-  responseHeaders: string
-  response: unknown
-  responseText: string
-}
-
-export interface GMXmlHttpRequestOptions {
-  method: "GET" | "POST" | "HEAD"
-  url: string
-  headers?: Record<string, string>
-  data?: string | FormData | Blob
-  responseType?: "text" | "arraybuffer" | "blob" | "json"
-  timeout?: number
-  onload?: (response: GMXmlHttpRequestResponse) => void
-  onerror?: (error: unknown) => void
-  ontimeout?: () => void
-}
-
-export type GMXmlHttpRequestFunction = (options: GMXmlHttpRequestOptions) => void
+export type { GMXmlHttpRequestFunction, GMXmlHttpRequestOptions, GMXmlHttpRequestResponse }
 
 export type GMRegisterMenuCommandFunction = (
   name: string,

@@ -334,6 +334,17 @@ test("api - /api/prune origin verification, body validation, and ingest concurre
     const invalidApp = createApp({ archiveDir: join(tmpDir, "invalid-dir") })
     const badGet = await invalidApp.request("http://localhost/api/prune")
     expect(badGet.status).toStrictEqual(400)
+
+    // 8. POST /api/prune with mismatched archiveDir returns 400
+    const mismatchPost = await app.request("http://localhost/api/prune", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirm: true, archiveDir: "/tmp/some-other-library" }),
+    })
+    expect(mismatchPost.status).toStrictEqual(400)
+    const mismatchData = (await mismatchPost.json()) as { ok: boolean; error: string }
+    expect(mismatchData.ok).toStrictEqual(false)
+    expect(mismatchData.error).toContain("Daemon is serving archive")
   } finally {
     await rm(tmpDir, { recursive: true, force: true })
   }

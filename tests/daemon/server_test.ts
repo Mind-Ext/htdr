@@ -328,8 +328,11 @@ test("server - runCli exits with 0 and prints notice when htdr is already runnin
       res.end()
     }
   })
+
+  // Bind to an isolated ephemeral port using test seam
   await new Promise<void>((resolve) => htdrServer.listen(0, "127.0.0.1", () => resolve()))
-  const htdrPort = (htdrServer.address() as AddressInfo).port
+  const boundPort = (htdrServer.address() as AddressInfo).port
+  process.env.HTDR_PORT_BASE = String(boundPort)
 
   const loggedMessages: string[] = []
   const logSpy = vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => {
@@ -343,12 +346,11 @@ test("server - runCli exits with 0 and prints notice when htdr is already runnin
 
   try {
     // Pass -d tmpDir to ensure we never touch the developer's default library directory
-    await expect(
-      runCli(["serve", "-p", String(htdrPort), "-H", "127.0.0.1", "-d", tmpDir]),
-    ).rejects.toThrow("EXIT_0")
+    await expect(runCli(["serve", "-H", "127.0.0.1", "-d", tmpDir])).rejects.toThrow("EXIT_0")
     expect(exitCode).toStrictEqual(0)
-    expect(loggedMessages).toContain(`htdr is already running on http://127.0.0.1:${htdrPort}`)
+    expect(loggedMessages).toContain(`htdr is already running on http://127.0.0.1:${boundPort}`)
   } finally {
+    delete process.env.HTDR_PORT_BASE
     logSpy.mockRestore()
     exitSpy.mockRestore()
     await rm(tmpDir, { recursive: true, force: true })

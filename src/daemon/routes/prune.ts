@@ -1,3 +1,4 @@
+import { resolve } from "node:path"
 import { Hono } from "hono"
 import {
   collectStorageStats,
@@ -94,7 +95,7 @@ export function createPruneRouter(
 
     let dryRun = false
     try {
-      const body = await c.req.json<{ dryRun?: boolean; confirm?: boolean }>()
+      const body = await c.req.json<{ dryRun?: boolean; confirm?: boolean; archiveDir?: string }>()
       if (!body || typeof body !== "object") {
         return c.json(
           {
@@ -103,6 +104,20 @@ export function createPruneRouter(
           },
           400,
         )
+      }
+
+      if (body.archiveDir) {
+        const currentArchive = resolve(getArchiveDir())
+        const requestedArchive = resolve(body.archiveDir)
+        if (currentArchive !== requestedArchive) {
+          return c.json(
+            {
+              ok: false,
+              error: `Daemon is serving archive ${currentArchive}, but prune was requested for ${requestedArchive}`,
+            },
+            400,
+          )
+        }
       }
 
       if (body.dryRun === true) {

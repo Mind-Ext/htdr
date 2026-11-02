@@ -55,21 +55,11 @@ test("config - getDefaultArchiveDir respects env var", () => {
 test("cli - args parser defaults and flags", () => {
   const defaultArgs = parseCliArgs([])
   expect(defaultArgs.command).toStrictEqual("serve")
-  expect(defaultArgs.port).toStrictEqual(23742)
   expect(defaultArgs.host).toStrictEqual("127.0.0.1")
   expect(defaultArgs.help).toStrictEqual(false)
 
-  const customArgs = parseCliArgs([
-    "serve",
-    "-p",
-    "9000",
-    "-H",
-    "0.0.0.0",
-    "-d",
-    "/tmp/test-archive",
-  ])
+  const customArgs = parseCliArgs(["serve", "-H", "0.0.0.0", "-d", "/tmp/test-archive"])
   expect(customArgs.command).toStrictEqual("serve")
-  expect(customArgs.port).toStrictEqual(9000)
   expect(customArgs.host).toStrictEqual("0.0.0.0")
   expect(customArgs.archiveDir).toStrictEqual("/tmp/test-archive")
 

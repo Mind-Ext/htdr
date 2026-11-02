@@ -7,11 +7,7 @@ import { fileURLToPath } from "node:url"
  */
 export const VERSION = "0.1.0"
 
-/**
- * Default networking constants
- */
-export const DEFAULT_PORT = 23742
-export const DEFAULT_HOST = "127.0.0.1"
+export { DEFAULT_PORT, PORT_SCAN_RANGE, DEFAULT_HOST, DEFAULT_DAEMON_URL } from "../shared/ports.ts"
 
 /**
  * Standard archive layout constants

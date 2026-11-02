@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { expect, test } from "vitest"
 import { Window } from "happy-dom"
 import { createApp } from "../../src/daemon/server.ts"
-import { captureAndIngest } from "../../src/connector/pipeline.ts"
+import { captureAndIngest, setCachedDaemonUrl } from "../../src/connector/pipeline.ts"
 import type { IngestSuccessResponse } from "../../src/shared/types.ts"
 
 test("connector pipeline - end-to-end capture and ingest into real daemon", async () => {
@@ -417,5 +417,84 @@ test("connector pipeline - Tier 1 arXiv E2E: recursive @import layer(), whitelis
     expect(visited.size >= 9).toStrictEqual(true)
   } finally {
     await rm(tmpDir, { recursive: true, force: true })
+  }
+})
+
+test("connector pipeline - auto-discovers active daemon on shifted fallback port", async () => {
+  const window = new Window()
+  const doc = window.document
+  doc.head.innerHTML = "<title>Test Paper</title>"
+  doc.body.innerHTML = "<article><h1>Test Paper</h1></article>"
+
+  const requestedUrls: string[] = []
+
+  const mockFetch: typeof fetch = async (input: RequestInfo | URL, _init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+    requestedUrls.push(url)
+
+    // Port 23742 is offline
+    if (url === "http://127.0.0.1:23742/api/health") {
+      throw new Error("Connection refused")
+    }
+
+    // Port 23743 has active htdr daemon
+    if (url === "http://127.0.0.1:23743/api/health") {
+      return new Response(JSON.stringify({ status: "ok", service: "htdr", archiveDir: "/tmp" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    }
+
+    if (url === "http://127.0.0.1:23743/api/preflight") {
+      return new Response(JSON.stringify({ missingHashes: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    }
+
+    if (url === "http://127.0.0.1:23743/api/ingest") {
+      return new Response(
+        JSON.stringify({ success: true, docId: "doc_test_123", readerUrl: "/read/doc_test_123/" }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      )
+    }
+
+    if (url.endsWith("/api/health")) {
+      return new Response("Not found", { status: 404 })
+    }
+
+    return new Response(new Uint8Array(0), { status: 200 })
+  }
+
+  setCachedDaemonUrl(null)
+  try {
+    const res = await captureAndIngest({
+      doc: doc as unknown as Document,
+      url: "https://example.com/paper.html",
+      fetchFn: mockFetch,
+      autoRedirect: false,
+    })
+
+    expect(res.success).toStrictEqual(true)
+    expect(res.docId).toStrictEqual("doc_test_123")
+    expect(requestedUrls).toContain("http://127.0.0.1:23743/api/preflight")
+    expect(requestedUrls).toContain("http://127.0.0.1:23743/api/ingest")
+
+    // Second capture verifies cached daemon URL probe without rescan
+    const secondReqs: string[] = []
+    await captureAndIngest({
+      doc: doc as unknown as Document,
+      url: "https://example.com/paper2.html",
+      fetchFn: async (input: RequestInfo | URL, init?: RequestInit) => {
+        const u = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+        secondReqs.push(u)
+        return mockFetch(input, init)
+      },
+      autoRedirect: false,
+    })
+    const healthProbes = secondReqs.filter((u) => u.endsWith("/api/health"))
+    expect(healthProbes).toStrictEqual(["http://127.0.0.1:23743/api/health"])
+  } finally {
+    setCachedDaemonUrl(null)
   }
 })
