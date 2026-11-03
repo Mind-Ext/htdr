@@ -172,21 +172,23 @@ export function buildWelcomeSampleHtml(): string {
   <style>
     :root {
       color-scheme: light dark;
-      --paper-bg: #f8f9fa;
+      --paper-bg: #faf9f8;
       --paper-surface: #ffffff;
-      --paper-text: #212529;
-      --paper-muted: #495057;
-      --paper-border: #dee2e6;
-      --paper-code-bg: #f1f3f5;
+      --paper-text: #24201e;
+      --paper-muted: #5c5552;
+      --paper-border: #dcd7d3;
+      --paper-code-bg: #f3f1ef;
+      --paper-accent-border: #96867e;
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --paper-bg: #141517;
-        --paper-surface: #1e2124;
-        --paper-text: #f8f9fa;
-        --paper-muted: #ced4da;
-        --paper-border: #343a40;
-        --paper-code-bg: #2b3035;
+        --paper-bg: #161413;
+        --paper-surface: #24201f;
+        --paper-text: #f3f0ee;
+        --paper-muted: #b8ada7;
+        --paper-border: #3a3431;
+        --paper-code-bg: #2e2927;
+        --paper-accent-border: #c4b5ad;
       }
     }
     body {
@@ -232,7 +234,7 @@ export function buildWelcomeSampleHtml(): string {
     }
     .abstract {
       background: var(--paper-code-bg);
-      border-left: 3px solid #74b816;
+      border-left: 3px solid var(--paper-accent-border);
       padding: 14px 18px;
       border-radius: 4px;
       margin-bottom: 28px;

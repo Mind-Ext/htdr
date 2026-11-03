@@ -142,6 +142,26 @@ export const DESIGN_TOKENS_CSS = `
   --oc-red-8: #e03131;
   --oc-red-9: #c92a2a;
 
+  /* Warm Taupe Scale (htdr custom warm archival neutrals & earthy accent) */
+  --htdr-taupe-50: #faf9f8;
+  --htdr-taupe-100: #f3f1ef;
+  --htdr-taupe-200: #eae6e3;
+  --htdr-taupe-250: #d5c8c1;
+  --htdr-taupe-300: #dcd7d3;
+  --htdr-taupe-350: #c4b5ad;
+  --htdr-taupe-400: #b5a49b;
+  --htdr-taupe-450: #b8ada7;
+  --htdr-taupe-500: #96867e;
+  --htdr-taupe-550: #8c807a;
+  --htdr-taupe-600: #7a726e;
+  --htdr-taupe-650: #7d6e67;
+  --htdr-taupe-700: #5c5552;
+  --htdr-taupe-750: #3a3431;
+  --htdr-taupe-800: #2e2927;
+  --htdr-taupe-900: #24201e;
+  --htdr-taupe-925: #1b1817;
+  --htdr-taupe-950: #161413;
+
   /* Typography & Compact Spacing Scale (4px base) */
   --htdr-font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --htdr-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -167,29 +187,29 @@ export const DESIGN_TOKENS_CSS = `
 
   /* --- Semantic Theme Tokens: Light Mode (Default) --- */
   color-scheme: light;
-  --htdr-bg-canvas: var(--oc-gray-0);
-  --htdr-bg-overlay: rgba(255, 255, 255, 0.96);
+  --htdr-bg-canvas: var(--htdr-taupe-50);
+  --htdr-bg-overlay: rgba(250, 249, 248, 0.96);
   --htdr-bg-surface: var(--oc-white);
-  --htdr-bg-subtle: var(--oc-gray-1);
-  --htdr-bg-surface-hover: var(--oc-gray-1);
-  --htdr-border: var(--oc-gray-3);
-  --htdr-shadow-sm: 0 2px 8px rgba(33, 37, 41, 0.1), 0 1px 2px rgba(33, 37, 41, 0.06);
-  --htdr-shadow-md: 0 8px 24px rgba(33, 37, 41, 0.14), 0 2px 6px rgba(33, 37, 41, 0.08);
-  --htdr-shadow-drawer: -2px 0 12px rgba(33, 37, 41, 0.1);
+  --htdr-bg-subtle: var(--htdr-taupe-100);
+  --htdr-bg-surface-hover: var(--htdr-taupe-200);
+  --htdr-border: var(--htdr-taupe-300);
+  --htdr-shadow-sm: 0 2px 8px rgba(36, 32, 30, 0.1), 0 1px 2px rgba(36, 32, 30, 0.06);
+  --htdr-shadow-md: 0 8px 24px rgba(36, 32, 30, 0.14), 0 2px 6px rgba(36, 32, 30, 0.08);
+  --htdr-shadow-drawer: -2px 0 12px rgba(36, 32, 30, 0.1);
 
   /* Text Hierarchy (WCAG AA >= 4.5:1 verified against surfaces) */
-  --htdr-text-primary: var(--oc-gray-9);
-  --htdr-text-muted: var(--oc-gray-7);
-  --htdr-text-dim: #6c757d;
+  --htdr-text-primary: var(--htdr-taupe-900);
+  --htdr-text-muted: var(--htdr-taupe-700);
+  --htdr-text-dim: var(--htdr-taupe-600);
 
-  /* Actions & Status (oc-lime brand accent, oc-blue hyperlinks, oc-green success) */
-  --htdr-accent-primary: var(--oc-lime-5);
-  --htdr-accent-hover: var(--oc-lime-6);
-  --htdr-accent-text: var(--oc-dark-canvas);
-  --htdr-accent-border: var(--oc-lime-7);
-  --htdr-accent-subtle: rgba(116, 184, 22, 0.14);
+  /* Actions & Status (htdr-taupe earthy accent, oc-blue hyperlinks, oc-green success) */
+  --htdr-accent-primary: var(--htdr-taupe-350);
+  --htdr-accent-hover: var(--htdr-taupe-400);
+  --htdr-accent-text: var(--htdr-taupe-925);
+  --htdr-accent-border: var(--htdr-taupe-500);
+  --htdr-accent-subtle: rgba(150, 134, 126, 0.16);
   --htdr-link: var(--oc-blue-8);
-  --htdr-focus-ring: var(--oc-lime-7);
+  --htdr-focus-ring: var(--htdr-taupe-650);
 
   --htdr-status-success: var(--oc-green-8);
   --htdr-status-warning: var(--oc-orange-8);
@@ -201,27 +221,27 @@ export const DESIGN_TOKENS_CSS = `
   :root:not([data-theme="light"]),
   :host(:not([data-theme="light"])) {
     color-scheme: dark;
-    --htdr-bg-canvas: var(--oc-dark-canvas);
-    --htdr-bg-overlay: rgba(33, 37, 41, 0.96);
-    --htdr-bg-surface: #2b3035;
-    --htdr-bg-subtle: var(--oc-gray-8);
-    --htdr-bg-surface-hover: var(--oc-gray-8);
-    --htdr-border: rgba(255, 255, 255, 0.14);
+    --htdr-bg-canvas: var(--htdr-taupe-950);
+    --htdr-bg-overlay: rgba(36, 32, 31, 0.96);
+    --htdr-bg-surface: #24201f;
+    --htdr-bg-subtle: var(--htdr-taupe-800);
+    --htdr-bg-surface-hover: var(--htdr-taupe-750);
+    --htdr-border: rgba(232, 227, 223, 0.14);
     --htdr-shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.32);
     --htdr-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.42);
     --htdr-shadow-drawer: -2px 0 12px rgba(0, 0, 0, 0.28);
 
-    --htdr-text-primary: var(--oc-gray-0);
-    --htdr-text-muted: var(--oc-gray-4);
-    --htdr-text-dim: var(--oc-gray-5);
+    --htdr-text-primary: #f3f0ee;
+    --htdr-text-muted: var(--htdr-taupe-450);
+    --htdr-text-dim: var(--htdr-taupe-550);
 
-    --htdr-accent-primary: var(--oc-lime-5);
-    --htdr-accent-hover: var(--oc-lime-4);
-    --htdr-accent-text: var(--oc-dark-canvas);
+    --htdr-accent-primary: var(--htdr-taupe-350);
+    --htdr-accent-hover: var(--htdr-taupe-250);
+    --htdr-accent-text: var(--htdr-taupe-925);
     --htdr-accent-border: transparent;
-    --htdr-accent-subtle: rgba(148, 216, 45, 0.16);
+    --htdr-accent-subtle: rgba(196, 181, 173, 0.16);
     --htdr-link: var(--oc-blue-4);
-    --htdr-focus-ring: var(--oc-lime-5);
+    --htdr-focus-ring: var(--htdr-taupe-450);
 
     --htdr-status-success: var(--oc-green-5);
     --htdr-status-warning: var(--oc-yellow-5);
@@ -233,27 +253,27 @@ export const DESIGN_TOKENS_CSS = `
 :root[data-theme="dark"],
 :host([data-theme="dark"]) {
   color-scheme: dark;
-  --htdr-bg-canvas: var(--oc-dark-canvas);
-  --htdr-bg-overlay: rgba(33, 37, 41, 0.96);
-  --htdr-bg-surface: #2b3035;
-  --htdr-bg-subtle: var(--oc-gray-8);
-  --htdr-bg-surface-hover: var(--oc-gray-8);
-  --htdr-border: rgba(255, 255, 255, 0.14);
+  --htdr-bg-canvas: var(--htdr-taupe-950);
+  --htdr-bg-overlay: rgba(36, 32, 31, 0.96);
+  --htdr-bg-surface: #24201f;
+  --htdr-bg-subtle: var(--htdr-taupe-800);
+  --htdr-bg-surface-hover: var(--htdr-taupe-750);
+  --htdr-border: rgba(232, 227, 223, 0.14);
   --htdr-shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.32);
   --htdr-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.42);
   --htdr-shadow-drawer: -2px 0 12px rgba(0, 0, 0, 0.28);
 
-  --htdr-text-primary: var(--oc-gray-0);
-  --htdr-text-muted: var(--oc-gray-4);
-  --htdr-text-dim: var(--oc-gray-5);
+  --htdr-text-primary: #f3f0ee;
+  --htdr-text-muted: var(--htdr-taupe-450);
+  --htdr-text-dim: var(--htdr-taupe-550);
 
-  --htdr-accent-primary: var(--oc-lime-5);
-  --htdr-accent-hover: var(--oc-lime-4);
-  --htdr-accent-text: var(--oc-dark-canvas);
+  --htdr-accent-primary: var(--htdr-taupe-350);
+  --htdr-accent-hover: var(--htdr-taupe-250);
+  --htdr-accent-text: var(--htdr-taupe-925);
   --htdr-accent-border: transparent;
-  --htdr-accent-subtle: rgba(148, 216, 45, 0.16);
+  --htdr-accent-subtle: rgba(196, 181, 173, 0.16);
   --htdr-link: var(--oc-blue-4);
-  --htdr-focus-ring: var(--oc-lime-5);
+  --htdr-focus-ring: var(--htdr-taupe-450);
 
   --htdr-status-success: var(--oc-green-5);
   --htdr-status-warning: var(--oc-yellow-5);
