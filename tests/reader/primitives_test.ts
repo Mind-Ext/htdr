@@ -9,6 +9,7 @@ import {
   SearchInput,
   ThemeToggle,
 } from "../../src/ui/primitives.tsx"
+import { DESIGN_TOKENS_CSS } from "../../src/ui/tokens.ts"
 
 test("primitives - renderThemeToggleHtml produces accessible icon-only 3-way slider", () => {
   const htmlSystem = renderThemeToggleHtml({ currentTheme: "system" })
@@ -98,4 +99,17 @@ test("primitives - Button, IconButton, Badge, SearchInput render standard classe
 
   render(null, container)
   container.remove()
+})
+
+test("primitives - DESIGN_TOKENS_CSS defines typography scale variables", () => {
+  expect(DESIGN_TOKENS_CSS).toContain("--htdr-font-size-2xs: 11px;")
+  expect(DESIGN_TOKENS_CSS).toContain("--htdr-font-size-xs: 12px;")
+  expect(DESIGN_TOKENS_CSS).toContain("--htdr-font-size-code: 12.5px;")
+  expect(DESIGN_TOKENS_CSS).toContain("--htdr-font-size-sm: 13px;")
+  expect(DESIGN_TOKENS_CSS).toContain("--htdr-font-size-base: 14px;")
+  expect(DESIGN_TOKENS_CSS).toContain("--htdr-font-size-md: 16px;")
+  expect(DESIGN_TOKENS_CSS).toContain("--htdr-font-size-lg: 18px;")
+  expect(DESIGN_TOKENS_CSS).toContain("--htdr-font-size-xl: 20px;")
+  expect(DESIGN_TOKENS_CSS).toContain("--htdr-font-size-2xl: 24px;")
+  expect(DESIGN_TOKENS_CSS).toContain("--htdr-line-height-base: 1.55;")
 })

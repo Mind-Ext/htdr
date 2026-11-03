@@ -1,7 +1,18 @@
 import { readdir, readFile, stat, writeFile } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 import type { HtdrData, W3CAnnotation } from "../shared/types.ts"
-import { getHtdrFaviconDataUrl, HTDR_PAGE_TITLES, renderThemeToggleHtml } from "../ui/icons.ts"
+import {
+  BOOK_OPEN_TEXT_ICON_SVG,
+  CHECK_ICON_SVG,
+  DOWNLOAD_ICON_SVG,
+  FOLDER_OPEN_ICON_SVG,
+  FOLDER_SEARCH_ICON_SVG,
+  getHtdrFaviconDataUrl,
+  HTDR_PAGE_TITLES,
+  renderThemeToggleHtml,
+  SCROLL_TEXT_ICON_SVG,
+  SQUARE_ARROW_OUT_UP_RIGHT_ICON_SVG,
+} from "../ui/icons.ts"
 import {
   A11Y_BASELINE_CSS,
   DESIGN_TOKENS_CSS,
@@ -53,7 +64,7 @@ export interface InitResult {
 
 export interface RenderInitPageOptions {
   archiveDir: string
-  serverUrl: string
+  serverUrl?: string
   initialized: boolean
   sampleAvailable: boolean
   theme?: ThemeMode
@@ -532,7 +543,6 @@ export async function renderInitPageHtml(options: RenderInitPageOptions): Promis
 
   const faviconDataUrl = getHtdrFaviconDataUrl("init")
   const safeArchiveDir = escapeHtml(options.archiveDir)
-  const safeServerUrl = escapeHtml(options.serverUrl)
   const userscriptPath = `/static/${HTDR_CONNECTOR_USERSCRIPT_NAME}`
   const sampleReadPath = `/read/${WELCOME_DOC_ID}/`
 
@@ -553,8 +563,8 @@ body {
   background: var(--htdr-bg-canvas);
   color: var(--htdr-text-primary);
   font-family: var(--htdr-font-sans);
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: var(--htdr-font-size-base);
+  line-height: var(--htdr-line-height-base);
   min-height: 100vh;
 }
 
@@ -570,7 +580,7 @@ body {
   align-items: center;
   justify-content: space-between;
   padding-bottom: 16px;
-  margin-bottom: 20px;
+  margin-bottom: 28px;
   border-bottom: 1px solid var(--htdr-border);
 }
 
@@ -581,7 +591,7 @@ body {
 }
 
 .htdr-brand-title {
-  font-size: 18px;
+  font-size: var(--htdr-font-size-xl);
   font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--htdr-text-primary);
@@ -589,37 +599,13 @@ body {
 
 .htdr-version-text {
   font-family: var(--htdr-font-mono);
-  font-size: 12px;
+  font-size: var(--htdr-font-size-xs);
   color: var(--htdr-text-dim);
-}
-
-/* Server Status Strip - natural line */
-.htdr-status-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 28px;
-  color: var(--htdr-text-muted);
-  font-size: 12.5px;
-}
-
-.htdr-status-indicator {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.htdr-status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--htdr-status-success);
-  flex-shrink: 0;
 }
 
 .htdr-mono-code {
   font-family: var(--htdr-font-mono);
-  font-size: 12px;
+  font-size: var(--htdr-font-size-code);
   background: var(--htdr-bg-subtle);
   color: var(--htdr-text-primary);
   padding: 2px 6px;
@@ -641,7 +627,7 @@ body {
 }
 
 .htdr-section-title {
-  font-size: 15px;
+  font-size: var(--htdr-font-size-md);
   font-weight: 600;
   margin: 0 0 6px;
   color: var(--htdr-text-primary);
@@ -650,8 +636,8 @@ body {
 .htdr-section-desc {
   color: var(--htdr-text-muted);
   margin: 0 0 14px;
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: var(--htdr-font-size-base);
+  line-height: var(--htdr-line-height-base);
 }
 
 /* Standardized Form Control Heights */
@@ -666,6 +652,7 @@ body {
   align-items: center;
   justify-content: center;
   gap: 5px;
+  font-size: var(--htdr-font-size-sm);
 }
 
 /* Folder Picker Row */
@@ -679,7 +666,7 @@ body {
 .htdr-folder-input {
   flex: 1 1 280px;
   font-family: var(--htdr-font-mono);
-  font-size: 12.5px;
+  font-size: var(--htdr-font-size-sm);
 }
 
 .htdr-init-feedback {
@@ -689,7 +676,7 @@ body {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: var(--htdr-font-size-sm);
 }
 
 .htdr-status-text-ready {
@@ -706,14 +693,16 @@ body {
   margin: 0 0 16px;
   padding-left: 20px;
   color: var(--htdr-text-primary);
-  line-height: 1.6;
+  font-size: var(--htdr-font-size-base);
+  line-height: var(--htdr-line-height-relaxed);
 }
 
 .htdr-steps-list li {
   margin-bottom: 6px;
 }
 
-.htdr-steps-list a {
+.htdr-steps-list a,
+.htdr-section-desc a {
   color: var(--htdr-link);
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -737,14 +726,6 @@ body {
       ${renderThemeToggleHtml({ currentTheme: theme })}
     </header>
 
-    <!-- Server Running Status Line -->
-    <section class="htdr-status-bar" role="status" aria-live="polite">
-      <div class="htdr-status-indicator">
-        <span class="htdr-status-dot" aria-hidden="true"></span>
-        <span>Server running at <code class="htdr-mono-code" id="htdr-server-url">${safeServerUrl}</code></span>
-      </div>
-    </section>
-
     <main>
       <!-- 1. Library Folder Setup -->
       <section class="htdr-section" aria-labelledby="htdr-step-folder">
@@ -764,11 +745,15 @@ body {
             spellcheck="false"
           />
           <button type="button" id="htdr-browse-btn" class="htdr-btn htdr-btn-secondary" title="Choose folder using native file dialog">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg>
+            ${FOLDER_SEARCH_ICON_SVG}
             Browse…
           </button>
-          <button type="button" id="htdr-init-btn" class="htdr-btn htdr-btn-primary">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+          <button
+            type="button"
+            id="htdr-init-btn"
+            class="htdr-btn ${options.initialized ? "htdr-btn-secondary" : "htdr-btn-primary"}"
+          >
+            ${CHECK_ICON_SVG}
             <span id="htdr-init-btn-label">${options.initialized ? "Confirm" : "Initialize"}</span>
           </button>
         </div>
@@ -793,7 +778,7 @@ body {
             class="htdr-btn htdr-btn-secondary"
             ${options.initialized ? "" : "hidden"}
           >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg>
+            ${FOLDER_OPEN_ICON_SVG}
             Open Folder
           </button>
         </div>
@@ -826,7 +811,7 @@ body {
             href="${userscriptPath}"
             class="htdr-btn htdr-btn-primary"
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+            ${DOWNLOAD_ICON_SVG}
             Install Connector Userscript
           </a>
         </div>
@@ -845,13 +830,10 @@ body {
           <a
             id="htdr-sample-btn"
             href="${sampleReadPath}"
-            class="htdr-btn htdr-btn-primary"
+            class="htdr-btn htdr-btn-secondary"
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>
+            ${SCROLL_TEXT_ICON_SVG}
             Open Sample Paper
-          </a>
-          <a href="/" class="htdr-btn htdr-btn-secondary">
-            Go to Library
           </a>
         </div>
       </section>
@@ -862,19 +844,48 @@ body {
           4. Capture web papers
         </h2>
         <p class="htdr-section-desc">
-          Navigate to any web paper or article (such as HTML papers on <code class="htdr-mono-code">arxiv.org/html/...</code>, blog posts, or documentation). The htdr connector displays a floating <strong>Save</strong> button in the bottom-right corner — click it to capture the article into your library in one click.
+          Navigate to any web paper or article. The htdr connector displays a floating <strong>Save</strong> button in the bottom-right corner — click it to capture the article into your library in one click.
         </p>
+        <p class="htdr-section-desc">
+          Try capturing a real arXiv HTML paper:
+          <br>
+          <a href="https://arxiv.org/html/2402.08954v1" target="_blank" rel="noopener noreferrer">
+            arXiv:2402.08954v1 — <em>HTML papers on arXiv — why it is important, and how we made it happen</em>
+          </a>
+        </p>
+        <div class="htdr-cta-row">
+          <a
+            href="https://arxiv.org/html/2402.08954v1"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="htdr-btn htdr-btn-secondary"
+          >
+            ${SQUARE_ARROW_OUT_UP_RIGHT_ICON_SVG}
+            Open Example: arXiv:2402.08954v1
+          </a>
+        </div>
+      </section>
+
+      <!-- 5. Explore Library -->
+      <section class="htdr-section" aria-labelledby="htdr-step-library">
+        <h2 class="htdr-section-title" id="htdr-step-library">
+          5. Explore your library
+        </h2>
+        <p class="htdr-section-desc">
+          Browse your archived collection, search titles and authors, and revisit saved notes anytime at the root URL while the daemon is running.
+        </p>
+        <div class="htdr-cta-row">
+          <a href="/" class="htdr-btn htdr-btn-secondary">
+            ${BOOK_OPEN_TEXT_ICON_SVG}
+            Go to Library
+          </a>
+        </div>
       </section>
     </main>
   </div>
 
   <script>
     (function () {
-      const serverUrlEl = document.getElementById("htdr-server-url");
-      if (serverUrlEl && window.location && window.location.origin && window.location.origin !== "null") {
-        serverUrlEl.textContent = window.location.origin;
-      }
-
       const dirInput = document.getElementById("htdr-archive-dir-input");
       const browseBtn = document.getElementById("htdr-browse-btn");
       const initBtn = document.getElementById("htdr-init-btn");
@@ -988,6 +999,10 @@ body {
           activeArchiveDir = data.archiveDir;
           if (dirInput) dirInput.value = data.archiveDir;
           if (initBtnLabel) initBtnLabel.textContent = "Confirm";
+          if (initBtn) {
+            initBtn.classList.remove("htdr-btn-primary");
+            initBtn.classList.add("htdr-btn-secondary");
+          }
           setStatus("ready", "✓ Library initialized at " + data.archiveDir, true);
           return data;
         } catch (err) {
@@ -1005,6 +1020,26 @@ body {
       }
 
       if (dirInput) {
+        dirInput.addEventListener("input", function () {
+          const currentVal = dirInput.value.trim();
+          const matchesActive = normalizePath(currentVal) === normalizePath(activeArchiveDir);
+          if (matchesActive && isInitialized) {
+            if (initBtn) {
+              initBtn.classList.remove("htdr-btn-primary");
+              initBtn.classList.add("htdr-btn-secondary");
+            }
+            if (initBtnLabel) initBtnLabel.textContent = "Confirm";
+          } else {
+            if (initBtn) {
+              initBtn.classList.remove("htdr-btn-secondary");
+              initBtn.classList.add("htdr-btn-primary");
+            }
+            if (initBtnLabel) {
+              initBtnLabel.textContent = isInitialized ? "Confirm" : "Initialize";
+            }
+          }
+        });
+
         dirInput.addEventListener("keydown", function (e) {
           if (e.key === "Enter") {
             e.preventDefault();
@@ -1026,6 +1061,7 @@ body {
             const data = await res.json();
             if (data.ok && data.path && dirInput) {
               dirInput.value = data.path;
+              dirInput.dispatchEvent(new Event("input"));
               dirInput.focus();
             } else if (data.unsupported) {
               setStatus("pending", data.error || "Native file dialog unavailable; please type the folder path above.", isInitialized);

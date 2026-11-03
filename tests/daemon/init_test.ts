@@ -181,8 +181,6 @@ test("init - GET /init does not write to disk before confirmation, and POST /api
     expect(pageRes.status).toStrictEqual(200)
     const html = await pageRes.text()
     expect(html).toContain("<title>htdr: init</title>")
-    expect(html).toContain("Server running at")
-    expect(html).toContain("http://127.0.0.1:23742")
     expect(html).toContain('id="htdr-archive-dir-input"')
     expect(html).toContain('id="htdr-browse-btn"')
     expect(html).toContain('id="htdr-install-userscript-link"')
@@ -200,6 +198,37 @@ test("init - GET /init does not write to disk before confirmation, and POST /api
     expect(html).toContain('aria-label="System theme"')
     expect(html).toContain('aria-label="Dark theme"')
     expect(html).toContain("4. Capture web papers")
+    expect(html).toContain("5. Explore your library")
+    // Optional steps 3 & 5 use secondary button styling (no accent color)
+    expect(html).toContain('id="htdr-sample-btn"')
+    expect(html).toContain(
+      'href="/read/htdr_welcome/"\n            class="htdr-btn htdr-btn-secondary"',
+    )
+    expect(html).toContain('<a href="/" class="htdr-btn htdr-btn-secondary">')
+    // Refined icons: scroll-text for sample paper, book-open-text for Go to library, folder-search for browse, square-arrow-out-up-right for link
+    expect(html).toContain("M15 12h-5") // scroll-text path
+    expect(html).toContain("M16 12h2") // book-open-text path
+    expect(html).toContain('cx="18" cy="18"') // folder-search path
+    expect(html).toContain("m21 3-9 9") // square-arrow-out-up-right path
+    // Real example paper in sec 4
+    expect(html).toContain("https://arxiv.org/html/2402.08954v1")
+    expect(html).toContain("arXiv:2402.08954v1")
+    // When uninitialized, confirm/init button is primary
+    expect(html).toContain('id="htdr-init-btn"')
+    expect(html).toContain('class="htdr-btn htdr-btn-primary"')
+    expect(html).toContain('id="htdr-init-btn-label">Initialize</span>')
+
+    // Verify initialized page demotes confirm button to htdr-btn-secondary
+    const { renderInitPageHtml } = await import("../../src/daemon/init.ts")
+    const htmlInit = await renderInitPageHtml({
+      archiveDir: initialCandidateDir,
+      serverUrl: "http://127.0.0.1:23742",
+      initialized: true,
+      sampleAvailable: true,
+    })
+    expect(htmlInit).toContain('id="htdr-init-btn"')
+    expect(htmlInit).toContain('class="htdr-btn htdr-btn-secondary"')
+    expect(htmlInit).toContain('id="htdr-init-btn-label">Confirm</span>')
 
     expect(await isLibraryInitialized(initialCandidateDir)).toStrictEqual(false)
     await expect(stat(initialCandidateDir)).rejects.toThrow()

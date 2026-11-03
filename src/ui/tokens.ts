@@ -166,6 +166,21 @@ export const DESIGN_TOKENS_CSS = `
   --htdr-font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --htdr-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
+  /* Typography Scale */
+  --htdr-font-size-2xs: 11px;
+  --htdr-font-size-xs: 12px;
+  --htdr-font-size-code: 12.5px;
+  --htdr-font-size-sm: 13px;
+  --htdr-font-size-base: 14px;
+  --htdr-font-size-md: 16px;
+  --htdr-font-size-lg: 18px;
+  --htdr-font-size-xl: 20px;
+  --htdr-font-size-2xl: 24px;
+
+  --htdr-line-height-tight: 1.25;
+  --htdr-line-height-base: 1.55;
+  --htdr-line-height-relaxed: 1.6;
+
   --htdr-space-xs: 4px;
   --htdr-space-sm: 6px;
   --htdr-space-md: 10px;
@@ -300,9 +315,9 @@ export const A11Y_BASELINE_CSS = `
 /* Shared Primitive Classes */
 .htdr-btn {
   font-family: var(--htdr-font-sans);
-  font-size: 12px;
+  font-size: var(--htdr-font-size-sm);
   font-weight: 500;
-  line-height: 1.2;
+  line-height: var(--htdr-line-height-tight);
   border-radius: var(--htdr-radius-sm);
   padding: 5px 10px;
   cursor: pointer;
@@ -385,7 +400,7 @@ export const A11Y_BASELINE_CSS = `
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: var(--htdr-font-size-2xs);
   font-family: var(--htdr-font-mono);
   background: var(--htdr-bg-subtle);
   color: var(--htdr-text-muted);
@@ -402,8 +417,8 @@ export const A11Y_BASELINE_CSS = `
   border-radius: var(--htdr-radius-sm);
   padding: 6px 9px;
   font-family: var(--htdr-font-sans);
-  font-size: 13px;
-  line-height: 1.4;
+  font-size: var(--htdr-font-size-sm);
+  line-height: var(--htdr-line-height-tight);
 }
 
 .htdr-input::placeholder {
