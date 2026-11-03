@@ -21,12 +21,20 @@ import {
   probeDaemon,
   type DiscoveredDaemon,
 } from "../shared/ports.ts"
-import { isAddrInUse, openFolderInSystem } from "./fs_util.ts"
+import {
+  isAddrInUse,
+  openFolderInSystem,
+  openUrlInSystem,
+  pickFolderInSystem,
+  type FolderPickResult,
+} from "./fs_util.ts"
 import { createAnnotationsRouter } from "./routes/annotations.ts"
 import { createIngestRouter } from "./routes/ingest.ts"
+import { createInitRouter } from "./routes/init.ts"
 import { createPruneRouter } from "./routes/prune.ts"
 import { cleanupStagingDirectories, IngestionService } from "./ingest_service.ts"
 import { injectAnnotationScript } from "./ingest.ts"
+import { isLibraryInitialized, isSamplePaperPresent, renderInitPageHtml } from "./init.ts"
 import { ensureSharedReaderBundle } from "./cas.ts"
 import {
   getHtdrFaviconDataUrl,
@@ -41,6 +49,10 @@ export interface ServerOptions {
   host?: string
   archiveDir?: string
   openFolder?: (folderPath: string) => Promise<boolean>
+  pickFolder?: (initialDir?: string) => Promise<FolderPickResult>
+  openUrl?: (url: string) => Promise<boolean>
+  openInitOnStart?: boolean
+  openInitOnFirstRun?: boolean
   checkExistingHtdr?: boolean
 }
 
@@ -164,17 +176,33 @@ export function createApp(options?: {
   port?: number
   ingestService?: IngestionService
   openFolder?: (folderPath: string) => Promise<boolean>
+  pickFolder?: (initialDir?: string) => Promise<FolderPickResult>
 }): Hono {
   const app = new Hono()
-  const archiveDir = resolve(options?.archiveDir ?? getDefaultArchiveDir())
+  let archiveDir = resolve(options?.archiveDir ?? getDefaultArchiveDir())
   const openFolder = options?.openFolder ?? openFolderInSystem
-  const ingestService =
+  const pickFolder = options?.pickFolder ?? pickFolderInSystem
+  let ingestService =
     options?.ingestService ??
     new IngestionService({
       archiveDir,
       host: options?.host,
       port: options?.port,
     })
+
+  const setArchiveDir = (newArchiveDir: string) => {
+    const resolvedNext = resolve(newArchiveDir)
+    if (resolvedNext !== archiveDir) {
+      archiveDir = resolvedNext
+      ingestService = new IngestionService({
+        archiveDir: resolvedNext,
+        host: options?.host,
+        port: options?.port,
+      })
+      ensureSharedReaderBundle(resolvedNext, true).catch(() => {})
+      cleanupStagingDirectories(resolvedNext).catch(() => {})
+    }
+  }
 
   // 1. Enable CORS for all routes
   app.use(
@@ -191,19 +219,44 @@ export function createApp(options?: {
     return c.json({ status: "ok", service: "htdr", version: VERSION, archiveDir })
   })
 
-  // 3. Mount Annotations API
+  // 3. Mount Onboarding / Init API (/api/init)
+  app.route(
+    "/api/init",
+    createInitRouter({
+      getArchiveDir: () => archiveDir,
+      setArchiveDir,
+      openFolder,
+      pickFolder,
+      checkOtherDaemon: async (targetDir: string) => {
+        try {
+          const discovered = await discoverActiveDaemon({
+            archiveDir: targetDir,
+            host: options?.host,
+          })
+          if (discovered && discovered.port !== (options?.port ?? DEFAULT_PORT)) {
+            return discovered.port
+          }
+        } catch {
+          // ignore probe error
+        }
+        return null
+      },
+    }),
+  )
+
+  // 4. Mount Annotations API
   app.route(
     "/api/annotations",
     createAnnotationsRouter(() => archiveDir),
   )
 
-  // 4. Mount Ingestion API (/api/preflight, /api/ingest)
+  // 5. Mount Ingestion API (/api/preflight, /api/ingest)
   app.route(
     "/api",
     createIngestRouter(() => ingestService),
   )
 
-  // 5. Mount Prune API (/api/prune)
+  // 6. Mount Prune API (/api/prune)
   app.route(
     "/api/prune",
     createPruneRouter(
@@ -212,7 +265,7 @@ export function createApp(options?: {
     ),
   )
 
-  // 6. Mount Library folder opening API (/api/library/:docId/open)
+  // 7. Mount Library folder opening API (/api/library/:docId/open)
   app.post("/api/library/:docId/open", async (c) => {
     const docId = c.req.param("docId")
     const docDir = getDocumentDir(archiveDir, docId)
@@ -223,7 +276,7 @@ export function createApp(options?: {
     return c.json({ ok: true, path: docDir })
   })
 
-  // 6. Serve internal static assets (/static/*)
+  // 8. Serve internal static assets (/static/*)
   const staticFilesRoot = resolveDistDir()
 
   app.get("/static/*", async (c) => {
@@ -233,7 +286,7 @@ export function createApp(options?: {
     return res ?? c.text("Not Found", 404)
   })
 
-  // 6. Dynamic HTML injection & static serving for archived documents (/read/*)
+  // 9. Dynamic HTML injection & static serving for archived documents (/read/*)
   app.get("/read/:docId", (c) => {
     const docId = c.req.param("docId")
     return c.redirect(`/read/${docId}/`, 301)
@@ -267,16 +320,16 @@ export function createApp(options?: {
     })
   })
 
-  // 7. Serve central shared assets (/.shared_assets/*)
-  const sharedAssetsRoot = join(archiveDir, SHARED_ASSETS_DIR_NAME)
+  // 10. Serve central shared assets (/.shared_assets/*)
   app.get(`/${SHARED_ASSETS_DIR_NAME}/*`, async (c) => {
     const url = new URL(c.req.url)
     const subPath = url.pathname.replace(new RegExp(`^\\/${SHARED_ASSETS_DIR_NAME}\\/?`), "")
+    const sharedAssetsRoot = join(archiveDir, SHARED_ASSETS_DIR_NAME)
     const res = await serveStaticFromDir(sharedAssetsRoot, subPath)
     return res ?? c.text("Not Found", 404)
   })
 
-  // 8. Standalone SVG Favicon & Web Pages (/, /init)
+  // 11. Standalone SVG Favicon & Web Pages (/, /init)
   app.get("/favicon.svg", (c) => {
     const pageParam = c.req.query("page")
     const variant: HtdrPageFaviconVariant =
@@ -286,17 +339,21 @@ export function createApp(options?: {
     })
   })
 
-  app.get("/init", (c) => {
-    return c.html(`<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <title>${HTDR_PAGE_TITLES.init}</title>
-  <link rel="icon" type="image/svg+xml" href="${getHtdrFaviconDataUrl("init")}">
-</head>
-<body>
-</body>
-</html>`)
+  app.get("/init", async (c) => {
+    const reqUrl = new URL(c.req.url)
+    const fallbackUrl = `http://${formatHostForUrl(options?.host ?? DEFAULT_HOST)}:${options?.port ?? DEFAULT_PORT}`
+    const serverUrl = reqUrl.origin && reqUrl.origin !== "null" ? reqUrl.origin : fallbackUrl
+
+    const initialized = await isLibraryInitialized(archiveDir)
+    const sampleAvailable = await isSamplePaperPresent(archiveDir)
+
+    const html = await renderInitPageHtml({
+      archiveDir,
+      serverUrl,
+      initialized,
+      sampleAvailable,
+    })
+    return c.html(html)
   })
 
   app.get("/", (c) => {
@@ -452,24 +509,40 @@ export async function startServer(options?: ServerOptions) {
     console.warn(`[htdr] Port ${targetPort} is occupied. Falling back to port ${port}.`)
   }
 
-  const app = createApp({ archiveDir, host, port, openFolder: options?.openFolder })
-
-  // Ensure latest compiled dist/htdr-reader.js is synced to .shared_assets/htdr-reader.js on disk
-  ensureSharedReaderBundle(archiveDir, true).catch((err) => {
-    console.warn("[htdr] Could not refresh .shared_assets/htdr-reader.js:", err)
+  const app = createApp({
+    archiveDir,
+    host,
+    port,
+    openFolder: options?.openFolder,
+    pickFolder: options?.pickFolder,
   })
 
-  cleanupStagingDirectories(archiveDir)
-    .then((count) => {
-      if (count > 0) {
-        console.log(`[htdr] Cleaned up ${count} orphaned staging/trash directories.`)
-      }
+  const alreadyInitialized = await isLibraryInitialized(archiveDir)
+
+  if (alreadyInitialized) {
+    // Ensure latest compiled dist/htdr-reader.js is synced to .shared_assets/htdr-reader.js on disk
+    ensureSharedReaderBundle(archiveDir, true).catch((err) => {
+      console.warn("[htdr] Could not refresh .shared_assets/htdr-reader.js:", err)
     })
-    .catch(() => {})
+
+    cleanupStagingDirectories(archiveDir)
+      .then((count) => {
+        if (count > 0) {
+          console.log(`[htdr] Cleaned up ${count} orphaned staging/trash directories.`)
+        }
+      })
+      .catch(() => {})
+  }
 
   const urlHost = formatHostForUrl(host)
-  console.log(`[htdr] Daemon active at http://${urlHost}:${port}`)
+  const baseUrl = `http://${urlHost}:${port}`
+  console.log(`[htdr] Daemon active at ${baseUrl}`)
   console.log(`[htdr] Archive path: ${archiveDir}`)
+
+  const openUrl = options?.openUrl ?? openUrlInSystem
+  const shouldOpenInit =
+    Boolean(options?.openInitOnStart) ||
+    (Boolean(options?.openInitOnFirstRun) && !alreadyInitialized)
 
   const server = serve(
     {
@@ -479,7 +552,13 @@ export async function startServer(options?: ServerOptions) {
     },
     (info) => {
       const listenHost = formatHostForUrl(info.address || host)
-      console.log(`[htdr] Listening on http://${listenHost}:${info.port}/`)
+      const listenUrl = `http://${listenHost}:${info.port}`
+      console.log(`[htdr] Listening on ${listenUrl}/`)
+      if (shouldOpenInit) {
+        const initUrl = `${listenUrl}/init`
+        console.log(`[htdr] Opening onboarding page at ${initUrl}`)
+        openUrl(initUrl).catch(() => {})
+      }
     },
   )
 

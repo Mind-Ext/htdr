@@ -1,6 +1,8 @@
 import { resolve } from "node:path"
 import { parseArgs } from "node:util"
-import { DEFAULT_HOST, getDefaultArchiveDir, VERSION } from "./config.ts"
+import { DEFAULT_HOST, expandTilde, getDefaultArchiveDir, VERSION } from "./config.ts"
+import { openUrlInSystem } from "./fs_util.ts"
+import { initializeLibrary } from "./init.ts"
 import { HtdrAlreadyRunningError, startServer } from "./server.ts"
 import { discoverActiveDaemon } from "../shared/ports.ts"
 import { injectDocumentFile } from "./ingest.ts"
@@ -17,6 +19,7 @@ USAGE:
 
 COMMANDS:
   serve [options]           Start local ingestion and reading daemon (default)
+  init [options]            Open onboarding & setup page (/init) or bootstrap library
   prune [options]           Purge unreferenced asset blobs from .shared_assets
   inject <path> [docId]     Inject annotation scripts into a document directory or HTML file
   help                      Show this help message
@@ -24,6 +27,7 @@ COMMANDS:
 OPTIONS:
   -H, --host <string>      Host address to bind (default: ${DEFAULT_HOST})
   -d, --archive-dir <path> Root archive directory (default: ~/htdr-library)
+  -y, --yes                Initialize library directory non-interactively and exit (init only)
   -n, --dry-run            Simulate prune without deleting files (prune only)
   -h, --help               Show help
   -v, --version            Show version
@@ -38,6 +42,7 @@ export function parseCliArgs(rawArgs: string[]) {
     options: {
       host: { type: "string", short: "H", default: DEFAULT_HOST },
       "archive-dir": { type: "string", short: "d", default: getDefaultArchiveDir() },
+      yes: { type: "boolean", short: "y", default: false },
       "dry-run": { type: "boolean", short: "n", default: false },
       help: { type: "boolean", short: "h", default: false },
       version: { type: "boolean", short: "v", default: false },
@@ -49,8 +54,9 @@ export function parseCliArgs(rawArgs: string[]) {
   const extraArg = positionals[2] ? String(positionals[2]) : undefined
 
   const hostStr = typeof values.host === "string" ? values.host : DEFAULT_HOST
-  const archiveDirStr =
+  const rawArchiveDir =
     typeof values["archive-dir"] === "string" ? values["archive-dir"] : getDefaultArchiveDir()
+  const archiveDirStr = expandTilde(rawArchiveDir)
 
   return {
     command,
@@ -58,6 +64,7 @@ export function parseCliArgs(rawArgs: string[]) {
     extraArg,
     host: hostStr,
     archiveDir: archiveDirStr,
+    yes: Boolean(values.yes),
     dryRun: Boolean(values["dry-run"]),
     help: Boolean(values.help),
     version: Boolean(values.version),
@@ -173,11 +180,47 @@ export async function runCli(rawArgs: string[] = process.argv.slice(2)): Promise
     }
   }
 
+  if (args.command === "init") {
+    const targetDir = args.targetPath ? expandTilde(args.targetPath) : args.archiveDir
+    if (args.yes) {
+      try {
+        const res = await initializeLibrary(targetDir)
+        console.log(`[htdr] Library initialized at: ${res.archiveDir}`)
+        if (res.createdFiles.length > 0) {
+          console.log(`[htdr] Created: ${res.createdFiles.join(", ")}`)
+        }
+      } catch (err) {
+        console.error(`[htdr] Failed to initialize library:`, err)
+        process.exit(1)
+      }
+      process.exit(0)
+    }
+
+    try {
+      await startServer({
+        host: args.host,
+        archiveDir: targetDir,
+        openInitOnStart: true,
+      })
+    } catch (err) {
+      if (err instanceof HtdrAlreadyRunningError) {
+        const initUrl = `${err.url}/init`
+        console.log(`${err.message} — opening ${initUrl}`)
+        await openUrlInSystem(initUrl)
+        process.exit(0)
+      }
+      console.error(`[htdr] Failed to start server for init:`, err)
+      process.exit(1)
+    }
+    return
+  }
+
   if (args.command === "serve") {
     try {
       await startServer({
         host: args.host,
         archiveDir: args.archiveDir,
+        openInitOnFirstRun: true,
       })
     } catch (err) {
       if (err instanceof HtdrAlreadyRunningError) {

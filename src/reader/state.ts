@@ -16,6 +16,7 @@ import {
 import {
   HIGHLIGHT_COLORS,
   HIGHLIGHT_PALETTE,
+  THEME_STORAGE_KEY,
   type HighlightColor,
   type HighlightMode,
   type HighlightStyleConfig,
@@ -27,6 +28,7 @@ import {
 export {
   HIGHLIGHT_COLORS,
   HIGHLIGHT_PALETTE,
+  THEME_STORAGE_KEY,
   type HighlightColor,
   type HighlightMode,
   type HighlightStyleConfig,
@@ -64,7 +66,6 @@ export const DEFAULT_SIDEBAR_WIDTH = 300
 export const MIN_SIDEBAR_WIDTH = 200
 export const MAX_SIDEBAR_WIDTH = 600
 export const SIDEBAR_WIDTH_STORAGE_KEY = "htdr_sidebar_width"
-export const THEME_STORAGE_KEY = "htdr_theme"
 
 export function loadPersistedTheme(): ThemeMode {
   try {

@@ -1,4 +1,4 @@
-import { statSync } from "node:fs"
+import { readFileSync, statSync } from "node:fs"
 import { basename, dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -16,9 +16,13 @@ export const SHARED_ASSETS_DIR_NAME = ".shared_assets"
 export const DOCUMENTS_DIR_NAME = "documents"
 export const ASSETS_JSON_FILE = "assets.json"
 export const SETTINGS_JSON_FILE = "settings.json"
+export const AGENTS_MD_FILE = "AGENTS.md"
 export const HTDR_DATA_JS_FILE = "htdr-data.js"
 export const INDEX_HTML_FILE = "index.html"
 export const HTDR_READER_BUNDLE_NAME = "htdr-reader.js"
+export const HTDR_CONNECTOR_USERSCRIPT_NAME = "htdr-connector.user.js"
+export const WELCOME_DOC_ID = "htdr_welcome"
+export const USER_CONFIG_FILE = "config.json"
 
 /**
  * Common MIME type extensions mapping
@@ -42,13 +46,70 @@ export const MIME_EXTENSION_MAP: Record<string, string> = {
 }
 
 /**
+ * Expands a leading `~` or `~/...` in a user-provided path string to the user's home directory.
+ */
+export function expandTilde(inputPath: string): string {
+  const trimmed = inputPath.trim()
+  if (trimmed === "~" || trimmed.startsWith("~/") || trimmed.startsWith("~\\")) {
+    const home = process.env.HOME ?? process.env.USERPROFILE
+    if (home) {
+      return trimmed === "~" ? home : join(home, trimmed.slice(2))
+    }
+  }
+  return trimmed
+}
+
+/**
+ * Resolves the user-level pointer config file (`~/.config/htdr/config.json`)
+ * that stores the active `archiveDir` when customized via `/init`.
+ */
+export function getUserConfigPath(): string {
+  const envConfigDir = process.env.HTDR_CONFIG_DIR
+  if (envConfigDir && envConfigDir.trim().length > 0) {
+    return join(expandTilde(envConfigDir), USER_CONFIG_FILE)
+  }
+
+  const xdgConfig = process.env.XDG_CONFIG_HOME
+  if (xdgConfig && xdgConfig.trim().length > 0) {
+    return join(expandTilde(xdgConfig), "htdr", USER_CONFIG_FILE)
+  }
+
+  const home = process.env.HOME ?? process.env.USERPROFILE
+  if (home) {
+    return join(home, ".config", "htdr", USER_CONFIG_FILE)
+  }
+
+  return join(".", ".htdr-config", USER_CONFIG_FILE)
+}
+
+/**
  * Resolves the default archive directory.
- * Priority: HTDR_ARCHIVE_DIR env var -> ~/htdr-library -> ./htdr-library fallback
+ * Priority:
+ * 1. HTDR_ARCHIVE_DIR env var
+ * 2. Saved archiveDir in ~/.config/htdr/config.json (when HTDR_CONFIG_DIR is set or outside unit tests)
+ * 3. ~/htdr-library -> ./htdr-library fallback
  */
 export function getDefaultArchiveDir(): string {
   const envDir = process.env.HTDR_ARCHIVE_DIR
   if (envDir && envDir.trim().length > 0) {
-    return envDir.trim()
+    return expandTilde(envDir)
+  }
+
+  const isTestEnv = Boolean(process.env.VITEST || process.env.NODE_ENV === "test")
+  const hasExplicitConfigDir = Boolean(
+    process.env.HTDR_CONFIG_DIR && process.env.HTDR_CONFIG_DIR.trim().length > 0,
+  )
+
+  if (!isTestEnv || hasExplicitConfigDir) {
+    try {
+      const raw = readFileSync(getUserConfigPath(), "utf8")
+      const parsed = JSON.parse(raw) as { archiveDir?: unknown }
+      if (typeof parsed.archiveDir === "string" && parsed.archiveDir.trim().length > 0) {
+        return expandTilde(parsed.archiveDir)
+      }
+    } catch {
+      // ignore missing or unreadable user config
+    }
   }
 
   const home = process.env.HOME ?? process.env.USERPROFILE
@@ -111,4 +172,11 @@ export function getAssetsJsonPath(archiveDir: string): string {
  */
 export function getSettingsJsonPath(archiveDir: string): string {
   return join(archiveDir, SETTINGS_JSON_FILE)
+}
+
+/**
+ * Helper to get path to AGENTS.md
+ */
+export function getAgentsMdPath(archiveDir: string): string {
+  return join(archiveDir, AGENTS_MD_FILE)
 }

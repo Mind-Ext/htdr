@@ -4,6 +4,7 @@
  */
 
 export type ThemeMode = "system" | "light" | "dark"
+export const THEME_STORAGE_KEY = "htdr_theme"
 
 export function isValidThemeMode(value: unknown): value is ThemeMode {
   return value === "system" || value === "light" || value === "dark"
@@ -394,6 +395,51 @@ export const A11Y_BASELINE_CSS = `
   outline: 2px solid var(--htdr-focus-ring);
   outline-offset: -1px;
   border-color: var(--htdr-focus-ring);
+}
+
+/* Reusable Segmented Theme Slider Primitive */
+.htdr-theme-slider {
+  display: inline-flex;
+  align-items: center;
+  background: var(--htdr-bg-subtle);
+  border: 1px solid var(--htdr-border);
+  border-radius: var(--htdr-radius-pill);
+  padding: 2px;
+  gap: 2px;
+  height: 32px;
+  box-sizing: border-box;
+}
+
+.htdr-theme-btn {
+  appearance: none;
+  background: transparent;
+  border: none;
+  border-radius: var(--htdr-radius-pill);
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--htdr-text-muted);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.htdr-theme-btn:hover {
+  color: var(--htdr-text-primary);
+}
+
+.htdr-theme-btn:focus-visible {
+  outline: 2px solid var(--htdr-focus-ring);
+  outline-offset: -1px;
+}
+
+.htdr-theme-btn[aria-checked="true"],
+.htdr-theme-btn.active {
+  background: var(--htdr-bg-surface);
+  color: var(--htdr-text-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -375,7 +375,7 @@ test("server - serves titles and Open Color step-7 SVG favicons for /, /init, an
     expect(initRes.status).toStrictEqual(200)
     const initHtml = await initRes.text()
     expect(initHtml).toContain("<title>htdr: init</title>")
-    expect(decodeURIComponent(initHtml)).toContain("#ae3ec9")
+    expect(initHtml).toContain(encodeURIComponent("#ae3ec9"))
 
     // 3. /favicon.svg supports library (default), settings (#f59f00), and init (#ae3ec9)
     const favDefault = await app.request("http://localhost/favicon.svg")
