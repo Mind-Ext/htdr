@@ -2,7 +2,7 @@
  * Contextual academic page detection and non-intrusive Shadow DOM UI.
  */
 
-import { ALERT_TRIANGLE_ICON_SVG, DOWNLOAD_ICON_SVG } from "../ui/icons.tsx"
+import { ALERT_TRIANGLE_ICON_SVG, DOWNLOAD_ICON_SVG } from "../ui/icons.ts"
 import { A11Y_BASELINE_CSS, DESIGN_TOKENS_CSS } from "../ui/tokens.ts"
 import type { ConnectorUiHandle, MountUiOptions } from "./types.ts"
 

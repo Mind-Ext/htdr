@@ -3,14 +3,7 @@
  */
 
 import type { ComponentChildren, JSX } from "preact"
-import {
-  MonitorIcon,
-  MoonIcon,
-  SunIcon,
-  MONITOR_ICON_SVG,
-  MOON_ICON_SVG,
-  SUN_ICON_SVG,
-} from "./icons.tsx"
+import { MonitorIcon, MoonIcon, SunIcon } from "./icons.tsx"
 import type { ThemeMode } from "./tokens.ts"
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger"
@@ -158,18 +151,4 @@ export function ThemeToggle({ currentTheme = "system", onChange, class: cls }: T
   )
 }
 
-export interface RenderThemeToggleHtmlOptions {
-  currentTheme?: ThemeMode
-  class?: string
-}
-
-export function renderThemeToggleHtml(options?: RenderThemeToggleHtmlOptions): string {
-  const currentTheme = options?.currentTheme ?? "system"
-  const containerClass = options?.class ? `htdr-theme-slider ${options.class}` : "htdr-theme-slider"
-
-  return `<div class="${containerClass}" role="radiogroup" aria-label="Theme mode">
-  <button type="button" class="htdr-theme-btn${currentTheme === "light" ? " active" : ""}" data-theme-val="light" role="radio" aria-checked="${currentTheme === "light" ? "true" : "false"}" title="Light theme" aria-label="Light theme">${SUN_ICON_SVG}</button>
-  <button type="button" class="htdr-theme-btn${currentTheme === "system" ? " active" : ""}" data-theme-val="system" role="radio" aria-checked="${currentTheme === "system" ? "true" : "false"}" title="System theme" aria-label="System theme">${MONITOR_ICON_SVG}</button>
-  <button type="button" class="htdr-theme-btn${currentTheme === "dark" ? " active" : ""}" data-theme-val="dark" role="radio" aria-checked="${currentTheme === "dark" ? "true" : "false"}" title="Dark theme" aria-label="Dark theme">${MOON_ICON_SVG}</button>
-</div>`
-}
+export { renderThemeToggleHtml, type RenderThemeToggleHtmlOptions } from "./icons.ts"

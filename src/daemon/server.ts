@@ -42,7 +42,7 @@ import {
   HTDR_FAVICON_COLORS,
   HTDR_PAGE_TITLES,
   type HtdrPageFaviconVariant,
-} from "../ui/icons.tsx"
+} from "../ui/icons.ts"
 
 export interface ServerOptions {
   port?: number

@@ -1,8 +1,7 @@
 import { readdir, readFile, stat, writeFile } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 import type { HtdrData, W3CAnnotation } from "../shared/types.ts"
-import { getHtdrFaviconDataUrl, HTDR_PAGE_TITLES } from "../ui/icons.tsx"
-import { renderThemeToggleHtml } from "../ui/primitives.tsx"
+import { getHtdrFaviconDataUrl, HTDR_PAGE_TITLES, renderThemeToggleHtml } from "../ui/icons.ts"
 import {
   A11Y_BASELINE_CSS,
   DESIGN_TOKENS_CSS,
