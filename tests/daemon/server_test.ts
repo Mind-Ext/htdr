@@ -363,25 +363,25 @@ test("server - serves titles and Open Color step-7 SVG favicons for /, /init, an
   try {
     const app = createApp({ archiveDir: tmpDir })
 
-    // 1. Library root (/) uses 'htdr: library' and oc-lime-7 (#74b816)
+    // 1. Library root (/) uses 'htdr: library' and oc-grape-7 (#ae3ec9)
     const rootRes = await app.request("http://localhost/")
     expect(rootRes.status).toStrictEqual(200)
     const rootHtml = await rootRes.text()
     expect(rootHtml).toContain("<title>htdr: library</title>")
-    expect(decodeURIComponent(rootHtml)).toContain("#74b816")
+    expect(decodeURIComponent(rootHtml)).toContain("#ae3ec9")
 
-    // 2. Init page (/init) uses 'htdr: init' and oc-grape-7 (#ae3ec9)
+    // 2. Init page (/init) uses 'htdr: init' and oc-lime-7 (#74b816)
     const initRes = await app.request("http://localhost/init")
     expect(initRes.status).toStrictEqual(200)
     const initHtml = await initRes.text()
     expect(initHtml).toContain("<title>htdr: init</title>")
-    expect(initHtml).toContain(encodeURIComponent("#ae3ec9"))
+    expect(initHtml).toContain(encodeURIComponent("#74b816"))
 
-    // 3. /favicon.svg supports library (default), settings (#f59f00), and init (#ae3ec9)
+    // 3. /favicon.svg supports library (default), settings (#f59f00), and init (#74b816)
     const favDefault = await app.request("http://localhost/favicon.svg")
     expect(favDefault.status).toStrictEqual(200)
     expect(favDefault.headers.get("content-type")).toContain("image/svg+xml")
-    expect(await favDefault.text()).toContain("#74b816")
+    expect(await favDefault.text()).toContain("#ae3ec9")
 
     const favSettings = await app.request("http://localhost/favicon.svg?page=settings")
     expect(favSettings.status).toStrictEqual(200)
@@ -389,7 +389,7 @@ test("server - serves titles and Open Color step-7 SVG favicons for /, /init, an
 
     const favInit = await app.request("http://localhost/favicon.svg?page=init")
     expect(favInit.status).toStrictEqual(200)
-    expect(await favInit.text()).toContain("#ae3ec9")
+    expect(await favInit.text()).toContain("#74b816")
   } finally {
     await rm(tmpDir, { recursive: true, force: true })
   }

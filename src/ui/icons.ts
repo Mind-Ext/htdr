@@ -8,9 +8,9 @@ import type { ThemeMode } from "./tokens.ts"
 export type HtdrPageFaviconVariant = "library" | "settings" | "init"
 
 export const HTDR_FAVICON_COLORS: Record<HtdrPageFaviconVariant, string> = {
-  library: "#74b816", // oc-lime-7
+  library: "#ae3ec9", // oc-grape-7
   settings: "#f59f00", // oc-yellow-7
-  init: "#ae3ec9", // oc-grape-7
+  init: "#74b816", // oc-lime-7
 }
 
 export const HTDR_PAGE_TITLES: Record<HtdrPageFaviconVariant, string> = {
