@@ -218,10 +218,10 @@ export const DESIGN_TOKENS_CSS = `
   --htdr-text-dim: var(--htdr-taupe-600);
 
   /* Actions & Status (htdr-taupe earthy accent, oc-blue hyperlinks, oc-green success) */
-  --htdr-accent-primary: var(--htdr-taupe-350);
-  --htdr-accent-hover: var(--htdr-taupe-400);
+  --htdr-accent-primary: var(--htdr-taupe-250);
+  --htdr-accent-hover: var(--htdr-taupe-350);
   --htdr-accent-text: var(--htdr-taupe-925);
-  --htdr-accent-border: var(--htdr-taupe-500);
+  --htdr-accent-border: var(--htdr-taupe-400);
   --htdr-accent-subtle: rgba(150, 134, 126, 0.16);
   --htdr-link: var(--oc-blue-8);
   --htdr-focus-ring: var(--htdr-taupe-650);
