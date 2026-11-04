@@ -3,6 +3,7 @@
  * canvas rasterization, and declarative shadow DOM serialization.
  */
 
+import { DEFAULT_SETTINGS } from "../shared/settings.ts"
 import type { DomCloneOptions } from "./types.ts"
 
 export interface CanvasSnapshot {
@@ -18,27 +19,7 @@ export interface PreparedDomResult {
   canvasSnapshots: CanvasSnapshot[]
 }
 
-export const DEFAULT_PRUNE_SELECTORS: Record<string, string[]> = {
-  "*": [
-    ".cookie-banner",
-    ".cookie-consent",
-    "#onetrust-banner-sdk",
-    "#onetrust-consent-sdk",
-    ".modal-backdrop",
-    ".feedback-modal",
-    "[id*='cookie-consent']",
-    "[class*='cookie-banner']",
-    "link[rel='manifest']",
-    "script[src*='__vite-plugin-monkey']",
-  ],
-  "arxiv.org": [
-    ".ds-funder-logo",
-    ".ds-announcement",
-    "footer.arxiv-footer",
-    ".modal-header",
-    ".modal-footer",
-  ],
-}
+export const DEFAULT_PRUNE_SELECTORS = DEFAULT_SETTINGS.pruneSelectors
 
 /**
  * Converts a Base64 data: URI to a binary Uint8Array and extracted MIME type.
@@ -221,15 +202,7 @@ export function cloneAndPrepareDom(doc: Document, options?: DomCloneOptions): Pr
   })
 
   // 6. Structural DOM Pruning (Pre-Fetch Cleansing)
-  const pruneSelectorsMap: Record<string, string[]> = {}
-  for (const [key, val] of Object.entries(DEFAULT_PRUNE_SELECTORS)) {
-    pruneSelectorsMap[key] = [...val]
-  }
-  if (options?.pruneSelectors) {
-    for (const [key, val] of Object.entries(options.pruneSelectors)) {
-      pruneSelectorsMap[key] = [...(pruneSelectorsMap[key] || []), ...val]
-    }
-  }
+  const pruneSelectorsMap = options?.pruneSelectors ?? DEFAULT_PRUNE_SELECTORS
 
   const activeSelectors: string[] = []
   if (pruneSelectorsMap["*"]) {

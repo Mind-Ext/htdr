@@ -1,3 +1,6 @@
+import { createSettingsRouter } from "./routes/settings.ts"
+import { openSettingsInSystem } from "./fs_util.ts"
+import { readSettingsSnapshot, watchSettings } from "./settings.ts"
 import { serve } from "@hono/node-server"
 import { Hono } from "hono"
 import { cors } from "hono/cors"
@@ -174,6 +177,7 @@ export function createApp(options?: {
   archiveDir?: string
   host?: string
   port?: number
+  onArchiveDirChange?: (archiveDir: string) => void
   ingestService?: IngestionService
   openFolder?: (folderPath: string) => Promise<boolean>
   pickFolder?: (initialDir?: string) => Promise<FolderPickResult>
@@ -194,6 +198,7 @@ export function createApp(options?: {
     const resolvedNext = resolve(newArchiveDir)
     if (resolvedNext !== archiveDir) {
       archiveDir = resolvedNext
+      options?.onArchiveDirChange?.(resolvedNext)
       ingestService = new IngestionService({
         archiveDir: resolvedNext,
         host: options?.host,
@@ -243,6 +248,17 @@ export function createApp(options?: {
       },
     }),
   )
+
+  app.route(
+    "/api/settings",
+    createSettingsRouter(() => archiveDir, openSettingsInSystem),
+  )
+  app.get("/settings", async (c) => {
+    if (!(await isLibraryInitialized(archiveDir))) return c.redirect("/init")
+    return c.html(
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>htdr: settings</title><link rel="icon" href="/favicon.svg?page=settings"></head><body><div id="settings-root"><p>Loading settings…</p></div><noscript>Enable JavaScript to use the settings page, or edit settings.json directly.</noscript><script src="/static/htdr-settings.js"></script></body></html>`,
+    )
+  })
 
   // 4. Mount Annotations API
   app.route(
@@ -372,6 +388,7 @@ export function createApp(options?: {
 <body>
   <h1>htdr — Local Document Workspace</h1>
   <p>Ingestion and reading daemon is active.</p>
+  <nav><a href="/settings">Settings</a> · <a href="/init">Setup</a></nav>
   <p>Archive directory: <code>${archiveDir}</code></p>
   <p>Documents are served at <code>/read/&lt;doc-id&gt;/</code></p>
 </body>
@@ -509,7 +526,16 @@ export async function startServer(options?: ServerOptions) {
     console.warn(`[htdr] Port ${targetPort} is occupied. Falling back to port ${port}.`)
   }
 
+  let stopSettingsWatch: (() => void) | undefined
+  const watchArchiveSettings = (path: string) => {
+    stopSettingsWatch?.()
+    void readSettingsSnapshot(path, true).catch(() => {})
+    stopSettingsWatch = watchSettings(path, () => {
+      void readSettingsSnapshot(path).catch(() => {})
+    })
+  }
   const app = createApp({
+    onArchiveDirChange: watchArchiveSettings,
     archiveDir,
     host,
     port,
@@ -520,6 +546,8 @@ export async function startServer(options?: ServerOptions) {
   const alreadyInitialized = await isLibraryInitialized(archiveDir)
 
   if (alreadyInitialized) {
+    await readSettingsSnapshot(archiveDir, true)
+    watchArchiveSettings(archiveDir)
     // Ensure latest compiled dist/htdr-reader.js is synced to .shared_assets/htdr-reader.js on disk
     ensureSharedReaderBundle(archiveDir, true).catch((err) => {
       console.warn("[htdr] Could not refresh .shared_assets/htdr-reader.js:", err)
@@ -562,5 +590,6 @@ export async function startServer(options?: ServerOptions) {
     },
   )
 
+  server.on("close", () => stopSettingsWatch?.())
   return { server, port, host, archiveDir }
 }

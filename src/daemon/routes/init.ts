@@ -3,7 +3,7 @@ import { resolve } from "node:path"
 import { expandTilde, HTDR_CONNECTOR_USERSCRIPT_NAME, VERSION, WELCOME_DOC_ID } from "../config.ts"
 import type { FolderPickResult } from "../fs_util.ts"
 import { initializeLibrary, isLibraryInitialized, isSamplePaperPresent } from "../init.ts"
-import { loadSettings, saveSettings } from "../settings.ts"
+import { readSettingsSnapshot, saveSettings, SettingsConflictError } from "../settings.ts"
 import { isValidThemeMode } from "../../ui/tokens.ts"
 
 export interface InitRouterDeps {
@@ -151,9 +151,20 @@ export function createInitRouter(deps: InitRouterDeps): Hono {
         : deps.getArchiveDir()
 
     if (await isLibraryInitialized(archiveDir)) {
-      const current = await loadSettings(archiveDir)
-      current.theme = theme
-      await saveSettings(archiveDir, current)
+      const snapshot = await readSettingsSnapshot(archiveDir)
+      if (snapshot.warning)
+        return c.json(
+          { ok: false, error: "Fix settings.json before changing the theme. " + snapshot.warning },
+          409,
+        )
+      snapshot.settings.theme = theme
+      try {
+        await saveSettings(archiveDir, snapshot.settings, snapshot.revision)
+      } catch (error) {
+        if (error instanceof SettingsConflictError)
+          return c.json({ ok: false, error: error.message }, 409)
+        throw error
+      }
     }
 
     return c.json({ ok: true, theme })

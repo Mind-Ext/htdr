@@ -8,7 +8,8 @@ import {
   extractQuoteText,
   filteredAnnotations,
   formatAnnotationMarkdown,
-  HIGHLIGHT_PALETTE,
+  readerPalette,
+  readerSettings,
   type HighlightColor,
   isReadOnlyMode,
   isSidebarOpen,
@@ -75,7 +76,7 @@ export function SideStripMinimap({
   const ticks = minimapTicks.value
   const [hoveredTickId, setHoveredTickId] = useState<string | null>(null)
 
-  if (ticks.length === 0) return null
+  if (readerSettings.value?.minimapVisible === false || ticks.length === 0) return null
 
   return (
     <div
@@ -85,7 +86,7 @@ export function SideStripMinimap({
       aria-label="Annotation minimap"
     >
       {ticks.map((tick) => {
-        const palette = HIGHLIGHT_PALETTE[tick.color] ?? HIGHLIGHT_PALETTE.yellow
+        const palette = readerPalette.value[tick.color] ?? readerPalette.value.yellow
         const isHovered = hoveredTickId === tick.id
         const snippet = tick.quote.length > 90 ? `${tick.quote.slice(0, 90)}…` : tick.quote
 
@@ -135,7 +136,7 @@ function SidebarAnnotationCard({
   const quote = extractQuoteText(annotation)
   const note = extractNoteText(annotation)
   const color = extractAnnotationColor(annotation)
-  const palette = HIGHLIGHT_PALETTE[color] ?? HIGHLIGHT_PALETTE.yellow
+  const palette = readerPalette.value[color] ?? readerPalette.value.yellow
   const timestamp = formatTimestamp(annotation.modified ?? annotation.created)
 
   const [isEditing, setIsEditing] = useState(false)

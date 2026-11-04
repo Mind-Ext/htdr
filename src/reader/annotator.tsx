@@ -16,7 +16,8 @@ import {
   extractAnnotationColor,
   extractNoteText,
   HIGHLIGHT_COLORS,
-  HIGHLIGHT_PALETTE,
+  readerPalette,
+  readerSettings,
   type HighlightColor,
   highlightStyleConfig,
   isReadOnlyMode,
@@ -55,9 +56,13 @@ export function AnnotatorPopup({
 
   const currentAnno = sel ? annotations.value.find((a) => a.id === sel.annotationId) : undefined
 
+  const defaultColor =
+    sel?.mode === "editor"
+      ? (readerSettings.value?.defaultAnnotationStyle ?? highlightStyleConfig.value.color)
+      : (readerSettings.value?.defaultHighlightStyle ?? highlightStyleConfig.value.color)
   const initialColor = currentAnno
     ? extractAnnotationColor(currentAnno, highlightStyleConfig.value.color)
-    : highlightStyleConfig.value.color
+    : defaultColor
 
   const [draftNote, setDraftNote] = useState<string>(sel?.initialNote ?? "")
   const [selectedColor, setSelectedColor] = useState<HighlightColor>(initialColor)
@@ -73,7 +78,7 @@ export function AnnotatorPopup({
     setDraftNote(existingNote)
     const existingColor = currentAnno
       ? extractAnnotationColor(currentAnno, highlightStyleConfig.value.color)
-      : highlightStyleConfig.value.color
+      : defaultColor
     setSelectedColor(existingColor)
 
     if (sel.mode === "editor") {
@@ -82,6 +87,33 @@ export function AnnotatorPopup({
       }, 20)
     }
   }, [sel?.annotationId, sel?.mode, currentAnno])
+
+  useEffect(() => {
+    const handleKey = (event: KeyboardEvent) => {
+      const selection = activeSelection.value
+      const target = event.composedPath()[0]
+      if (
+        !selection ||
+        selection.mode !== "toolbar" ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.repeat ||
+        (target instanceof HTMLElement &&
+          (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)))
+      )
+        return
+      const settings = readerSettings.value
+      const color =
+        settings && HIGHLIGHT_COLORS.find((key) => settings.styles[key].shortcut === event.key)
+      if (!color) return
+      event.preventDefault()
+      onConfirmHighlight(selection.annotationId, color)
+      activeSelection.value = null
+    }
+    document.addEventListener("keydown", handleKey)
+    return () => document.removeEventListener("keydown", handleKey)
+  }, [onConfirmHighlight])
 
   if (!sel || isReadOnlyMode.value) {
     return null
@@ -170,7 +202,7 @@ export function AnnotatorPopup({
               activeSelection.value = null
             }}
           >
-            <HighlighterIcon color={HIGHLIGHT_PALETTE[selectedColor].hex} />
+            <HighlighterIcon color={readerPalette.value[selectedColor].hex} />
           </button>
           <div class="htdr-divider" aria-hidden="true" />
           <button
@@ -196,9 +228,9 @@ export function AnnotatorPopup({
                 key={c}
                 type="button"
                 class={`htdr-swatch ${selectedColor === c ? "active" : ""}`}
-                style={{ backgroundColor: HIGHLIGHT_PALETTE[c].hex }}
-                title={HIGHLIGHT_PALETTE[c].label}
-                aria-label={HIGHLIGHT_PALETTE[c].label}
+                style={{ backgroundColor: readerPalette.value[c].hex }}
+                title={readerPalette.value[c].label}
+                aria-label={readerPalette.value[c].label}
                 aria-pressed={selectedColor === c}
                 onClick={() => handleColorPick(c)}
               />
@@ -235,9 +267,9 @@ export function AnnotatorPopup({
                   key={c}
                   type="button"
                   class={`htdr-swatch ${selectedColor === c ? "active" : ""}`}
-                  style={{ backgroundColor: HIGHLIGHT_PALETTE[c].hex }}
-                  title={HIGHLIGHT_PALETTE[c].label}
-                  aria-label={HIGHLIGHT_PALETTE[c].label}
+                  style={{ backgroundColor: readerPalette.value[c].hex }}
+                  title={readerPalette.value[c].label}
+                  aria-label={readerPalette.value[c].label}
                   aria-pressed={selectedColor === c}
                   onClick={() => setSelectedColor(c)}
                 />
@@ -283,9 +315,9 @@ export function AnnotatorPopup({
                   key={c}
                   type="button"
                   class={`htdr-swatch ${selectedColor === c ? "active" : ""}`}
-                  style={{ backgroundColor: HIGHLIGHT_PALETTE[c].hex }}
-                  title={HIGHLIGHT_PALETTE[c].label}
-                  aria-label={HIGHLIGHT_PALETTE[c].label}
+                  style={{ backgroundColor: readerPalette.value[c].hex }}
+                  title={readerPalette.value[c].label}
+                  aria-label={readerPalette.value[c].label}
                   aria-pressed={selectedColor === c}
                   onClick={() => handleColorPick(c)}
                 />

@@ -201,3 +201,21 @@ export async function pickFolderInSystem(initialDir?: string): Promise<FolderPic
 
   return { path: null, unsupported: true }
 }
+
+/** Opens settings in the system's configured JSON application, without a shell. */
+export async function openSettingsInSystem(filePath: string): Promise<boolean> {
+  try {
+    if (!(await stat(filePath)).isFile()) return false
+  } catch {
+    return false
+  }
+  if (process.env.NODE_ENV === "test" || process.env.VITEST) return true
+  const os = platform()
+  const command = os === "darwin" ? "open" : os === "win32" ? "rundll32.exe" : "xdg-open"
+  const args = os === "win32" ? ["url.dll,FileProtocolHandler", filePath] : [filePath]
+  return new Promise((resolve) => {
+    const child = spawn(command, args, { stdio: "ignore" })
+    child.once("error", () => resolve(false))
+    child.once("exit", (code) => resolve(code === 0))
+  })
+}

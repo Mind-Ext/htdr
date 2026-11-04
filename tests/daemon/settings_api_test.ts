@@ -1,0 +1,269 @@
+import { mkdir, stat, mkdtemp, readFile, rename, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { expect, test, vi } from "vitest"
+import { createSettingsRouter } from "../../src/daemon/routes/settings.ts"
+import {
+  DEFAULT_SETTINGS,
+  loadSettings,
+  readSettingsSnapshot,
+  saveSettings,
+  watchSettings,
+} from "../../src/daemon/settings.ts"
+import type { SettingsSnapshot } from "../../src/shared/settings.ts"
+
+async function setup(initialize = true) {
+  const path = await mkdtemp(join(tmpdir(), "htdr-settings-test-"))
+  if (initialize) await saveSettings(path, {})
+  const openFile = vi.fn(async () => true)
+  const app = createSettingsRouter(() => path, openFile)
+  return { path, app, openFile }
+}
+
+test("settings API round trips custom styles and preserves unknown fields", async () => {
+  const { app, path } = await setup()
+  const initial = (await (await app.request("/")).json()) as SettingsSnapshot
+  expect(initial.settings.styles.yellow.shortcut).toBe("1")
+  expect(JSON.parse(await readFile(join(path, "settings.json"), "utf8"))).toEqual(initial.settings)
+  const settings = structuredClone(initial.settings)
+  settings.theme = "dark"
+  settings.styles.green = {
+    label: "Evidence",
+    color: "#123456",
+    opacity: 0.45,
+    shortcut: "6",
+    mode: "wavy",
+  }
+  settings.defaultAnnotationStyle = "green"
+  settings.futureOption = { enabled: true }
+  const saved = await app.request("/", {
+    method: "PUT",
+    headers: { "If-Match": initial.revision, "Content-Type": "application/json" },
+    body: JSON.stringify(settings),
+  })
+  expect(saved.status).toBe(200)
+  expect(((await saved.json()) as SettingsSnapshot).settings).toEqual(settings)
+  expect((await loadSettings(path)).futureOption).toEqual({ enabled: true })
+})
+
+test("settings rejects malformed schemas, colors, regexes, shortcuts and selectors without changing disk", async () => {
+  const { app, path } = await setup()
+  await app.request("/")
+  const original = await readFile(join(path, "settings.json"), "utf8")
+  const badSettings: unknown[] = [
+    null,
+    [],
+    { theme: "sepia" },
+    { scriptWhitelist: ["["] },
+    { scriptWhitelist: [42] },
+    { pruneSelectors: { "bad/host": [] } },
+    { pruneSelectors: { "*": ["div["] } },
+  ]
+  for (const patch of [{ color: "red" }, { shortcut: "2" }, { mode: "dashed" }, { opacity: 2 }]) {
+    const settings = structuredClone(DEFAULT_SETTINGS)
+    Object.assign(settings.styles.yellow, patch)
+    badSettings.push(settings)
+  }
+  for (const settings of badSettings) {
+    expect((await app.request("/", { method: "PUT", body: JSON.stringify(settings) })).status).toBe(
+      400,
+    )
+    expect(await readFile(join(path, "settings.json"), "utf8")).toBe(original)
+  }
+})
+
+test("settings serializes concurrent saves and rejects stale revisions", async () => {
+  const { app, path } = await setup()
+  const initial = (await (await app.request("/")).json()) as SettingsSnapshot
+  const results = await Promise.all(
+    ["dark", "light"].map(
+      async (theme) =>
+        await app.request("/", {
+          method: "PUT",
+          headers: { "If-Match": initial.revision },
+          body: JSON.stringify({ ...initial.settings, theme }),
+        }),
+    ),
+  )
+  expect(results.map((r) => r.status).sort()).toEqual([200, 409])
+  expect((await loadSettings(path)).theme).toBe("dark")
+})
+
+test("settings retains last valid external settings, preserves malformed files and recovers", async () => {
+  const { path } = await setup()
+  await saveSettings(path, { theme: "dark", defaultAnnotationStyle: "purple" })
+  const file = join(path, "settings.json")
+  await writeFile(file, '{"theme":"light"}')
+  expect((await readSettingsSnapshot(path)).settings.theme).toBe("light")
+  for (const invalid of [
+    "{ broken",
+    '{"theme":"sepia"}',
+    '{"styles":null}',
+    '{"pruneSelectors":{"*":["div["]}}',
+  ]) {
+    await writeFile(file, invalid)
+    const snapshot = await readSettingsSnapshot(path)
+    expect(snapshot.settings.theme).toBe("light")
+    expect(snapshot.warning).toContain("last valid settings")
+    expect(await readFile(file, "utf8")).toBe(invalid)
+  }
+  await writeFile(file, '{"theme":"dark"}')
+  expect((await readSettingsSnapshot(path)).warning).toBeNull()
+})
+
+test("directory watch observes repeated atomic editor saves and stops cleanly", async () => {
+  const { path } = await setup()
+  await saveSettings(path, {})
+  const change = vi.fn()
+  const stop = watchSettings(path, change)
+  try {
+    for (let i = 1; i <= 2; i++) {
+      await writeFile(
+        join(path, "editor.tmp"),
+        JSON.stringify({ theme: i === 1 ? "dark" : "light" }),
+      )
+      await rename(join(path, "editor.tmp"), join(path, "settings.json"))
+      await vi.waitFor(() => expect(change).toHaveBeenCalledTimes(i))
+    }
+  } finally {
+    stop()
+  }
+})
+
+test("settings SSE delivers initial and externally saved snapshots and cleans up on abort", async () => {
+  const { app, path } = await setup()
+  const abort = new AbortController()
+  const response = await app.request("/events", { signal: abort.signal })
+  expect(response.headers.get("Content-Type")).toContain("text/event-stream")
+  const reader = response.body!.getReader()
+  async function nextEvent() {
+    let text = ""
+    while (!text.includes("\n\n")) text += new TextDecoder().decode((await reader.read()).value)
+    return text
+  }
+  try {
+    expect(await nextEvent()).toContain('"theme":"system"')
+    await writeFile(join(path, "editor.tmp"), '{"theme":"dark"}')
+    await rename(join(path, "editor.tmp"), join(path, "settings.json"))
+    expect(await nextEvent()).toContain('"theme":"dark"')
+    await writeFile(join(path, "settings.json"), "{ broken")
+    const invalidEvent = await nextEvent()
+    expect(invalidEvent).toContain("last valid settings")
+    expect(invalidEvent).toContain('"theme":"dark"')
+  } finally {
+    abort.abort()
+    await reader.cancel()
+  }
+})
+
+test("settings mutating routes reject foreign origins, and editor opens only the configured file", async () => {
+  const { app, openFile, path } = await setup()
+  expect(
+    (await app.request("/open", { method: "POST", headers: { Origin: "https://foreign.example" } }))
+      .status,
+  ).toBe(403)
+  expect(openFile).not.toHaveBeenCalled()
+  expect(
+    (await app.request("/open", { method: "POST", body: '{"path":"/etc/passwd"}' })).status,
+  ).toBe(200)
+  expect(openFile).toHaveBeenCalledWith(join(path, "settings.json"))
+})
+
+test("regex tester matches case insensitively and rejects invalid regex syntax", async () => {
+  const { app } = await setup()
+  const request = (patterns: string[]) =>
+    app.request("/test-regex", {
+      method: "POST",
+      body: JSON.stringify({ patterns, url: "https://ARXIV.org/script.js" }),
+    })
+  expect(await (await request(["arxiv\\.org/"])).json()).toMatchObject({ allowed: true })
+  expect((await request(["["])).status).toBe(400)
+})
+
+test("settings reads and streams do not create an uninitialized library", async () => {
+  const { path, openFile } = await setup(false)
+  const archiveDir = join(path, "not-created")
+  const app = createSettingsRouter(() => archiveDir, openFile)
+  const snapshot = (await (await app.request("/")).json()) as SettingsSnapshot
+  expect(snapshot.revision).toBe("missing")
+  expect(snapshot.settings).toEqual(DEFAULT_SETTINGS)
+  const abort = new AbortController()
+  const response = await app.request("/events", { signal: abort.signal })
+  const reader = response.body!.getReader()
+  try {
+    expect(new TextDecoder().decode((await reader.read()).value)).toContain('"revision":"missing"')
+  } finally {
+    abort.abort()
+    await reader.cancel()
+  }
+  expect(
+    (await app.request("/", { method: "PUT", body: JSON.stringify(DEFAULT_SETTINGS) })).status,
+  ).toBe(409)
+  expect((await app.request("/open", { method: "POST" })).status).toBe(409)
+  expect(openFile).not.toHaveBeenCalled()
+  await expect(stat(archiveDir)).rejects.toMatchObject({ code: "ENOENT" })
+})
+
+test("settings watcher recovers when the library is created or replaced", async () => {
+  const { path } = await setup(false)
+  const archiveDir = join(path, "library")
+  const change = vi.fn()
+  const stop = watchSettings(archiveDir, change)
+  try {
+    await mkdir(archiveDir)
+    await writeFile(join(archiveDir, "settings.json"), '{"theme":"light"}')
+    await vi.waitFor(() => expect(change).toHaveBeenCalled(), { timeout: 3000 })
+    const before = change.mock.calls.length
+    await rename(archiveDir, join(path, "old-library"))
+    await mkdir(archiveDir)
+    await writeFile(join(archiveDir, "settings.json"), '{"theme":"dark"}')
+    await vi.waitFor(() => expect(change.mock.calls.length).toBeGreaterThan(before), {
+      timeout: 3000,
+    })
+    expect((await loadSettings(archiveDir)).theme).toBe("dark")
+  } finally {
+    stop()
+  }
+})
+
+test("legacy default pruning upgrades without disk writes, while custom and versioned rules remain unchanged", async () => {
+  const { path } = await setup(false)
+  const legacy = {
+    "*": [".cookie-banner", "#onetrust-banner-sdk", ".modal-backdrop", ".feedback-modal"],
+    "arxiv.org": [".ds-funder-logo", "footer.arxiv-footer", ".modal-header", ".modal-footer"],
+  }
+  const file = join(path, "settings.json")
+  const original = JSON.stringify({ theme: "dark", pruneSelectors: legacy })
+  await writeFile(file, original)
+  const snapshot = await readSettingsSnapshot(path)
+  expect(snapshot.settings.pruneSelectors).toEqual(DEFAULT_SETTINGS.pruneSelectors)
+  expect(snapshot.settings.settingsVersion).toBe(1)
+  expect(await readFile(file, "utf8")).toBe(original)
+  await saveSettings(path, { ...snapshot.settings, pruneSelectors: legacy }, snapshot.revision)
+  expect((await loadSettings(path)).pruneSelectors).toEqual(legacy)
+  await writeFile(file, JSON.stringify({ pruneSelectors: {} }))
+  expect((await loadSettings(path)).pruneSelectors).toEqual({})
+  await writeFile(file, JSON.stringify({ pruneSelectors: { "ArXiv.org": [".custom"] } }))
+  expect((await loadSettings(path)).pruneSelectors).toEqual({ "arxiv.org": [".custom"] })
+})
+
+test("setup redirects uninitialized settings pages and preserves invalid editor contents on theme changes", async () => {
+  const { createApp } = await import("../../src/daemon/server.ts")
+  const { initializeLibrary, isLibraryInitialized } = await import("../../src/daemon/init.ts")
+  const { path } = await setup(false)
+  const app = createApp({ archiveDir: path })
+  const response = await app.request("/settings")
+  expect(response.status).toBe(302)
+  expect(response.headers.get("Location")).toBe("/init")
+  expect(await isLibraryInitialized(path)).toBe(false)
+  const broken = "{ unfinished editor draft"
+  await writeFile(join(path, "settings.json"), broken)
+  const themeResponse = await app.request("/api/init/theme", {
+    method: "POST",
+    body: JSON.stringify({ theme: "dark" }),
+  })
+  expect(themeResponse.status).toBe(409)
+  expect(await readFile(join(path, "settings.json"), "utf8")).toBe(broken)
+  await initializeLibrary(path, { theme: "light", seedSample: false, saveGlobalPointer: false })
+  expect(await readFile(join(path, "settings.json"), "utf8")).toBe(broken)
+})

@@ -1,0 +1,103 @@
+// @vitest-environment happy-dom
+import { h, render } from "preact"
+import { afterEach, expect, test, vi } from "vitest"
+import { AnnotatorPopup } from "../../src/reader/annotator.tsx"
+import { SideStripMinimap } from "../../src/reader/sidebar.tsx"
+import {
+  activeSelection,
+  annotations,
+  applyReaderSettings,
+  computeRecogitoHighlightStyle,
+  highlightStyleConfig,
+  isReadOnlyMode,
+  minimapTicks,
+  readerSettings,
+} from "../../src/reader/state.ts"
+import { DEFAULT_SETTINGS } from "../../src/shared/settings.ts"
+let root: HTMLDivElement | undefined
+const props = () => ({
+  onConfirmHighlight: vi.fn(),
+  onSaveNote: vi.fn(),
+  onDeleteAnnotation: vi.fn(),
+})
+afterEach(() => {
+  if (root) {
+    render(null, root)
+    root.remove()
+    root = undefined
+  }
+  readerSettings.value = null
+  annotations.value = []
+  activeSelection.value = null
+  minimapTicks.value = []
+  highlightStyleConfig.value = { color: "yellow", mode: "fill-and-underline" }
+})
+
+test("custom styles repaint existing annotations using their persisted style key", () => {
+  const settings = structuredClone(DEFAULT_SETTINGS)
+  settings.styles.green.color = "#123456"
+  settings.styles.green.mode = "wavy"
+  applyReaderSettings(settings)
+  const style = computeRecogitoHighlightStyle({
+    body: [{ purpose: "highlighting", value: "green" }],
+  })
+  expect(style).toMatchObject({ fillOpacity: 0, underlineStyle: "wavy", underlineColor: "#123456" })
+})
+
+test("new note editor selects annotation default separately from highlight default", async () => {
+  const settings = structuredClone(DEFAULT_SETTINGS)
+  settings.defaultAnnotationStyle = "purple"
+  applyReaderSettings(settings)
+  isReadOnlyMode.value = false
+  activeSelection.value = {
+    annotationId: "new",
+    mode: "editor",
+    rect: { top: 50, left: 50, width: 200, height: 20, bottom: 70 },
+  }
+  root = document.createElement("div")
+  document.body.append(root)
+  const callbacks = props()
+  render(h(AnnotatorPopup, callbacks), root)
+  await vi.waitFor(() =>
+    expect(
+      root!.querySelector('[aria-label="Purple / Violet"]')?.getAttribute("aria-pressed"),
+    ).toBe("true"),
+  )
+  // Keyboard save follows the same handler even when the note is empty.
+  const textarea = root.querySelector("textarea")!
+  textarea.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }),
+  )
+  expect(callbacks.onSaveNote).toHaveBeenCalledWith("new", "", "purple")
+})
+
+test("configured shortcut applies style from the selection toolbar", async () => {
+  const settings = structuredClone(DEFAULT_SETTINGS)
+  settings.styles.green.shortcut = "7"
+  applyReaderSettings(settings)
+  isReadOnlyMode.value = false
+  activeSelection.value = {
+    annotationId: "new",
+    mode: "toolbar",
+    rect: { top: 50, left: 50, width: 200, height: 20, bottom: 70 },
+  }
+  root = document.createElement("div")
+  document.body.append(root)
+  const callbacks = props()
+  render(h(AnnotatorPopup, callbacks), root)
+  await vi.waitFor(() => expect(root!.querySelector('[aria-label="Highlight"]')).not.toBeNull())
+  // Preact installs effects after paint.
+  await vi.waitFor(() => {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "7", bubbles: true }))
+    expect(callbacks.onConfirmHighlight).toHaveBeenCalledWith("new", "green")
+  })
+  expect(activeSelection.value).toBeNull()
+})
+
+test("minimap preference hides existing ticks", () => {
+  minimapTicks.value = [{ id: "one", topPercent: 25, color: "yellow", quote: "test" }]
+  applyReaderSettings({ ...structuredClone(DEFAULT_SETTINGS), minimapVisible: false })
+  root = document.createElement("div")
+  render(h(SideStripMinimap, { onJumpToAnnotation: vi.fn() }), root)
+  expect(root.querySelector("#htdr-minimap")).toBeNull()
+})

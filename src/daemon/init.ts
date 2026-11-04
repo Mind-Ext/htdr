@@ -41,7 +41,7 @@ import {
   WELCOME_DOC_ID,
 } from "./config.ts"
 import { ensureDir, isNotFound } from "./fs_util.ts"
-import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "./settings.ts"
+import { DEFAULT_SETTINGS, loadSettings, readSettingsSnapshot, saveSettings } from "./settings.ts"
 import { serializeHtdrData, writeTextFileAtomic } from "./storage.ts"
 
 export interface UserConfig {
@@ -411,10 +411,10 @@ export async function initializeLibrary(
     await saveSettings(targetDir, initialSettings)
     createdFiles.push(SETTINGS_JSON_FILE)
   } else if (options?.theme) {
-    const current = await loadSettings(targetDir)
-    if (current.theme !== options.theme) {
-      current.theme = options.theme
-      await saveSettings(targetDir, current)
+    const snapshot = await readSettingsSnapshot(targetDir)
+    if (!snapshot.warning && snapshot.settings.theme !== options.theme) {
+      snapshot.settings.theme = options.theme
+      await saveSettings(targetDir, snapshot.settings, snapshot.revision)
     }
   }
 
@@ -686,6 +686,7 @@ body {
         <span class="htdr-brand-title">htdr</span>
         <span class="htdr-version-text">v${escapeHtml(VERSION)}</span>
       </div>
+      ${options.initialized ? '<a class="htdr-btn htdr-btn-ghost" href="/settings">Settings</a>' : ""}
       ${renderThemeToggleHtml({ currentTheme: theme })}
     </header>
 
@@ -884,7 +885,7 @@ body {
       try {
         const savedTheme = localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});
         if (
-          savedTheme &&
+          !isInitialized && savedTheme &&
           (savedTheme === "light" || savedTheme === "dark" || savedTheme === "system") &&
           savedTheme !== currentTheme
         ) {
@@ -893,6 +894,19 @@ body {
       } catch {
         // ignore
       }
+
+      let settingsEvents;
+      function connectThemeSettings() {
+        if (!isInitialized || settingsEvents || typeof EventSource === "undefined") return;
+        settingsEvents = new EventSource("/api/settings/events");
+        settingsEvents.addEventListener("settings", function (event) {
+          try {
+            const snapshot = JSON.parse(event.data);
+            applyTheme(snapshot.settings.theme);
+          } catch { /* reconnect will refresh settings */ }
+        });
+      }
+      connectThemeSettings();
 
       document.querySelectorAll(".htdr-theme-btn").forEach(function (btn) {
         btn.addEventListener("click", async function () {
@@ -959,6 +973,7 @@ body {
             return null;
           }
           isInitialized = true;
+          connectThemeSettings();
           activeArchiveDir = data.archiveDir;
           if (dirInput) dirInput.value = data.archiveDir;
           if (initBtnLabel) initBtnLabel.textContent = "Confirm";

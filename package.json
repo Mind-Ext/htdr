@@ -11,7 +11,7 @@
     "htdr": "./dist/daemon.mjs"
   },
   "scripts": {
-    "dev": "node --watch src/daemon/main.ts",
+    "dev": "node scripts/dev.ts",
     "start": "node src/daemon/main.ts",
     "test": "vitest run",
     "check": "tsc --noEmit",
@@ -21,7 +21,8 @@
     "build:connector": "node scripts/build_connector.ts",
     "build:reader": "node scripts/build_reader.ts",
     "build:daemon": "node scripts/build_daemon.ts",
-    "build": "pnpm build:connector && pnpm build:reader && pnpm build:daemon"
+    "build": "pnpm build:connector && pnpm build:reader && pnpm build:settings && pnpm build:daemon",
+    "build:settings": "node scripts/build_settings.ts"
   },
   "dependencies": {
     "@hono/node-server": "^1.19.1",

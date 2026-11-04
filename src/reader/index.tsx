@@ -1,3 +1,5 @@
+import { connectSettings } from "../shared/settings_client.ts"
+import { applyReaderSettings, settingsWarning } from "./state.ts"
 import { render } from "preact"
 import {
   createTextAnnotator,
@@ -573,6 +575,22 @@ function ReaderWorkspace({
   return (
     <div id="htdr-workspace">
       <ArchivalBanner />
+      {settingsWarning.value && (
+        <div
+          role="alert"
+          style={{
+            background: "var(--htdr-bg-surface)",
+            color: "var(--htdr-text-primary)",
+            padding: "8px 12px",
+            borderBottom: "1px solid var(--htdr-border)",
+          }}
+        >
+          {settingsWarning.value}{" "}
+          <a href="/settings" style={{ color: "var(--htdr-link)" }}>
+            Open settings
+          </a>
+        </div>
+      )}
       <AnnotatorPopup
         onConfirmHighlight={onConfirmHighlight}
         onSaveNote={onSaveNote}
@@ -1190,6 +1208,18 @@ export async function initReader(): Promise<void> {
     />,
     mountNode,
   )
+
+  if (!isReadOnlyMode.value) {
+    const stopSettings = connectSettings((snapshot) => {
+      applyReaderSettings(snapshot.settings)
+      settingsWarning.value = snapshot.warning
+      applyThemeToElement(hostEl, snapshot.settings.theme)
+      applyUpdatedHighlightStyles()
+    }, daemonBaseUrl.value)
+    window.addEventListener("pagehide", (event) => {
+      if (!event.persisted) stopSettings()
+    })
+  }
 
   // 9. Load initial annotations and start cross-tab BroadcastChannel sync
   const initialList = await fetchInitialAnnotations(docId)

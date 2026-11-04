@@ -1,3 +1,4 @@
+import type { Settings } from "../shared/settings.ts"
 import { computed, signal } from "@preact/signals"
 import type { HighlightStyle } from "@recogito/text-annotator"
 import {
@@ -149,6 +150,37 @@ export const highlightStyleConfig = signal<HighlightStyleConfig>({
   color: "yellow",
   mode: "fill-and-underline",
 })
+export const readerSettings = signal<Settings | null>(null)
+export const settingsWarning = signal<string | null>(null)
+export const readerPalette = computed(() => {
+  const settings = readerSettings.value
+  if (!settings) return HIGHLIGHT_PALETTE
+  return Object.fromEntries(
+    HIGHLIGHT_COLORS.map((key) => {
+      const style = settings.styles[key]
+      return [
+        key,
+        {
+          fill: style.color,
+          hex: style.color,
+          fillOpacity: style.opacity,
+          rgba:
+            style.color +
+            Math.round(style.opacity * 255)
+              .toString(16)
+              .padStart(2, "0"),
+          label: style.label,
+        },
+      ]
+    }),
+  ) as Record<HighlightColor, PaletteEntry>
+})
+export function applyReaderSettings(settings: Settings): void {
+  readerSettings.value = settings
+  setThemeMode(settings.theme)
+  const color = settings.defaultHighlightStyle
+  highlightStyleConfig.value = { color, mode: settings.styles[color].mode }
+}
 export const minimapTicks = signal<MinimapTick[]>([])
 
 // Computed filtered annotations for sidebar search
@@ -422,8 +454,8 @@ export function computeRecogitoHighlightStyle(
   config: HighlightStyleConfig = highlightStyleConfig.value,
 ): HighlightStyle {
   const colorKey = extractAnnotationColor(annotation, config.color)
-  const palette = HIGHLIGHT_PALETTE[colorKey] ?? HIGHLIGHT_PALETTE.yellow
-  const mode = config.mode
+  const palette = readerPalette.value[colorKey] ?? readerPalette.value.yellow
+  const mode = readerSettings.value?.styles[colorKey].mode ?? config.mode
 
   if (mode === "fill") {
     return {

@@ -6,7 +6,15 @@
  * performs preflight CAS deduplication, and submits to local daemon.
  */
 
-import { captureAndIngest } from "./pipeline.ts"
+import { applyThemeToElement } from "../ui/tokens.ts"
+import { discoverActiveDaemon } from "../shared/ports.ts"
+import type { SettingsSnapshot } from "../shared/settings.ts"
+import {
+  captureAndIngest,
+  getCachedDaemonUrl,
+  setCachedDaemonUrl,
+  sendDaemonPost,
+} from "./pipeline.ts"
 import { isAcademicOrArticlePage, mountConnectorUi } from "./ui.ts"
 import type { GMRegisterMenuCommandFunction, GMXmlHttpRequestFunction } from "./types.ts"
 
@@ -41,6 +49,59 @@ export function initConnector(): void {
     })
   }
 
+  // Userscripts run on publishers' origins, so use their privileged HTTP transport.
+  let themeRequestPending = false
+  let nextThemeRetry = 0
+  let themeRetryDelay = 30000
+  const refreshTheme = async () => {
+    if (
+      !ui ||
+      themeRequestPending ||
+      document.visibilityState === "hidden" ||
+      Date.now() < nextThemeRetry
+    )
+      return
+    themeRequestPending = true
+    try {
+      let daemonUrl = getCachedDaemonUrl()
+      if (!daemonUrl) {
+        const daemon = await discoverActiveDaemon({ gmXhr })
+        daemonUrl = daemon?.url ?? null
+        if (daemonUrl) setCachedDaemonUrl(daemonUrl)
+      }
+      if (!daemonUrl) throw new Error("Daemon unavailable")
+      const snapshot = await sendDaemonPost<SettingsSnapshot>(
+        daemonUrl + "/api/settings",
+        "",
+        null,
+        { gmXhr, method: "GET", timeoutMs: 3000 },
+      )
+      applyThemeToElement(document.getElementById("htdr-connector-host"), snapshot.settings.theme)
+      nextThemeRetry = 0
+      themeRetryDelay = 30000
+    } catch {
+      // Cosmetic refresh failures must not invalidate capture's daemon cache.
+      nextThemeRetry = Date.now() + themeRetryDelay
+      themeRetryDelay = Math.min(themeRetryDelay * 2, 300000)
+    } finally {
+      themeRequestPending = false
+    }
+  }
+  const onFocus = () => {
+    void refreshTheme()
+  }
+  if (ui) {
+    void refreshTheme()
+    const timer = window.setInterval(onFocus, 30000)
+    window.addEventListener("focus", onFocus)
+    window.addEventListener("pagehide", (event) => {
+      if (!event.persisted) {
+        window.clearInterval(timer)
+        window.removeEventListener("focus", onFocus)
+      }
+    })
+  }
+
   // 2. Always register Tampermonkey / Violentmonkey popup menu command (Strategy 2)
   if (typeof GM_registerMenuCommand === "function") {
     GM_registerMenuCommand("📥 Save to htdr", () => {
@@ -50,6 +111,7 @@ export function initConnector(): void {
           onSave: () => Promise.resolve(),
         })
       }
+      void refreshTheme()
       ui?.setSaving(true)
       captureAndIngest({
         gmXhr,

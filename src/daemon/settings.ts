@@ -1,89 +1,163 @@
-import { readFile } from "node:fs/promises"
-import { isValidThemeMode, type ThemeMode } from "../ui/tokens.ts"
+import { parse as parseCss } from "css-tree"
+import { statSync, watch, type FSWatcher } from "node:fs"
+import { createHash } from "node:crypto"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { resolve } from "node:path"
+import {
+  DEFAULT_SETTINGS,
+  parseSettings,
+  type Settings,
+  type SettingsSnapshot,
+} from "../shared/settings.ts"
 import { getSettingsJsonPath } from "./config.ts"
 import { isNotFound } from "./fs_util.ts"
 import { writeTextFileAtomic } from "./storage.ts"
 
-export interface HtdrSettings {
-  theme?: ThemeMode
-  scriptWhitelist?: string[]
-  pruneSelectors?: Record<string, string[]>
-  [key: string]: unknown
+export { DEFAULT_SETTINGS, parseSettings }
+export type HtdrSettings = Partial<Settings> & Record<string, unknown>
+const lastValid = new Map<string, Settings>()
+const writes = new Map<string, Promise<unknown>>()
+export class SettingsConflictError extends Error {}
+function validateSettings(value: unknown): Settings {
+  const settings = parseSettings(value)
+  for (const selectors of Object.values(settings.pruneSelectors))
+    for (const selector of selectors) {
+      try {
+        parseCss(selector, { context: "selectorList" })
+      } catch {
+        throw new Error(`Invalid CSS selector: ${selector}`)
+      }
+    }
+
+  return settings
 }
 
-export const DEFAULT_SETTINGS: HtdrSettings = {
-  theme: "system",
-  scriptWhitelist: ["^https?://([^/]+\\.)?arxiv\\.org/.*\\.js"],
-  pruneSelectors: {
-    "*": [".cookie-banner", "#onetrust-banner-sdk", ".modal-backdrop", ".feedback-modal"],
-    "arxiv.org": [".ds-funder-logo", "footer.arxiv-footer", ".modal-header", ".modal-footer"],
-  },
-}
-
-/**
- * Loads settings from ~/htdr-library/settings.json.
- * If file does not exist, returns safe defaults.
- * If file is corrupted, warns and falls back to safe defaults without overwriting disk.
- */
-export async function loadSettings(archiveDir: string): Promise<HtdrSettings> {
-  const filePath = getSettingsJsonPath(archiveDir)
+export async function readSettingsSnapshot(
+  archiveDir: string,
+  bootstrap = false,
+): Promise<SettingsSnapshot> {
+  const path = getSettingsJsonPath(resolve(archiveDir))
+  let raw: string
   try {
-    const text = await readFile(filePath, "utf8")
-    const parsed = JSON.parse(text) as Record<string, unknown>
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      return { ...DEFAULT_SETTINGS }
+    raw = await readFile(path, "utf8")
+  } catch (error) {
+    if (!isNotFound(error)) throw error
+    if (bootstrap) {
+      await mkdir(resolve(archiveDir), { recursive: true })
+      // Exclusive creation avoids replacing a file created by an editor concurrently.
+      try {
+        await writeFile(path, JSON.stringify(DEFAULT_SETTINGS, null, 2) + "\n", { flag: "wx" })
+      } catch (error) {
+        if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error
+      }
+      return readSettingsSnapshot(archiveDir)
     }
+    return { settings: structuredClone(DEFAULT_SETTINGS), revision: "missing", warning: null, path }
+  }
+  const revision = createHash("sha256").update(raw).digest("hex")
+  try {
+    const settings = validateSettings(JSON.parse(raw))
+    lastValid.set(path, structuredClone(settings))
+    return { settings, revision, warning: null, path }
+  } catch (error) {
     return {
-      ...DEFAULT_SETTINGS,
-      ...parsed,
-      theme: isValidThemeMode(parsed.theme) ? parsed.theme : DEFAULT_SETTINGS.theme,
-      scriptWhitelist: Array.isArray(parsed.scriptWhitelist)
-        ? (parsed.scriptWhitelist as string[])
-        : DEFAULT_SETTINGS.scriptWhitelist,
-      pruneSelectors:
-        typeof parsed.pruneSelectors === "object" && parsed.pruneSelectors !== null
-          ? (parsed.pruneSelectors as Record<string, string[]>)
-          : DEFAULT_SETTINGS.pruneSelectors,
+      settings: structuredClone(lastValid.get(path) ?? DEFAULT_SETTINGS),
+      revision,
+      path,
+      warning: `Settings could not be loaded. Using ${lastValid.has(path) ? "the last valid settings" : "defaults"}. ${error instanceof Error ? error.message : "Invalid JSON"}`,
     }
-  } catch (err) {
-    if (isNotFound(err)) {
-      return { ...DEFAULT_SETTINGS }
-    }
-    console.warn(`[htdr] Warning: Could not parse settings.json, using safe defaults:`, err)
-    return { ...DEFAULT_SETTINGS }
   }
 }
-
-/**
- * Atomically saves settings to settings.json.
- */
-export async function saveSettings(archiveDir: string, settings: HtdrSettings): Promise<void> {
-  const filePath = getSettingsJsonPath(archiveDir)
-  const jsonText = JSON.stringify(settings, null, 2) + "\n"
-  await writeTextFileAtomic(filePath, jsonText)
+export async function loadSettings(archiveDir: string): Promise<Settings> {
+  return (await readSettingsSnapshot(archiveDir)).settings
 }
-
-/**
- * Checks if a script URL matches any pattern in the script whitelist.
- */
-export function isScriptWhitelisted(srcUrl: string, whitelist?: string[]): boolean {
-  if (!srcUrl || !whitelist || whitelist.length === 0) {
-    return false
+export async function saveSettings(
+  archiveDir: string,
+  settings: HtdrSettings,
+  revision?: string,
+): Promise<void> {
+  const path = getSettingsJsonPath(resolve(archiveDir))
+  const previous = writes.get(path) ?? Promise.resolve()
+  const next = previous
+    .catch(() => {})
+    .then(async () => {
+      const validated = validateSettings(settings)
+      if (revision !== undefined && (await readSettingsSnapshot(archiveDir)).revision !== revision)
+        throw new SettingsConflictError(
+          "Settings changed on disk. Reload the saved version before saving your draft.",
+        )
+      await mkdir(resolve(archiveDir), { recursive: true })
+      await writeTextFileAtomic(path, JSON.stringify(validated, null, 2) + "\n")
+      lastValid.set(path, structuredClone(validated))
+    })
+  writes.set(path, next)
+  try {
+    await next
+  } finally {
+    if (writes.get(path) === next) writes.delete(path)
   }
-
-  for (const pattern of whitelist) {
+}
+export function watchSettings(archiveDir: string, onChange: () => void): () => void {
+  let debounce: ReturnType<typeof setTimeout> | undefined
+  let watcher: FSWatcher | undefined
+  let identity: string | undefined
+  let initial = true
+  let stopped = false
+  const notify = () => {
+    if (stopped) return
+    clearTimeout(debounce)
+    debounce = setTimeout(onChange, 80)
+    debounce.unref()
+  }
+  const close = () => {
+    watcher?.close()
+    watcher = undefined
+    identity = undefined
+  }
+  const attach = () => {
+    if (stopped) return
     try {
-      const re = new RegExp(pattern, "i")
-      if (re.test(srcUrl)) {
-        return true
+      const directory = statSync(archiveDir)
+      if (!directory.isDirectory()) {
+        close()
+        return
       }
+      const nextIdentity = directory.dev + ":" + directory.ino
+      if (watcher && identity === nextIdentity) return
+      close()
+      watcher = watch(archiveDir, { persistent: false }, (_event, filename) => {
+        if (!filename || String(filename) === "settings.json") notify()
+      })
+      identity = nextIdentity
+      watcher.on("error", () => {
+        close()
+        notify()
+      })
+      if (!initial) notify()
     } catch {
-      // If invalid regex pattern, treat as literal substring match
-      if (srcUrl.toLowerCase().includes(pattern.toLowerCase())) {
-        return true
-      }
+      // Libraries can be absent before setup, or temporarily renamed by the user.
+      close()
+    } finally {
+      initial = false
     }
   }
-
-  return false
+  attach()
+  const retry = setInterval(attach, 1000)
+  retry.unref()
+  return () => {
+    stopped = true
+    clearInterval(retry)
+    clearTimeout(debounce)
+    close()
+  }
+}
+export function isScriptWhitelisted(srcUrl: string, whitelist?: string[]): boolean {
+  if (!srcUrl || !whitelist) return false
+  return whitelist.some((pattern) => {
+    try {
+      return new RegExp(pattern, "i").test(srcUrl)
+    } catch {
+      return false
+    }
+  })
 }

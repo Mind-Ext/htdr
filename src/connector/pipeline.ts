@@ -4,6 +4,7 @@
  * and redirects to the local reader.
  */
 
+import type { SettingsSnapshot } from "../shared/settings.ts"
 import { cloneAndPrepareDom } from "./dom.ts"
 import { extractClientMetadata } from "./metadata.ts"
 import { discoverAssets, fetchAssetTwoTier } from "./assets.ts"
@@ -62,6 +63,8 @@ export async function sendDaemonPost<T>(
   options?: {
     gmXhr?: GMXmlHttpRequestFunction
     fetchFn?: typeof fetch
+    timeoutMs?: number
+    method?: "GET" | "POST"
   },
 ): Promise<T> {
   const gmXhr = options?.gmXhr
@@ -78,12 +81,12 @@ export async function sendDaemonPost<T>(
         headers["Content-Type"] = contentType
       }
       gmXhr({
-        method: "POST",
+        method: options?.method ?? "POST",
         url,
         headers,
-        data: body,
+        data: options?.method === "GET" ? undefined : body,
         responseType: "json",
-        timeout: 60000,
+        timeout: options?.timeoutMs ?? 60000,
         onload: (resp) => {
           if (resp.status >= 200 && resp.status < 300) {
             let parsed = resp.response
@@ -121,9 +124,12 @@ export async function sendDaemonPost<T>(
       headers["Content-Type"] = contentType
     }
     const res = await fetchFn(url, {
-      method: "POST",
+      method: options?.method ?? "POST",
+      ...(options?.timeoutMs !== undefined
+        ? { signal: AbortSignal.timeout(options.timeoutMs) }
+        : {}),
       headers,
-      body,
+      body: options?.method === "GET" ? undefined : body,
     })
     if (!res.ok) {
       const errObj = (await res.json().catch(() => ({}))) as { error?: string }
@@ -182,7 +188,19 @@ export async function captureAndIngest(options?: CaptureOptions): Promise<Ingest
   } catch {
     // ignore
   }
-  const { root, html, canvasSnapshots } = cloneAndPrepareDom(doc, { hostname })
+  let pruneSelectors: Record<string, string[]> | undefined
+  try {
+    const snapshot = await sendDaemonPost<SettingsSnapshot>(`${daemonUrl}/api/settings`, "", null, {
+      gmXhr,
+      fetchFn,
+      method: "GET",
+      timeoutMs: 3000,
+    })
+    pruneSelectors = snapshot.settings?.pruneSelectors
+  } catch {
+    // Older or temporarily unavailable daemons retain built-in capture rules.
+  }
+  const { root, html, canvasSnapshots } = cloneAndPrepareDom(doc, { hostname, pruneSelectors })
   const metadata = extractClientMetadata(doc)
 
   // 2. Discover subresource assets

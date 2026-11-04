@@ -203,3 +203,18 @@ test("connector dom - connector UI in live DOM does not leak shadow root into si
   expect(afterClone?.querySelector("template")).toStrictEqual(null)
   expect(afterClone?.innerHTML).toStrictEqual("After")
 })
+
+test("connector dom - configured pruning replaces defaults and supports disabling pruning", () => {
+  const window = new Window()
+  const doc = window.document
+  doc.body.innerHTML = '<div class="cookie-banner">Keep</div><aside class="custom">Remove</aside>'
+  const configured = cloneAndPrepareDom(doc as unknown as Document, {
+    hostname: "sub.example.org",
+    pruneSelectors: { "example.org": [".custom"] },
+  })
+  expect(configured.html).toContain("cookie-banner")
+  expect(configured.html).not.toContain('class="custom"')
+  const disabled = cloneAndPrepareDom(doc as unknown as Document, { pruneSelectors: {} })
+  expect(disabled.html).toContain("cookie-banner")
+  expect(disabled.html).toContain('class="custom"')
+})

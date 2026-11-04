@@ -1,0 +1,181 @@
+import {
+  HIGHLIGHT_COLORS,
+  HIGHLIGHT_PALETTE,
+  isValidThemeMode,
+  type HighlightColor,
+  type HighlightMode,
+  type ThemeMode,
+} from "../ui/tokens.ts"
+
+export const STYLE_MODES: HighlightMode[] = ["fill", "underline", "wavy", "fill-and-underline"]
+export interface AnnotationStyle {
+  label: string
+  color: string
+  opacity: number
+  mode: HighlightMode
+  shortcut: string
+}
+export interface Settings {
+  settingsVersion: 1
+  theme: ThemeMode
+  styles: Record<HighlightColor, AnnotationStyle>
+  defaultHighlightStyle: HighlightColor
+  defaultAnnotationStyle: HighlightColor
+  minimapVisible: boolean
+  scriptWhitelist: string[]
+  pruneSelectors: Record<string, string[]>
+  [key: string]: unknown
+}
+export const DEFAULT_SETTINGS: Settings = {
+  settingsVersion: 1,
+  theme: "system",
+  styles: Object.fromEntries(
+    HIGHLIGHT_COLORS.map((key, i) => [
+      key,
+      {
+        label: HIGHLIGHT_PALETTE[key].label,
+        color: HIGHLIGHT_PALETTE[key].fill,
+        opacity: HIGHLIGHT_PALETTE[key].fillOpacity,
+        mode: "fill-and-underline",
+        shortcut: String(i + 1),
+      },
+    ]),
+  ) as Settings["styles"],
+  defaultHighlightStyle: "yellow",
+  defaultAnnotationStyle: "yellow",
+  minimapVisible: true,
+  scriptWhitelist: ["^https?://([^/]+\\.)?arxiv\\.org/.*\\.js"],
+  pruneSelectors: {
+    "*": [
+      ".cookie-banner",
+      ".cookie-consent",
+      "#onetrust-banner-sdk",
+      "#onetrust-consent-sdk",
+      ".modal-backdrop",
+      ".feedback-modal",
+      "[id*='cookie-consent']",
+      "[class*='cookie-banner']",
+      "link[rel='manifest']",
+      "script[src*='__vite-plugin-monkey']",
+    ],
+    "arxiv.org": [
+      ".ds-funder-logo",
+      ".ds-announcement",
+      "footer.arxiv-footer",
+      ".modal-header",
+      ".modal-footer",
+    ],
+  },
+}
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+// Older libraries wrote the daemon's shorter defaults before the connector read them.
+// Only migrate that exact legacy set; preserve custom rules and explicit empty maps.
+const LEGACY_PRUNE_SELECTORS: Record<string, string[]> = {
+  "*": [".cookie-banner", "#onetrust-banner-sdk", ".modal-backdrop", ".feedback-modal"],
+  "arxiv.org": [".ds-funder-logo", "footer.arxiv-footer", ".modal-header", ".modal-footer"],
+}
+function hasLegacyPruning(value: unknown): boolean {
+  return (
+    record(value) &&
+    Object.keys(value).length === Object.keys(LEGACY_PRUNE_SELECTORS).length &&
+    Object.entries(LEGACY_PRUNE_SELECTORS).every(([host, selectors]) => {
+      const existing = value[host]
+      return (
+        Array.isArray(existing) &&
+        existing.length === selectors.length &&
+        selectors.every((selector) => existing.includes(selector))
+      )
+    })
+  )
+}
+
+export function parseSettings(value: unknown): Settings {
+  if (!record(value)) throw new Error("Settings must be a JSON object.")
+  const result = { ...structuredClone(DEFAULT_SETTINGS), ...value }
+  if (result.settingsVersion !== 1) throw new Error("Unsupported settings version.")
+  if (value.settingsVersion === undefined && hasLegacyPruning(value.pruneSelectors)) {
+    result.pruneSelectors = structuredClone(DEFAULT_SETTINGS.pruneSelectors)
+  }
+  if (!isValidThemeMode(result.theme)) throw new Error("Choose system, light, or dark theme.")
+  if (typeof result.minimapVisible !== "boolean")
+    throw new Error("Minimap visibility must be a boolean.")
+  for (const field of ["defaultHighlightStyle", "defaultAnnotationStyle"] as const) {
+    if (!HIGHLIGHT_COLORS.includes(result[field])) throw new Error(`Invalid ${field}.`)
+  }
+  if (
+    !record(result.styles) ||
+    Object.keys(result.styles).some((key) => !HIGHLIGHT_COLORS.includes(key as HighlightColor))
+  )
+    throw new Error("Use the five supported styles.")
+  result.styles = { ...structuredClone(DEFAULT_SETTINGS.styles), ...result.styles }
+  const shortcuts = new Set<string>()
+  for (const key of HIGHLIGHT_COLORS) {
+    const style = result.styles[key]
+    if (
+      !record(style) ||
+      typeof style.label !== "string" ||
+      !style.label.trim() ||
+      style.label.length > 80
+    )
+      throw new Error(`Enter a label for ${key} (up to 80 characters).`)
+    if (typeof style.color !== "string" || !/^#[\da-f]{6}$/i.test(style.color))
+      throw new Error(`Use a six-digit hex color for ${key}.`)
+    if (
+      typeof style.opacity !== "number" ||
+      !Number.isFinite(style.opacity) ||
+      style.opacity < 0 ||
+      style.opacity > 1
+    )
+      throw new Error(`Opacity for ${key} must be between 0 and 1.`)
+    if (!STYLE_MODES.includes(style.mode)) throw new Error(`Invalid rendering mode for ${key}.`)
+    if (
+      typeof style.shortcut !== "string" ||
+      !/^[1-7]?$/.test(style.shortcut) ||
+      (style.shortcut && shortcuts.has(style.shortcut))
+    )
+      throw new Error("Shortcuts must be unique digits from 1 to 7, or empty.")
+    if (style.shortcut) shortcuts.add(style.shortcut)
+  }
+  if (
+    !Array.isArray(result.scriptWhitelist) ||
+    result.scriptWhitelist.some((p) => typeof p !== "string" || !p.trim() || p.length > 1000)
+  )
+    throw new Error("Script rules must be nonempty regex strings (up to 1000 characters).")
+  for (const pattern of result.scriptWhitelist) {
+    try {
+      new RegExp(pattern, "i")
+    } catch {
+      throw new Error(`Invalid script regex: ${pattern}`)
+    }
+  }
+  if (!record(result.pruneSelectors))
+    throw new Error("Pruning rules must map hosts to selector lists.")
+  for (const [host, selectors] of Object.entries(result.pruneSelectors)) {
+    if (
+      host !== "*" &&
+      !/^(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)*[a-z\d](?:[a-z\d-]*[a-z\d])?$/i.test(host)
+    )
+      throw new Error(`Invalid pruning host: ${host}`)
+    if (!Array.isArray(selectors) || selectors.some((s) => typeof s !== "string" || !s.trim()))
+      throw new Error(`Enter nonempty CSS selectors for ${host}.`)
+  }
+  const hosts = Object.keys(result.pruneSelectors).map((host) => host.toLowerCase())
+  if (new Set(hosts).size !== hosts.length)
+    throw new Error("Pruning hosts must be unique regardless of case.")
+  result.pruneSelectors = Object.fromEntries(
+    Object.entries(result.pruneSelectors).map(([host, selectors]) => [
+      host.toLowerCase(),
+      selectors,
+    ]),
+  )
+  return result
+}
+export interface SettingsSnapshot {
+  settings: Settings
+  revision: string
+  warning: string | null
+  path: string
+}
