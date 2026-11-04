@@ -1,3 +1,6 @@
+import { Hono } from "hono"
+import { initializeLibrary } from "../../src/daemon/init.ts"
+import { requireInitializedLibrary } from "../../src/daemon/library_guard.ts"
 import { mkdir, stat, mkdtemp, readFile, rename, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -14,9 +17,17 @@ import type { SettingsSnapshot } from "../../src/shared/settings.ts"
 
 async function setup(initialize = true) {
   const path = await mkdtemp(join(tmpdir(), "htdr-settings-test-"))
-  if (initialize) await saveSettings(path, {})
+  if (initialize) await initializeLibrary(path, { seedSample: false, saveGlobalPointer: false })
   const openFile = vi.fn(async () => true)
-  const app = createSettingsRouter(() => path, openFile)
+  const app = new Hono()
+  app.use(
+    "*",
+    requireInitializedLibrary(() => path),
+  )
+  app.route(
+    "/",
+    createSettingsRouter(() => path, openFile),
+  )
   return { path, app, openFile }
 }
 
@@ -180,21 +191,25 @@ test("regex tester matches case insensitively and rejects invalid regex syntax",
   expect((await request(["["])).status).toBe(400)
 })
 
-test("settings reads and streams do not create an uninitialized library", async () => {
+test("settings API rejects reads and streams without creating an uninitialized library", async () => {
   const { path, openFile } = await setup(false)
   const archiveDir = join(path, "not-created")
-  const app = createSettingsRouter(() => archiveDir, openFile)
-  const snapshot = (await (await app.request("/")).json()) as SettingsSnapshot
-  expect(snapshot.revision).toBe("missing")
-  expect(snapshot.settings).toEqual(DEFAULT_SETTINGS)
-  const abort = new AbortController()
-  const response = await app.request("/events", { signal: abort.signal })
-  const reader = response.body!.getReader()
-  try {
-    expect(new TextDecoder().decode((await reader.read()).value)).toContain('"revision":"missing"')
-  } finally {
-    abort.abort()
-    await reader.cancel()
+  const app = new Hono()
+  app.use(
+    "*",
+    requireInitializedLibrary(() => archiveDir),
+  )
+  app.route(
+    "/",
+    createSettingsRouter(() => archiveDir, openFile),
+  )
+  for (const endpoint of ["/", "/events"]) {
+    const response = await app.request(endpoint)
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({
+      code: "LIBRARY_NOT_INITIALIZED",
+      setupUrl: "/init",
+    })
   }
   expect(
     (await app.request("/", { method: "PUT", body: JSON.stringify(DEFAULT_SETTINGS) })).status,
@@ -256,6 +271,7 @@ test("setup redirects uninitialized settings pages and preserves invalid editor 
   expect(response.status).toBe(302)
   expect(response.headers.get("Location")).toBe("/init")
   expect(await isLibraryInitialized(path)).toBe(false)
+  await initializeLibrary(path, { seedSample: false, saveGlobalPointer: false })
   const broken = "{ unfinished editor draft"
   await writeFile(join(path, "settings.json"), broken)
   const themeResponse = await app.request("/api/init/theme", {

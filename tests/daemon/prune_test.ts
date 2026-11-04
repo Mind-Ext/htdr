@@ -1,3 +1,4 @@
+import { initializeLibrary } from "../../src/daemon/init.ts"
 import { mkdir, mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -252,6 +253,7 @@ test("api - /api/prune origin verification, body validation, and ingest concurre
       hasInFlightIngestions: () => mockInFlight,
     } as unknown as IngestionService
 
+    await initializeLibrary(tmpDir, { seedSample: false, saveGlobalPointer: false })
     const app = createApp({ archiveDir: tmpDir, ingestService: mockIngestService })
 
     // 1. GET /api/prune -> preview stats
@@ -330,10 +332,10 @@ test("api - /api/prune origin verification, body validation, and ingest concurre
     }
     expect(exists).toStrictEqual(false)
 
-    // 7. Invalid library directory returns 400
+    // 7. Uninitialized library directory returns the common setup-required error
     const invalidApp = createApp({ archiveDir: join(tmpDir, "invalid-dir") })
     const badGet = await invalidApp.request("http://localhost/api/prune")
-    expect(badGet.status).toStrictEqual(400)
+    expect(badGet.status).toStrictEqual(409)
 
     // 8. POST /api/prune with mismatched archiveDir returns 400
     const mismatchPost = await app.request("http://localhost/api/prune", {

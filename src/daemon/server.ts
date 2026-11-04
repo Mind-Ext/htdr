@@ -39,6 +39,7 @@ import { cleanupStagingDirectories, IngestionService } from "./ingest_service.ts
 import { injectAnnotationScript } from "./ingest.ts"
 import { isLibraryInitialized, isSamplePaperPresent, renderInitPageHtml } from "./init.ts"
 import { ensureSharedReaderBundle } from "./cas.ts"
+import { requireInitializedLibrary } from "./library_guard.ts"
 import {
   getHtdrFaviconDataUrl,
   getHtdrLogoSvg,
@@ -219,6 +220,17 @@ export function createApp(options?: {
     }),
   )
 
+  const requireLibrary = requireInitializedLibrary(() => archiveDir)
+  app.use(
+    "/api/*",
+    requireInitializedLibrary(
+      () => archiveDir,
+      (path) => path === "/api/health" || path === "/api/init" || path.startsWith("/api/init/"),
+    ),
+  )
+  app.use("/read/*", requireLibrary)
+  app.use(`/${SHARED_ASSETS_DIR_NAME}/*`, requireLibrary)
+
   // 2. Health check
   app.get("/api/health", (c) => {
     return c.json({ status: "ok", service: "htdr", version: VERSION, archiveDir })
@@ -372,7 +384,8 @@ export function createApp(options?: {
     return c.html(html)
   })
 
-  app.get("/", (c) => {
+  app.get("/", async (c) => {
+    if (!(await isLibraryInitialized(archiveDir))) return c.redirect("/init")
     return c.html(`<!DOCTYPE html>
 <html>
 <head>

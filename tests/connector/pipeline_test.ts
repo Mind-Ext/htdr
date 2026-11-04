@@ -1,3 +1,4 @@
+import { initializeLibrary } from "../../src/daemon/init.ts"
 import { readdirSync } from "node:fs"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -11,6 +12,7 @@ import type { IngestSuccessResponse } from "../../src/shared/types.ts"
 test("connector pipeline - end-to-end capture and ingest into real daemon", async () => {
   const tmpDir = await mkdtemp(join(tmpdir(), "htdr-"))
   try {
+    await initializeLibrary(tmpDir, { seedSample: false, saveGlobalPointer: false })
     const app = createApp({ archiveDir: tmpDir })
 
     const window = new Window()
@@ -197,6 +199,7 @@ test("connector pipeline - end-to-end capture and ingest into real daemon", asyn
 test("connector pipeline - Tier 1 arXiv E2E: recursive @import layer(), whitelisted scripts, natural figure names, and zero-404 reader audit", async () => {
   const tmpDir = await mkdtemp(join(tmpdir(), "htdr-arxiv-e2e-"))
   try {
+    await initializeLibrary(tmpDir, { seedSample: false, saveGlobalPointer: false })
     const app = createApp({ archiveDir: tmpDir })
     const window = new Window()
     const doc = window.document

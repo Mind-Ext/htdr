@@ -1,6 +1,5 @@
 import { Hono } from "hono"
 import { streamSSE } from "hono/streaming"
-import { isLibraryInitialized } from "../init.ts"
 import {
   parseSettings,
   readSettingsSnapshot,
@@ -28,8 +27,6 @@ export function createSettingsRouter(
   })
   router.get("/", async (c) => c.json(await readSettingsSnapshot(getArchiveDir())))
   router.put("/", async (c) => {
-    if (!(await isLibraryInitialized(getArchiveDir())))
-      return c.json({ error: "Initialize the library from Setup before saving settings." }, 409)
     try {
       const settings = parseSettings(await c.req.json())
       await saveSettings(getArchiveDir(), settings, c.req.header("if-match"))
@@ -46,8 +43,6 @@ export function createSettingsRouter(
     }
   })
   router.post("/open", async (c) => {
-    if (!(await isLibraryInitialized(getArchiveDir())))
-      return c.json({ error: "Initialize the library from Setup before opening settings." }, 409)
     const snapshot = await readSettingsSnapshot(getArchiveDir(), true)
     return (await openFile(snapshot.path))
       ? c.json({ ok: true })

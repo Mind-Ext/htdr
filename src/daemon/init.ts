@@ -102,28 +102,22 @@ export async function saveUserConfig(config: UserConfig): Promise<void> {
 }
 
 /**
- * Checks whether the given directory is already initialized as an htdr library.
- * Returns true if `<archiveDir>` is a directory and contains `settings.json` or `documents/`.
+ * Recognizes the complete core layout produced by initialization, including legacy libraries.
+ * File contents may be temporarily invalid while being edited; setup remains complete.
  */
 export async function isLibraryInitialized(archiveDir: string): Promise<boolean> {
   const resolved = resolve(expandTilde(archiveDir))
   try {
-    const dirStat = await stat(resolved)
-    if (!dirStat.isDirectory()) return false
+    const [documents, settings, assets, reader] = await Promise.all([
+      stat(join(resolved, DOCUMENTS_DIR_NAME)),
+      stat(join(resolved, SETTINGS_JSON_FILE)),
+      stat(join(resolved, ASSETS_JSON_FILE)),
+      stat(join(resolved, SHARED_ASSETS_DIR_NAME, HTDR_READER_BUNDLE_NAME)),
+    ])
+    return documents.isDirectory() && settings.isFile() && assets.isFile() && reader.isFile()
   } catch {
     return false
   }
-
-  for (const marker of [SETTINGS_JSON_FILE, DOCUMENTS_DIR_NAME]) {
-    try {
-      await stat(join(resolved, marker))
-      return true
-    } catch {
-      // try next
-    }
-  }
-
-  return false
 }
 
 /**
@@ -464,6 +458,12 @@ export async function initializeLibrary(
       createdFiles.push(`${DOCUMENTS_DIR_NAME}/${WELCOME_DOC_ID}/${HTDR_DATA_JS_FILE}`)
       sampleDocId = WELCOME_DOC_ID
     }
+  }
+
+  if (!(await isLibraryInitialized(targetDir))) {
+    throw new Error(
+      "Library setup is incomplete. Check that settings.json, assets.json, and the shared reader are files, and documents is a directory.",
+    )
   }
 
   // 6. Save global pointer config (`~/.config/htdr/config.json`)

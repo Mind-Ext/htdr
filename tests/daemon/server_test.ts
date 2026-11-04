@@ -1,3 +1,4 @@
+import { initializeLibrary } from "../../src/daemon/init.ts"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { createServer as createHttpServer } from "node:http"
 import { createServer as createNetServer, type AddressInfo } from "node:net"
@@ -18,6 +19,7 @@ import { runCli } from "../../src/daemon/main.ts"
 test("server - health check endpoint and CORS headers", async () => {
   const tmpDir = await mkdtemp(join(tmpdir(), "htdr-"))
   try {
+    await initializeLibrary(tmpDir, { seedSample: false, saveGlobalPointer: false })
     const app = createApp({ archiveDir: tmpDir })
     const res = await app.request("http://localhost/api/health")
     expect(res.status).toStrictEqual(200)
@@ -41,6 +43,7 @@ test("server - dynamic HTML injection and file preservation on disk", async () =
     // Also write a CSS file with query params in its disk filename
     await writeFile(join(documentDir, "style.css?v=123.css"), "body { background: #fff; }", "utf8")
 
+    await initializeLibrary(tmpDir, { seedSample: false, saveGlobalPointer: false })
     const app = createApp({ archiveDir: tmpDir })
 
     // 1. Redirect /read/doc_xyz to /read/doc_xyz/
@@ -94,6 +97,7 @@ test("server - library open folder endpoint supports custom openFolder handler",
     const documentDir = join(tmpDir, "documents", "doc_custom")
     await mkdir(documentDir, { recursive: true })
     const openedDirs: string[] = []
+    await initializeLibrary(tmpDir, { seedSample: false, saveGlobalPointer: false })
     const app = createApp({
       archiveDir: tmpDir,
       openFolder: async (dir) => {
@@ -361,6 +365,7 @@ test("server - runCli exits with 0 and prints notice when htdr is already runnin
 test("server - serves titles and Open Color step-7 SVG favicons for /, /init, and /favicon.svg", async () => {
   const tmpDir = await mkdtemp(join(tmpdir(), "htdr-"))
   try {
+    await initializeLibrary(tmpDir, { seedSample: false, saveGlobalPointer: false })
     const app = createApp({ archiveDir: tmpDir })
 
     // 1. Library root (/) uses 'htdr: library' and oc-grape-7 (#ae3ec9)

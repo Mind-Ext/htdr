@@ -1,3 +1,4 @@
+import { initializeLibrary } from "../../src/daemon/init.ts"
 import { mkdir, mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -20,6 +21,7 @@ import type {
 test("ingest route - POST /api/preflight checks CAS presence", async () => {
   const tmpDir = await mkdtemp(join(tmpdir(), "htdr-"))
   try {
+    await initializeLibrary(tmpDir, { seedSample: false, saveGlobalPointer: false })
     const app = createApp({ archiveDir: tmpDir })
 
     // 1. Create one existing asset in .shared_assets/
@@ -55,6 +57,7 @@ test("ingest route - POST /api/preflight checks CAS presence", async () => {
 test("ingest route - POST /api/ingest with JSON payload and CAS deduplication", async () => {
   const tmpDir = await mkdtemp(join(tmpdir(), "htdr-"))
   try {
+    await initializeLibrary(tmpDir, { seedSample: false, saveGlobalPointer: false })
     const app = createApp({ archiveDir: tmpDir })
 
     const cssText = "body { font-family: serif; }"
@@ -145,6 +148,7 @@ test("ingest route - POST /api/ingest with JSON payload and CAS deduplication", 
 test("ingest route - POST /api/ingest with multipart/form-data payload", async () => {
   const tmpDir = await mkdtemp(join(tmpdir(), "htdr-"))
   try {
+    await initializeLibrary(tmpDir, { seedSample: false, saveGlobalPointer: false })
     const app = createApp({ archiveDir: tmpDir })
 
     const fontBytes = new Uint8Array([0x77, 0x4f, 0x46, 0x32, 0x01, 0x02, 0x03])
@@ -326,6 +330,7 @@ test("ingest service - daemon metadata authority prevents client tampering and e
 test("ingest route - returns 413 when Content-Length exceeds 128 MB", async () => {
   const tmpDir = await mkdtemp(join(tmpdir(), "htdr-"))
   try {
+    await initializeLibrary(tmpDir, { seedSample: false, saveGlobalPointer: false })
     const app = createApp({ archiveDir: tmpDir })
 
     const res = await app.request("http://localhost:23742/api/ingest", {

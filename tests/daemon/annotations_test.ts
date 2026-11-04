@@ -1,3 +1,4 @@
+import { initializeLibrary } from "../../src/daemon/init.ts"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -7,6 +8,7 @@ import { createApp } from "../../src/daemon/server.ts"
 test("annotations route - GET /api/annotations/:docId returns empty array initially", async () => {
   const tmpDir = await mkdtemp(join(tmpdir(), "htdr-"))
   try {
+    await initializeLibrary(tmpDir, { seedSample: false, saveGlobalPointer: false })
     const app = createApp({ archiveDir: tmpDir })
     const res = await app.request("http://localhost/api/annotations/test_doc_123")
     expect(res.status).toStrictEqual(200)
@@ -20,6 +22,7 @@ test("annotations route - GET /api/annotations/:docId returns empty array initia
 test("annotations route - PUT /api/annotations/:docId saves to htdr-data.js and GET returns annotations", async () => {
   const tmpDir = await mkdtemp(join(tmpdir(), "htdr-"))
   try {
+    await initializeLibrary(tmpDir, { seedSample: false, saveGlobalPointer: false })
     const app = createApp({ archiveDir: tmpDir })
 
     const sampleAnnotation = {
@@ -68,6 +71,7 @@ test("annotations route - PUT /api/annotations/:docId saves to htdr-data.js and 
 test("annotations route - PUT replaces annotations list and supports deletions", async () => {
   const tmpDir = await mkdtemp(join(tmpdir(), "htdr-"))
   try {
+    await initializeLibrary(tmpDir, { seedSample: false, saveGlobalPointer: false })
     const app = createApp({ archiveDir: tmpDir })
 
     const ann1 = {
