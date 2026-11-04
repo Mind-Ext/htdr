@@ -64,9 +64,11 @@ test("init - initializeLibrary creates subfolders, AGENTS.md, settings.json, ass
     expect(await isLibraryInitialized(targetLib)).toStrictEqual(true)
     expect(await isSamplePaperPresent(targetLib)).toStrictEqual(true)
 
-    // 3. Verify AGENTS.md exists and is empty
+    // 3. Verify AGENTS.md exists and contains library structure & parsing guide
     const agentsMd = await readFile(join(targetLib, AGENTS_MD_FILE), "utf8")
-    expect(agentsMd).toStrictEqual("")
+    expect(agentsMd).toContain("# htdr Library Guide for AI Agents")
+    expect(agentsMd).toContain("documents/<docId>/htdr-data.js")
+    expect(agentsMd).toContain("window.__HTDR_DATA__ =")
 
     // 4. Verify settings.json and assets.json exist and are valid JSON
     const settingsRaw = await readFile(join(targetLib, SETTINGS_JSON_FILE), "utf8")
@@ -87,6 +89,13 @@ test("init - initializeLibrary creates subfolders, AGENTS.md, settings.json, ass
     // 6. Verify sample paper index.html and htdr-data.js (tail -n +2 valid JSON + exact quote offsets)
     const sampleHtml = await readFile(join(sampleDir, "index.html"), "utf8")
     expect(sampleHtml).toContain("Welcome to htdr")
+    expect(sampleHtml).toContain('<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,')
+    expect(sampleHtml).toContain(encodeURIComponent("📜"))
+    expect(sampleHtml).toContain("background: var(--htdr-bg-canvas);")
+    expect(sampleHtml).not.toContain("background: var(--htdr-bg-surface);")
+    expect(sampleHtml).not.toContain("paper-venue")
+    expect(sampleHtml).not.toContain("paper-authors")
+    expect(sampleHtml).not.toContain('class="abstract"')
     expect(sampleHtml).toContain('./htdr-data.js"')
     expect(sampleHtml).toContain('./shared_assets/htdr-reader.js"')
 
@@ -420,13 +429,15 @@ test("init - initializeLibrary does not seed welcome sample if documents/ alread
     expect(res.sampleAvailable).toStrictEqual(false)
     expect(await isSamplePaperPresent(baseTmp)).toStrictEqual(false)
     // AGENTS.md, settings.json, assets.json are still created
-    expect(await readFile(join(baseTmp, AGENTS_MD_FILE), "utf8")).toStrictEqual("")
+    expect(await readFile(join(baseTmp, AGENTS_MD_FILE), "utf8")).toContain(
+      "# htdr Library Guide for AI Agents",
+    )
 
     // Verify buildWelcomeSampleHtml and buildWelcomeSampleData helpers directly
     expect(buildWelcomeSampleHtml()).toContain("<article>")
     const sampleData = buildWelcomeSampleData("2026-01-01T00:00:00Z")
     expect(sampleData.annotations.length).toStrictEqual(2)
-    expect(sampleData.metadata.sourceUrl).toStrictEqual("htdr://welcome")
+    expect(sampleData.metadata.sourceUrl).toBeUndefined()
     const targetStr1 = JSON.stringify(sampleData.annotations[0].target)
     const targetStr2 = JSON.stringify(sampleData.annotations[1].target)
     expect(targetStr1).toContain("TextQuoteSelector")

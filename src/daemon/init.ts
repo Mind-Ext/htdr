@@ -1,4 +1,4 @@
-import { readdir, readFile, stat, writeFile } from "node:fs/promises"
+import { readdir, readFile, stat } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 import type { HtdrData, W3CAnnotation } from "../shared/types.ts"
 import {
@@ -139,33 +139,49 @@ export async function isSamplePaperPresent(archiveDir: string): Promise<boolean>
   }
 }
 
+const WELCOME_FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><text x="15" y="27" font-size="29" text-anchor="middle">📜</text></svg>`
+const WELCOME_FAVICON_DATA_URL = `data:image/svg+xml,${encodeURIComponent(WELCOME_FAVICON_SVG)}`
+
 const WELCOME_ARTICLE_INNER_HTML = `<header class="paper-header">
-  <div class="paper-venue">htdr Onboarding Guide · Local-First Research Library</div>
-  <h1>Welcome to htdr: Local-First Web Paper Archiving and Annotation</h1>
-  <div class="paper-authors">htdr System · Starter Sample Paper</div>
+  <h1>Welcome to htdr</h1>
+  <p class="paper-lead"><code>htdr</code> is a local-first tool for archiving and annotating HTML papers. This sample page demonstrates how reading, annotation, and storage work in your library.</p>
 </header>
 
-<section class="abstract">
-  <h2>Abstract</h2>
-  <p><strong>htdr</strong> (HyperText Do Read) is a local-first web paper archiver and reading workspace designed for researchers. Captured papers are stored as self-contained, deduplicated HTML folders on disk, while annotations are saved in open W3C Web Annotation format.</p>
+<section>
+  <h2>1. Highlighting and Notes</h2>
+  <p>Select any phrase or paragraph on this page to show the annotation popup. Click the highlighter icon or any color swatch to highlight, or click the speech bubble to attach a note (<code>Ctrl+Enter</code> to save, <code>Esc</code> to cancel).</p>
+  <p>Click on any existing highlight in the text to inspect its note, switch its style, or delete it. You can also press number keys <code>1</code> through <code>5</code> while the selection toolbar is open to apply the corresponding annotation style directly.</p>
 </section>
 
 <section>
-  <h2>1. Selecting and Highlighting Text</h2>
-  <p>Select any phrase or paragraph on this page with your mouse or keyboard to open the compact selection toolbar. You can highlight passages in five perceptually uniform Open Color hues or attach structured markdown commentary.</p>
-  <p>Click on any existing highlight in the text to inspect its note, switch its highlight color, or delete it. You can also press number keys <code>1</code> through <code>5</code> while the selection toolbar is open to apply a color directly.</p>
+  <h2>2. Minimap and Sidebar</h2>
+  <p>Along the right edge of the viewport, the minimap strip shows colored ticks at the vertical position of every highlight. Hover over a tick to preview the quoted passage, or click to jump there smoothly.</p>
+  <p>Click the floating notebook button on the right edge to open the annotation drawer (drag its left edge to resize). From the drawer, you can filter quotes and notes or copy any annotation as Markdown (<code>&gt; quote</code> + note). Notice that the browser tab icon’s bookmark ribbon turns from yellow to green whenever a paper has annotations.</p>
 </section>
 
 <section>
-  <h2>2. Annotation Sidebar and Minimap</h2>
-  <p>Along the right edge of the viewport, the slim minimap strip displays colored tick markers corresponding to the vertical position of every highlight in the paper. Hovering over a tick previews the quoted passage, and clicking jumps smoothly to that location.</p>
-  <p>Click the floating notebook button on the right edge to open the retractable annotation drawer, where you can filter notes in real time, jump to highlights, or copy annotations as Markdown.</p>
-</section>
-
-<section>
-  <h2>3. Self-Contained Filesystem Layout</h2>
-  <p>Every archived document lives inside <code>documents/&lt;docId&gt;/</code> with an immutable <code>index.html</code> and a companion <code>htdr-data.js</code> file containing metadata and W3C annotations. Shared fonts and stylesheets are deduplicated via SHA-256 Content-Addressed Storage in <code>.shared_assets/</code> and hardlinked into each paper folder so every paper remains 100% portable offline.</p>
+  <h2>3. Library Folder Layout</h2>
+  <p>Every archived paper lives in its own <code>documents/&lt;docId&gt;/</code> folder. The paper is captured in <code>index.html</code> and a companion <code>htdr-data.js</code> file stores metadata and annotations. Figures are stored in the <code>assets/</code> folder of each paper. Shared fonts and stylesheets are deduplicated in <code>.shared_assets/</code> and hardlinked into each folder to save disk space. Every paper remains 100% portable offline, even when opened directly as HTML file without htdr. You can simply zip the paper folder to share it. A root <code>AGENTS.md</code> file is included to help AI agents navigate and query your library.</p>
 </section>`
+
+export const DEFAULT_LIBRARY_AGENTS_MD = `# htdr Library Guide for AI Agents
+
+This is the library folder for \`htdr\`, a local-first tool for archiving and annotating HTML papers.
+
+## Directory Structure
+- \`documents/<docId>/index.html\`: Self-contained archived HTML paper.
+- \`documents/<docId>/htdr-data.js\`: Paper metadata and W3C Web Annotations.
+- \`documents/<docId>/assets/\` & \`shared_assets/\`: Paper-specific figures/assets and hardlinked shared assets (stylesheets, fonts, and \`htdr-reader.js\`) so each paper folder is 100% self-contained.
+- \`settings.json\`: Library preferences and DOM pruning rules.
+- \`assets.json\` & \`.shared_assets/\`: SHA-256 content-addressed shared asset index and master deduplicated files (hardlinked into each \`documents/<docId>/shared_assets/\`).
+
+## Searching & Parsing \`htdr-data.js\`
+Each \`documents/<docId>/htdr-data.js\` file has \`window.__HTDR_DATA__ =\` on line 1, followed by pretty-printed JSON from line 2 onward:
+- **\`metadata\`:** \`{ id, title, authors, date, venue, sourceUrl, capturedAt }\`
+- **\`annotations\`:** Array of W3C Web Annotations where highlighted text is in \`target..selector[]\` (\`type: "TextQuoteSelector"\` → \`exact\`) and user notes are in \`body[]\` (\`purpose: "commenting"\` → \`value\`).
+- **Fast search:** Use your built-in grep/search tool across \`documents/*/htdr-data.js\` (for titles, authors, quotes, and notes) or \`documents/*/index.html\` (for full paper text).
+- **Programmatic parsing:** Strip line 1 and parse as standard JSON in Node.js, Python, or \`jq\`.
+`
 
 /**
  * Generates the HTML content for `documents/htdr_welcome/index.html`.
@@ -176,94 +192,43 @@ export function buildWelcomeSampleHtml(): string {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Welcome to htdr: Local-First Web Paper Archiving and Annotation</title>
-  <meta name="citation_title" content="Welcome to htdr: Local-First Web Paper Archiving and Annotation" data-htdr-injected="true">
-  <meta name="citation_author" content="htdr" data-htdr-injected="true">
-  <meta name="citation_date" content="2026-01-01" data-htdr-injected="true">
+  <title>Welcome to htdr</title>
+  <link rel="icon" type="image/svg+xml" href="${WELCOME_FAVICON_DATA_URL}">
+  <meta name="citation_title" content="Welcome to htdr" data-htdr-injected="true">
   <style>
-    :root {
-      color-scheme: light dark;
-      --paper-bg: #faf9f8;
-      --paper-surface: #ffffff;
-      --paper-text: #24201e;
-      --paper-muted: #5c5552;
-      --paper-border: #dcd7d3;
-      --paper-code-bg: #f3f1ef;
-      --paper-accent-border: #96867e;
-    }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --paper-bg: #161413;
-        --paper-surface: #24201f;
-        --paper-text: #f3f0ee;
-        --paper-muted: #b8ada7;
-        --paper-border: #3a3431;
-        --paper-code-bg: #2e2927;
-        --paper-accent-border: #c4b5ad;
-      }
-    }
+${DESIGN_TOKENS_CSS}
     body {
       margin: 0;
-      padding: 40px 20px 80px;
-      background: var(--paper-bg);
-      color: var(--paper-text);
+      padding: 0;
+      background: var(--htdr-bg-canvas);
+      color: var(--htdr-text-primary);
       font-family: Georgia, "Times New Roman", serif;
       line-height: 1.7;
       font-size: 17px;
     }
     article {
-      max-width: 720px;
+      max-width: 680px;
       margin: 0 auto;
-      background: var(--paper-surface);
-      border: 1px solid var(--paper-border);
-      border-radius: 6px;
-      padding: 44px 52px;
+      padding: 40px 20px 80px;
       box-sizing: border-box;
     }
     .paper-header {
-      border-bottom: 1px solid var(--paper-border);
+      border-bottom: 1px solid var(--htdr-border);
       padding-bottom: 20px;
       margin-bottom: 24px;
-    }
-    .paper-venue {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 12px;
-      color: var(--paper-muted);
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      margin-bottom: 8px;
     }
     h1 {
       font-size: 26px;
       line-height: 1.3;
-      margin: 0 0 10px;
+      margin: 0 0 12px;
     }
-    .paper-authors {
-      font-family: ui-sans-serif, system-ui, sans-serif;
-      font-size: 14px;
-      color: var(--paper-muted);
-    }
-    .abstract {
-      background: var(--paper-code-bg);
-      border-left: 3px solid var(--paper-accent-border);
-      padding: 14px 18px;
-      border-radius: 4px;
-      margin-bottom: 28px;
-      font-size: 15.5px;
-    }
-    .abstract h2 {
-      font-family: ui-sans-serif, system-ui, sans-serif;
-      font-size: 12px;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      margin: 0 0 6px;
-      color: var(--paper-muted);
-    }
-    .abstract p {
+    .paper-lead {
       margin: 0;
+      font-size: 16px;
+      color: var(--htdr-text-muted);
     }
     h2 {
-      font-family: ui-sans-serif, system-ui, sans-serif;
+      font-family: var(--htdr-font-sans);
       font-size: 18px;
       margin: 28px 0 10px;
     }
@@ -271,11 +236,12 @@ export function buildWelcomeSampleHtml(): string {
       margin: 0 0 14px;
     }
     code {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-family: var(--htdr-font-mono);
       font-size: 0.88em;
-      background: var(--paper-code-bg);
-      padding: 2px 5px;
-      border-radius: 3px;
+      background: var(--htdr-bg-subtle);
+      border: 1px solid var(--htdr-border);
+      padding: 1px 5px;
+      border-radius: var(--htdr-radius-sm);
     }
   </style>
 </head>
@@ -380,10 +346,7 @@ export function buildWelcomeSampleData(capturedAt = new Date().toISOString()): H
   return {
     metadata: {
       id: WELCOME_DOC_ID,
-      title: "Welcome to htdr: Local-First Web Paper Archiving and Annotation",
-      authors: ["htdr"],
-      date: "2026-01-01",
-      sourceUrl: "htdr://welcome",
+      title: "Welcome to htdr",
       capturedAt,
     },
     annotations: [anno1, anno2],
@@ -462,10 +425,10 @@ export async function initializeLibrary(
     createdFiles.push(ASSETS_JSON_FILE)
   }
 
-  // 4. AGENTS.md (empty file, preserve if already exists)
+  // 4. AGENTS.md (populate starter guide if missing, preserve if already exists)
   const agentsMdPath = getAgentsMdPath(targetDir)
   if (!(await fileExists(agentsMdPath))) {
-    await writeFile(agentsMdPath, "", "utf8")
+    await writeTextFileAtomic(agentsMdPath, DEFAULT_LIBRARY_AGENTS_MD)
     createdFiles.push(AGENTS_MD_FILE)
   }
 
