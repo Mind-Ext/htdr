@@ -318,6 +318,7 @@ test("reader - initReader mounts isolated Shadow DOM workspace and renders UI co
 
   const shadowHtml = host?.shadowRoot?.innerHTML ?? ""
   expect(shadowHtml).toContain("htdr-archival-banner")
+  expect(shadowHtml).toContain(".htdr-archival-banner {\n  color-scheme: dark;")
   expect(shadowHtml).toContain("arxiv.org/html/2607.13639v1")
   expect(shadowHtml).toContain("Open containing folder")
   expect(shadowHtml).toContain("To enable annotations,")

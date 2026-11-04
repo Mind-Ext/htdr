@@ -117,8 +117,16 @@ ${A11Y_BASELINE_CSS}
   color: var(--htdr-text-primary);
 }
 
-/* Archival Top Banner */
+/* Archival Top Banner (always dark mode to separate system chrome from paper content) */
 .htdr-archival-banner {
+  color-scheme: dark;
+  --htdr-bg-overlay: rgba(36, 32, 31, 0.96);
+  --htdr-border: rgba(232, 227, 223, 0.14);
+  --htdr-text-primary: #f3f0ee;
+  --htdr-text-muted: var(--htdr-taupe-450);
+  --htdr-text-dim: var(--htdr-taupe-550);
+  --htdr-link: var(--oc-blue-4);
+  --htdr-focus-ring: var(--htdr-taupe-450);
   position: relative;
   width: 100%;
   box-sizing: border-box;
