@@ -12,7 +12,7 @@ export { VERSION } from "./config.ts"
 
 export function printHelp(): void {
   console.log(`htdr — HyperText Do Read (v${VERSION})
-Local-First Deduplicated Web Document Archiver
+Local-first HTML paper archiver and reader
 
 USAGE:
   htdr [command] [options]

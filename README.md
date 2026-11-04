@@ -2,7 +2,7 @@
 <p align="center"> 📜 HyperText: Do Read 🧐</p>
 <!-- 📑📃📜📄 -->
 
-`htdr` is a local-first utility for saving, reading, and annotating HTML academic papers.
+`htdr` is a local-first tool for archiving and annotating HTML academic papers.
 
 HTML is becoming an increasingly popular alternative to PDF in academic publishing, widely available from mainstream publishers and preprint servers. HTML papers provide responsive layouts and improved accessibility, but are traditionally hard to save and annotate offline.
 

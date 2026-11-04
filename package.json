@@ -1,7 +1,7 @@
 {
   "name": "htdr",
   "version": "0.1.0",
-  "description": "Local-First Deduplicated Web Document Archiver",
+  "description": "Local-first HTML paper archiver and reader",
   "type": "module",
   "private": true,
   "engines": {
