@@ -38,8 +38,10 @@ import {
   loadPersistedSidebarWidth,
   loadPersistedTheme,
   type MinimapTick,
+  minimapRightOffset,
   minimapTicks,
   type PopupRect,
+  resolveMinimapScrollbarOffset,
   saveAnnotationsToDaemon,
   sidebarWidth,
   themeMode,
@@ -113,10 +115,16 @@ ${DESIGN_TOKENS_CSS}
 ${A11Y_BASELINE_CSS}
 
 :host {
+  --htdr-minimap-offset: 0px;
   font-family: var(--htdr-font-sans);
   font-size: 13px;
   line-height: 1.45;
   color: var(--htdr-text-primary);
+}
+@supports (-moz-appearance: none) {
+  :host {
+    --htdr-minimap-offset: 10px;
+  }
 }
 
 /* Archival Top Banner (always dark mode to separate system chrome from paper content) */
@@ -321,7 +329,7 @@ ${A11Y_BASELINE_CSS}
 .htdr-sticky-toggle {
   position: fixed;
   top: 50%;
-  right: 12px;
+  right: calc(12px + var(--htdr-minimap-offset, 0px));
   transform: translateY(-50%);
   z-index: 999999;
   background: var(--htdr-bg-overlay);
@@ -356,7 +364,7 @@ ${A11Y_BASELINE_CSS}
 .htdr-minimap-strip {
   position: fixed;
   top: 0;
-  right: 0;
+  right: var(--htdr-minimap-offset, 0px);
   width: 10px;
   height: 100vh;
   z-index: 999998;
@@ -374,6 +382,14 @@ ${A11Y_BASELINE_CSS}
   cursor: pointer;
   opacity: 0.85;
   transition: transform 0.1s ease, opacity 0.1s ease;
+}
+.htdr-minimap-tick::before {
+  content: "";
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  left: -2px;
+  right: -2px;
 }
 .htdr-minimap-tick:hover,
 .htdr-minimap-tick:focus-visible {
@@ -822,6 +838,11 @@ export async function initReader(): Promise<void> {
 
   const recomputeMinimap = () => {
     if (typeof document === "undefined") return
+    const rightOffset = resolveMinimapScrollbarOffset(window, document)
+    minimapRightOffset.value = rightOffset
+    if (hostEl) {
+      hostEl.style.setProperty("--htdr-minimap-offset", `${rightOffset}px`)
+    }
     const docHeight = Math.max(
       1,
       document.documentElement.scrollHeight || document.body.scrollHeight || 1,

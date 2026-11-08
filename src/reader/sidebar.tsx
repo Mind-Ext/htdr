@@ -22,6 +22,7 @@ import {
   isSidebarOpen,
   MAX_SIDEBAR_WIDTH,
   MIN_SIDEBAR_WIDTH,
+  minimapRightOffset,
   minimapTicks,
   searchQuery,
   setSidebarWidth,
@@ -81,6 +82,7 @@ export function SideStripMinimap({
   onJumpToAnnotation: (annotationId: string) => void
 }) {
   const ticks = minimapTicks.value
+  const rightOffset = minimapRightOffset.value
   const [hoveredTickId, setHoveredTickId] = useState<string | null>(null)
 
   if (readerSettings.value?.minimapVisible === false || ticks.length === 0) return null
@@ -89,6 +91,7 @@ export function SideStripMinimap({
     <div
       id="htdr-minimap"
       class="htdr-minimap-strip"
+      style={rightOffset > 0 ? { right: `${rightOffset}px` } : undefined}
       role="navigation"
       aria-label="Annotation minimap"
     >

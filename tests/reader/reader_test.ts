@@ -30,7 +30,10 @@ import {
   isReadOnlyMode,
   isSidebarOpen,
   loadPersistedSidebarWidth,
+  minimapRightOffset,
   minimapTicks,
+  OVERLAY_SCROLLBAR_SAFE_OFFSET,
+  resolveMinimapScrollbarOffset,
   searchQuery,
   setSidebarWidth,
   sidebarWidth,
@@ -72,6 +75,7 @@ beforeEach(() => {
   searchQuery.value = ""
   highlightStyleConfig.value = { color: "yellow", mode: "fill-and-underline" }
   minimapTicks.value = []
+  minimapRightOffset.value = 0
   window.__HTDR_READER_ACTIVE__ = false
   window.__HTDR_DATA__ = undefined
   resetFaviconCache()
@@ -613,4 +617,35 @@ test("favicon - updateFaviconBadge preserves original href and toggles between y
   } finally {
     globalThis.Image = OriginalImage
   }
+})
+
+test("minimap - resolveMinimapScrollbarOffset returns 0 for classic scrollbars and 10px for overlay/Firefox scrollbars", () => {
+  // Classic non-overlay scrollbar (e.g. Chromium on Linux/Windows where innerWidth > clientWidth)
+  expect(
+    resolveMinimapScrollbarOffset(
+      { innerWidth: 1280 } as unknown as Window,
+      { documentElement: { clientWidth: 1265 } } as unknown as Document,
+    ),
+  ).toStrictEqual(0)
+
+  // Overlay scrollbar (e.g. Firefox on Linux/macOS/Windows 11 where innerWidth === clientWidth)
+  expect(
+    resolveMinimapScrollbarOffset(
+      { innerWidth: 1280 } as unknown as Window,
+      { documentElement: { clientWidth: 1280 } } as unknown as Document,
+    ),
+  ).toStrictEqual(OVERLAY_SCROLLBAR_SAFE_OFFSET)
+
+  // Unmeasured layout fallback with Firefox userAgent
+  expect(
+    resolveMinimapScrollbarOffset(
+      {
+        innerWidth: 1024,
+        navigator: {
+          userAgent: "Mozilla/5.0 (X11; Linux x86_64; rv:159.0) Gecko/20100101 Firefox/159.0",
+        },
+      } as unknown as Window,
+      { documentElement: { clientWidth: 0 } } as unknown as Document,
+    ),
+  ).toStrictEqual(OVERLAY_SCROLLBAR_SAFE_OFFSET)
 })

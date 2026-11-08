@@ -182,6 +182,38 @@ export function applyReaderSettings(settings: Settings): void {
   highlightStyleConfig.value = { color, mode: settings.styles[color].mode }
 }
 export const minimapTicks = signal<MinimapTick[]>([])
+export const OVERLAY_SCROLLBAR_SAFE_OFFSET = 10
+export const minimapRightOffset = signal<number>(0)
+
+/**
+ * Computes the right-edge offset (in px) needed for the minimap strip so it does
+ * not overlap with native overlay scrollbars (such as Firefox on Linux/macOS/Windows 11).
+ *
+ * When a browser uses a classic non-overlay scrollbar, `window.innerWidth - documentElement.clientWidth > 0`,
+ * meaning `right: 0` on a `position: fixed` element is already positioned to the left of the scrollbar.
+ * When a browser uses an overlay scrollbar (`innerWidth === clientWidth`), the native scrollbar floats
+ * over the rightmost ~10px of the viewport and intercepts pointer hover/click events.
+ */
+export function resolveMinimapScrollbarOffset(win?: Window, doc?: Document): number {
+  const w = win ?? (typeof window !== "undefined" ? window : undefined)
+  const d = doc ?? (typeof document !== "undefined" ? document : undefined)
+  if (!w || !d?.documentElement) return 0
+
+  const clientWidth = d.documentElement.clientWidth
+  const innerWidth = w.innerWidth
+  if (clientWidth > 0 && innerWidth >= clientWidth) {
+    const classicGutter = innerWidth - clientWidth
+    if (classicGutter > 0) {
+      return 0
+    }
+    return OVERLAY_SCROLLBAR_SAFE_OFFSET
+  }
+
+  if (typeof w.navigator?.userAgent === "string" && /firefox/i.test(w.navigator.userAgent)) {
+    return OVERLAY_SCROLLBAR_SAFE_OFFSET
+  }
+  return 0
+}
 
 // Computed filtered annotations for sidebar search
 export const filteredAnnotations = computed(() => {

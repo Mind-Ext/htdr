@@ -10,6 +10,7 @@ import {
   computeRecogitoHighlightStyle,
   highlightStyleConfig,
   isReadOnlyMode,
+  minimapRightOffset,
   minimapTicks,
   readerSettings,
 } from "../../src/reader/state.ts"
@@ -30,6 +31,7 @@ afterEach(() => {
   annotations.value = []
   activeSelection.value = null
   minimapTicks.value = []
+  minimapRightOffset.value = 0
   highlightStyleConfig.value = { color: "yellow", mode: "fill-and-underline" }
 })
 
@@ -100,4 +102,14 @@ test("minimap preference hides existing ticks", () => {
   root = document.createElement("div")
   render(h(SideStripMinimap, { onJumpToAnnotation: vi.fn() }), root)
   expect(root.querySelector("#htdr-minimap")).toBeNull()
+})
+
+test("minimap applies right offset when overlay scrollbar offset is active", () => {
+  minimapTicks.value = [{ id: "one", topPercent: 25, color: "yellow", quote: "test" }]
+  minimapRightOffset.value = 10
+  root = document.createElement("div")
+  render(h(SideStripMinimap, { onJumpToAnnotation: vi.fn() }), root)
+  const strip = root.querySelector<HTMLElement>("#htdr-minimap")
+  expect(strip).not.toBeNull()
+  expect(strip?.style.right).toStrictEqual("10px")
 })
