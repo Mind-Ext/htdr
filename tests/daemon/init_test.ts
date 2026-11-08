@@ -69,6 +69,9 @@ test("init - initializeLibrary creates subfolders, AGENTS.md, settings.json, ass
     expect(agentsMd).toContain("# htdr Library Guide for AI Agents")
     expect(agentsMd).toContain("documents/<docId>/htdr-data.js")
     expect(agentsMd).toContain("window.__HTDR_DATA__ =")
+    expect(agentsMd).toContain("## File Editing Guidelines")
+    expect(agentsMd).toContain("Do not edit htdr-managed files")
+    expect(agentsMd).toContain("settings.json")
 
     // 4. Verify settings.json and assets.json exist and are valid JSON
     const settingsRaw = await readFile(join(targetLib, SETTINGS_JSON_FILE), "utf8")
@@ -117,7 +120,7 @@ test("init - initializeLibrary creates subfolders, AGENTS.md, settings.json, ass
       }>
     }
     expect(parsedData.metadata.id).toStrictEqual(WELCOME_DOC_ID)
-    expect(parsedData.annotations.length).toStrictEqual(2)
+    expect(parsedData.annotations.length).toStrictEqual(3)
 
     // Verify TextPositionSelector start/end match exact quote inside <article>
     const articleMatch = sampleHtml.match(/<article>([\s\S]*?)<\/article>/)
@@ -208,12 +211,14 @@ test("init - GET /init does not write to disk before confirmation, and POST /api
     expect(html).toContain('aria-label="Dark theme"')
     expect(html).toContain("4. Capture web papers")
     expect(html).toContain("5. Explore your library")
-    // Optional steps 3 & 5 use secondary button styling (no accent color)
+    // Optional steps 3 & 5 use secondary button styling (no accent color) and open in new tab; sample button is disabled when uninitialized
     expect(html).toContain('id="htdr-sample-btn"')
     expect(html).toContain(
-      'href="/read/htdr_welcome/"\n            class="htdr-btn htdr-btn-secondary"',
+      'href="/read/htdr_welcome/"\n            target="_blank"\n            rel="noopener noreferrer"\n            class="htdr-btn htdr-btn-secondary htdr-btn-disabled" aria-disabled="true" disabled tabindex="-1"',
     )
-    expect(html).toContain('<a href="/" class="htdr-btn htdr-btn-secondary">')
+    expect(html).toContain(
+      '<a\n            href="/"\n            target="_blank"\n            rel="noopener noreferrer"\n            class="htdr-btn htdr-btn-secondary"',
+    )
     // Refined icons: scroll-text for sample paper, book-open-text for Go to library, folder-search for browse, square-arrow-out-up-right for link
     expect(html).toContain("M15 12h-5") // scroll-text path
     expect(html).toContain("M16 12h2") // book-open-text path
@@ -221,7 +226,9 @@ test("init - GET /init does not write to disk before confirmation, and POST /api
     expect(html).toContain("m21 3-9 9") // square-arrow-out-up-right path
     // Real example paper in sec 4
     expect(html).toContain("https://arxiv.org/html/2402.08954v1")
-    expect(html).toContain("arXiv:2402.08954v1")
+    expect(html).toContain("HTML papers on arXiv")
+    // Header does not include settings button
+    expect(html).not.toContain('href="/settings"')
     // When uninitialized, confirm/init button is primary
     expect(html).toContain('id="htdr-init-btn"')
     expect(html).toContain('class="htdr-btn htdr-btn-primary"')
@@ -238,6 +245,10 @@ test("init - GET /init does not write to disk before confirmation, and POST /api
     expect(htmlInit).toContain('id="htdr-init-btn"')
     expect(htmlInit).toContain('class="htdr-btn htdr-btn-secondary"')
     expect(htmlInit).toContain('id="htdr-init-btn-label">Confirm</span>')
+    expect(htmlInit).toContain(
+      'id="htdr-sample-btn"\n            href="/read/htdr_welcome/"\n            target="_blank"\n            rel="noopener noreferrer"\n            class="htdr-btn htdr-btn-secondary"\n          >',
+    )
+    expect(htmlInit).not.toContain('class="htdr-btn htdr-btn-secondary htdr-btn-disabled"')
 
     expect(await isLibraryInitialized(initialCandidateDir)).toStrictEqual(false)
     await expect(stat(initialCandidateDir)).rejects.toThrow()
@@ -306,7 +317,7 @@ test("init - GET /init does not write to disk before confirmation, and POST /api
     const annoRes = await app.request("http://127.0.0.1:23742/api/annotations/htdr_welcome")
     expect(annoRes.status).toStrictEqual(200)
     const annoList = (await annoRes.json()) as Array<{ id: string }>
-    expect(annoList.length).toStrictEqual(2)
+    expect(annoList.length).toStrictEqual(3)
 
     // 6. Test open-folder endpoint
     const openRes = await app.request("http://127.0.0.1:23742/api/init/open-folder", {
@@ -436,14 +447,28 @@ test("init - initializeLibrary does not seed welcome sample if documents/ alread
     // Verify buildWelcomeSampleHtml and buildWelcomeSampleData helpers directly
     expect(buildWelcomeSampleHtml()).toContain("<article>")
     const sampleData = buildWelcomeSampleData("2026-01-01T00:00:00Z")
-    expect(sampleData.annotations.length).toStrictEqual(2)
+    expect(sampleData.annotations.length).toStrictEqual(3)
     expect(sampleData.metadata.sourceUrl).toBeUndefined()
     const targetStr1 = JSON.stringify(sampleData.annotations[0].target)
     const targetStr2 = JSON.stringify(sampleData.annotations[1].target)
+    const targetStr3 = JSON.stringify(sampleData.annotations[2].target)
     expect(targetStr1).toContain("TextQuoteSelector")
     expect(targetStr1).toContain('"start"')
     expect(targetStr2).toContain("TextQuoteSelector")
     expect(targetStr2).toContain('"start"')
+    expect(targetStr3).toContain("TextQuoteSelector")
+    expect(targetStr3).toContain('"start"')
+    // anno2 is highlight-only in green (single body with purpose: highlighting)
+    const anno2Bodies = sampleData.annotations[1].body as Array<{ purpose: string; value: string }>
+    expect(Array.isArray(anno2Bodies)).toStrictEqual(true)
+    expect(anno2Bodies.length).toStrictEqual(1)
+    expect(anno2Bodies[0].purpose).toStrictEqual("highlighting")
+    expect(anno2Bodies[0].value).toStrictEqual("green")
+
+    // anno3 is highlight with note in blue
+    const anno3Bodies = sampleData.annotations[2].body as Array<{ purpose: string; value: string }>
+    expect(anno3Bodies[0].value).toStrictEqual("blue")
+    expect(anno3Bodies[1].value).toContain("documents/<docId>/index.html")
   } finally {
     await rm(baseTmp, { recursive: true, force: true })
   }

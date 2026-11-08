@@ -149,13 +149,13 @@ const WELCOME_ARTICLE_INNER_HTML = `<header class="paper-header">
 
 <section>
   <h2>2. Minimap and Sidebar</h2>
-  <p>Along the right edge of the viewport, the minimap strip shows colored ticks at the vertical position of every highlight. Hover over a tick to preview the quoted passage, or click to jump there smoothly.</p>
+  <p>Along the right edge of the viewport, the minimap strip shows colored ticks at the vertical position of every highlight. Hover over a tick to preview the quoted passage, or click to scroll into view.</p>
   <p>Click the floating notebook button on the right edge to open the annotation drawer (drag its left edge to resize). From the drawer, you can filter quotes and notes or copy any annotation as Markdown (<code>&gt; quote</code> + note). Notice that the browser tab icon’s bookmark ribbon turns from yellow to green whenever a paper has annotations.</p>
 </section>
 
 <section>
   <h2>3. Library Folder Layout</h2>
-  <p>Every archived paper lives in its own <code>documents/&lt;docId&gt;/</code> folder. The paper is captured in <code>index.html</code> and a companion <code>htdr-data.js</code> file stores metadata and annotations. Figures are stored in the <code>assets/</code> folder of each paper. Shared fonts and stylesheets are deduplicated in <code>.shared_assets/</code> and hardlinked into each folder to save disk space. Every paper remains 100% portable offline, even when opened directly as HTML file without htdr. You can simply zip the paper folder to share it. A root <code>AGENTS.md</code> file is included to help AI agents navigate and query your library.</p>
+  <p>Every archived paper lives in its own <code>documents/&lt;docId&gt;/</code> folder. The paper is captured in <code>index.html</code> and a companion <code>htdr-data.js</code> file stores metadata and annotations. Figures are stored in the <code>assets/</code> folder of each paper. Shared fonts and stylesheets are deduplicated in <code>.shared_assets/</code> and hardlinked into each folder to save disk space. Every paper remains 100% portable offline, which can be opened directly as a read-only HTML file without htdr running. You can simply zip the paper folder to share it. A root <code>AGENTS.md</code> file is included to help AI agents navigate and query your library.</p>
 </section>`
 
 export const DEFAULT_LIBRARY_AGENTS_MD = `# htdr Library Guide for AI Agents
@@ -166,7 +166,7 @@ This is the library folder for \`htdr\`, a local-first tool for archiving and an
 - \`documents/<docId>/index.html\`: Self-contained archived HTML paper.
 - \`documents/<docId>/htdr-data.js\`: Paper metadata and W3C Web Annotations.
 - \`documents/<docId>/assets/\` & \`shared_assets/\`: Paper-specific figures/assets and hardlinked shared assets (stylesheets, fonts, and \`htdr-reader.js\`) so each paper folder is 100% self-contained.
-- \`settings.json\`: Library preferences and DOM pruning rules.
+- \`settings.json\`: Library preferences and ingestion rules.
 - \`assets.json\` & \`.shared_assets/\`: SHA-256 content-addressed shared asset index and master deduplicated files (hardlinked into each \`documents/<docId>/shared_assets/\`).
 
 ## Searching & Parsing \`htdr-data.js\`
@@ -175,6 +175,10 @@ Each \`documents/<docId>/htdr-data.js\` file has \`window.__HTDR_DATA__ =\` on l
 - **\`annotations\`:** Array of W3C Web Annotations where highlighted text is in \`target..selector[]\` (\`type: "TextQuoteSelector"\` → \`exact\`) and user notes are in \`body[]\` (\`purpose: "commenting"\` → \`value\`).
 - **Fast search:** Use your built-in grep/search tool across \`documents/*/htdr-data.js\` (for titles, authors, quotes, and notes) or \`documents/*/index.html\` (for full paper text).
 - **Programmatic parsing:** Strip line 1 and parse as standard JSON in Node.js, Python, or \`jq\`.
+
+## File Editing Guidelines
+- **Do not edit htdr-managed files:** To preserve archival integrity, do not modify files and folders mentioned in "Directory Structure" section above, except for \`settings.json\` which may be edited when requested by the user (maintain valid JSON).
+- **Extra files are allowed:** You are free to create companion files such as Markdown summaries, notes, or literature reviews (e.g., \`documents/<docId>/SUMMARY.md\`), as well as extending this \`AGENTS.md\`.
 `
 
 /**
@@ -313,7 +317,7 @@ function createSampleAnnotation(
 }
 
 /**
- * Builds the structured `HtdrData` object (metadata + 2 starter annotations) for `htdr_welcome`.
+ * Builds the structured `HtdrData` object (metadata + 3 starter annotations) for `htdr_welcome`.
  */
 export function buildWelcomeSampleData(capturedAt = new Date().toISOString()): HtdrData {
   const articlePlainText = WELCOME_ARTICLE_INNER_HTML.replace(/<[^>]+>/g, "")
@@ -324,15 +328,22 @@ export function buildWelcomeSampleData(capturedAt = new Date().toISOString()): H
     id: "urn:uuid:htdr-welcome-sample-1",
     quote: "Select any phrase or paragraph on this page to show the annotation popup.",
     color: "yellow",
-    note: "Try selecting any sentence below to create your own highlight or attach a note!",
+    note: "Try selecting any sentence on this page to create your own highlight or attach a note!",
     created: capturedAt,
   })
 
   const anno2 = createSampleAnnotation(articlePlainText, {
     id: "urn:uuid:htdr-welcome-sample-2",
-    quote: "Every paper remains 100% portable offline",
+    quote: "the minimap strip shows colored ticks at the vertical position of every highlight",
     color: "green",
-    note: "Each document folder in documents/<docId>/ can even be opened directly via file:/// without the server running.",
+    created: capturedAt,
+  })
+
+  const anno3 = createSampleAnnotation(articlePlainText, {
+    id: "urn:uuid:htdr-welcome-sample-3",
+    quote: "Every paper remains 100% portable offline",
+    color: "blue",
+    note: "Each paper can be opened in read-only mode directly from documents/<docId>/index.html even without htdr running.",
     created: capturedAt,
   })
 
@@ -342,7 +353,7 @@ export function buildWelcomeSampleData(capturedAt = new Date().toISOString()): H
       title: "Welcome to htdr",
       capturedAt,
     },
-    annotations: [anno1, anno2],
+    annotations: [anno1, anno2, anno3],
   }
 }
 
@@ -617,6 +628,15 @@ body {
   font-size: var(--htdr-font-size-sm);
 }
 
+.htdr-btn:disabled,
+.htdr-btn[disabled],
+.htdr-btn[aria-disabled="true"],
+.htdr-btn.htdr-btn-disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
 /* Folder Picker Row */
 .htdr-folder-row {
   display: flex;
@@ -685,7 +705,6 @@ body {
         <span class="htdr-brand-title">htdr</span>
         <span class="htdr-version-text">v${escapeHtml(VERSION)}</span>
       </div>
-      ${options.initialized ? '<a class="htdr-btn htdr-btn-ghost" href="/settings">Settings</a>' : ""}
       ${renderThemeToggleHtml({ currentTheme: theme })}
     </header>
 
@@ -694,7 +713,7 @@ body {
       <section class="htdr-section" aria-labelledby="htdr-step-folder">
         <h2 class="htdr-section-title" id="htdr-step-folder">1. Library folder</h2>
         <p class="htdr-section-desc">
-          Select where your archived papers, deduplicated shared assets, and configuration are stored on disk.
+          Select where to store your papers and annotations.
         </p>
 
         <div class="htdr-folder-row">
@@ -753,7 +772,7 @@ body {
           2. Install browser connector userscript
         </h2>
         <p class="htdr-section-desc">
-          The lightweight connector userscript captures live rendered DOMs (including MathJax/KaTeX formulas and session-authenticated figures) and sends them to your local daemon in 1 click.
+          The connector userscript captures papers from your browser and sends them to your library in 1 click.
         </p>
 
         <ol class="htdr-steps-list">
@@ -786,14 +805,16 @@ body {
           3. Try annotation immediately
         </h2>
         <p class="htdr-section-desc">
-          Your library includes a starter HTML sample paper (<code class="htdr-mono-code">${escapeHtml(WELCOME_DOC_ID)}</code>) with pre-populated highlights and notes so you can try text selection, color styles, the minimap, and the annotation drawer right away.
+          Your library includes a starter HTML sample paper <code class="htdr-mono-code">${escapeHtml(WELCOME_DOC_ID)}</code> with pre-populated highlights and notes so you can try text selection, annotation styles, the minimap, and the annotation drawer right away.
         </p>
 
         <div class="htdr-cta-row">
           <a
             id="htdr-sample-btn"
             href="${sampleReadPath}"
-            class="htdr-btn htdr-btn-secondary"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="htdr-btn htdr-btn-secondary${options.initialized ? "" : " htdr-btn-disabled"}"${options.initialized ? "" : ' aria-disabled="true" disabled tabindex="-1"'}
           >
             ${SCROLL_TEXT_ICON_SVG}
             Open Sample Paper
@@ -807,13 +828,13 @@ body {
           4. Capture web papers
         </h2>
         <p class="htdr-section-desc">
-          Navigate to any web paper or article. The htdr connector displays a floating <strong>Save</strong> button in the bottom-right corner — click it to capture the article into your library in one click.
+          Navigate to any web paper or article. The htdr connector displays a floating <strong>Save</strong> button in the bottom-right corner — click it to capture the page into your library.
         </p>
         <p class="htdr-section-desc">
           Try capturing a real arXiv HTML paper:
           <br>
           <a href="https://arxiv.org/html/2402.08954v1" target="_blank" rel="noopener noreferrer">
-            arXiv:2402.08954v1 — <em>HTML papers on arXiv — why it is important, and how we made it happen</em>
+            HTML papers on arXiv — why it is important, and how we made it happen
           </a>
         </p>
         <div class="htdr-cta-row">
@@ -824,7 +845,7 @@ body {
             class="htdr-btn htdr-btn-secondary"
           >
             ${SQUARE_ARROW_OUT_UP_RIGHT_ICON_SVG}
-            Open Example: arXiv:2402.08954v1
+            Open Example
           </a>
         </div>
       </section>
@@ -835,10 +856,15 @@ body {
           5. Explore your library
         </h2>
         <p class="htdr-section-desc">
-          Browse your archived collection, search titles and authors, and revisit saved notes anytime at the root URL while the daemon is running.
+          Browse your archived collection, search titles and authors, and revisit saved notes anytime.
         </p>
         <div class="htdr-cta-row">
-          <a href="/" class="htdr-btn htdr-btn-secondary">
+          <a
+            href="/"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="htdr-btn htdr-btn-secondary"
+          >
             ${BOOK_OPEN_TEXT_ICON_SVG}
             Go to Library
           </a>
@@ -980,6 +1006,12 @@ body {
             initBtn.classList.remove("htdr-btn-primary");
             initBtn.classList.add("htdr-btn-secondary");
           }
+          if (sampleBtn) {
+            sampleBtn.removeAttribute("aria-disabled");
+            sampleBtn.removeAttribute("disabled");
+            sampleBtn.removeAttribute("tabindex");
+            sampleBtn.classList.remove("htdr-btn-disabled");
+          }
           setStatus("ready", "✓ Library initialized at " + data.archiveDir, true);
           return data;
         } catch (err) {
@@ -1006,6 +1038,12 @@ body {
               initBtn.classList.add("htdr-btn-secondary");
             }
             if (initBtnLabel) initBtnLabel.textContent = "Confirm";
+            if (sampleBtn) {
+              sampleBtn.removeAttribute("aria-disabled");
+              sampleBtn.removeAttribute("disabled");
+              sampleBtn.removeAttribute("tabindex");
+              sampleBtn.classList.remove("htdr-btn-disabled");
+            }
           } else {
             if (initBtn) {
               initBtn.classList.remove("htdr-btn-secondary");
@@ -1013,6 +1051,12 @@ body {
             }
             if (initBtnLabel) {
               initBtnLabel.textContent = isInitialized ? "Confirm" : "Initialize";
+            }
+            if (sampleBtn) {
+              sampleBtn.setAttribute("aria-disabled", "true");
+              sampleBtn.setAttribute("disabled", "");
+              sampleBtn.setAttribute("tabindex", "-1");
+              sampleBtn.classList.add("htdr-btn-disabled");
             }
           }
         });
@@ -1063,17 +1107,15 @@ body {
       }
 
       if (sampleBtn) {
-        sampleBtn.addEventListener("click", async function (e) {
+        sampleBtn.addEventListener("click", function (e) {
           const inputDir = dirInput ? dirInput.value.trim() : activeArchiveDir;
           if (
             !isInitialized ||
+            sampleBtn.getAttribute("aria-disabled") === "true" ||
             (inputDir && normalizePath(inputDir) !== normalizePath(activeArchiveDir))
           ) {
             e.preventDefault();
-            const result = await performInit(true);
-            if (result && result.sampleUrl) {
-              window.location.href = result.sampleUrl;
-            }
+            return;
           }
         });
       }
