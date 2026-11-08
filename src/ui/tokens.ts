@@ -388,6 +388,7 @@ export const A11Y_BASELINE_CSS = `
   align-items: center;
   justify-content: center;
   color: var(--htdr-text-muted);
+  text-decoration: none;
   transition: color 0.12s ease, background 0.12s ease;
 }
 

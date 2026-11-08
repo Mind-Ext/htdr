@@ -1,6 +1,13 @@
 import { useState } from "preact/hooks"
 import type { W3CAnnotation } from "../shared/types.ts"
-import { ChevronRightIcon, CopyIcon, NotebookIcon, PencilIcon, TrashIcon } from "../ui/icons.tsx"
+import {
+  ChevronRightIcon,
+  CopyIcon,
+  NotebookIcon,
+  PencilIcon,
+  SettingsIcon,
+  TrashIcon,
+} from "../ui/icons.tsx"
 import {
   annotations,
   extractAnnotationColor,
@@ -340,6 +347,19 @@ export function SidebarLayer({
               Annotations <span class="htdr-count-pill">{totalCount}</span>
             </span>
             <div class="htdr-sidebar-header-controls">
+              {!readOnly && (
+                <a
+                  id="htdr-sidebar-settings"
+                  href="/settings"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="htdr-icon-btn"
+                  title="Open settings"
+                  aria-label="Open settings"
+                >
+                  <SettingsIcon size={15} />
+                </a>
+              )}
               <button
                 id="htdr-sidebar-collapse"
                 type="button"

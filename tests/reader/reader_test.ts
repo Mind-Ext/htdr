@@ -331,6 +331,7 @@ test("reader - initReader mounts isolated Shadow DOM workspace and renders UI co
   expect(shadowHtml).toContain("htdr-sidebar-drawer")
   expect(shadowHtml).toContain("htdr-sidebar-resizer")
   expect(shadowHtml).toContain("htdr-sidebar-collapse")
+  expect(host?.shadowRoot?.getElementById("htdr-sidebar-settings")).toBeNull()
   expect(shadowHtml).not.toContain("htdr-status-badge")
   expect(shadowHtml).toContain("Offline note")
   expect(shadowHtml).toContain("--oc-gray-0")
@@ -391,6 +392,12 @@ test("reader - live mode selection -> toolbar -> Highlight commits annotation, s
   expect(liveShadowHtml).toContain("Open containing folder")
   expect(liveShadowHtml).not.toContain("open with htdr")
   expect(liveShadowHtml).not.toContain("🎓")
+  const settingsLink = host.shadowRoot!.getElementById(
+    "htdr-sidebar-settings",
+  ) as HTMLAnchorElement | null
+  expect(settingsLink).not.toBeNull()
+  expect(settingsLink?.getAttribute("href")).toStrictEqual("/settings")
+  expect(settingsLink?.getAttribute("target")).toStrictEqual("_blank")
 
   const p1 = document.getElementById("p1")!
   const textNode = p1.firstChild!
