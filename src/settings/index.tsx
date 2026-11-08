@@ -1,3 +1,4 @@
+import { StorageSection } from "./storage.tsx"
 import { render } from "preact"
 import { useEffect, useRef, useState } from "preact/hooks"
 import {
@@ -610,6 +611,7 @@ export function SettingsApp() {
             <a href="#media">Media archival</a>
             <a href="#scripts">Script rules</a>
             <a href="#pruning">DOM pruning</a>
+            <a href="#storage">Library storage</a>
             <a href="#file">Settings file</a>
           </nav>
           <div>
@@ -871,6 +873,7 @@ export function SettingsApp() {
                 </Button>
               </div>
             </section>
+            <StorageSection archiveDir={snapshot.path.replace(/[/\\]settings\.json$/, "")} />
             <section id="file">
               <h2>Settings file</h2>
               <p>Edit this file directly to sync changes across open readers.</p>

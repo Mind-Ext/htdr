@@ -49,7 +49,9 @@ export function createPruneRouter(
   router.get("/", async (c) => {
     try {
       const archiveDir = getArchiveDir()
-      const stats = await collectStorageStats(archiveDir)
+      const stats = await collectStorageStats(archiveDir, {
+        includeDocSizes: c.req.query("includeDocSizes") === "true",
+      })
       return c.json({ ok: true, stats })
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)

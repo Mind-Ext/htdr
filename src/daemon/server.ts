@@ -1,3 +1,5 @@
+import { LibraryIndex } from "./library.ts"
+import { createLibraryRouter } from "./routes/library.ts"
 import { createSettingsRouter } from "./routes/settings.ts"
 import { openSettingsInSystem } from "./fs_util.ts"
 import { readSettingsSnapshot, watchSettings } from "./settings.ts"
@@ -200,6 +202,7 @@ export function createApp(options?: {
 }): Hono {
   const app = new Hono()
   let archiveDir = resolve(options?.archiveDir ?? getDefaultArchiveDir())
+  let libraryIndex = new LibraryIndex(archiveDir)
   const openFolder = options?.openFolder ?? openFolderInSystem
   const pickFolder = options?.pickFolder ?? pickFolderInSystem
   let ingestService =
@@ -214,6 +217,7 @@ export function createApp(options?: {
     const resolvedNext = resolve(newArchiveDir)
     if (resolvedNext !== archiveDir) {
       archiveDir = resolvedNext
+      libraryIndex = new LibraryIndex(archiveDir)
       options?.onArchiveDirChange?.(resolvedNext)
       ingestService = new IngestionService({
         archiveDir: resolvedNext,
@@ -245,6 +249,29 @@ export function createApp(options?: {
   )
   app.use("/read/*", requireLibrary)
   app.use(`/${SHARED_ASSETS_DIR_NAME}/*`, requireLibrary)
+
+  app.use("/api/*", async (c, next) => {
+    const index = libraryIndex
+    await next()
+    if (!c.res.ok) return
+    const refresh = (work: Promise<void>) => {
+      void work.catch((error: unknown) =>
+        console.warn("[htdr] Library index refresh failed; use Rescan:", error),
+      )
+    }
+    if (c.req.path === "/api/ingest" && c.req.method === "POST") {
+      const result = (await c.res.clone().json()) as { docId?: string }
+      if (result.docId) refresh(index.update(result.docId))
+    } else if (
+      c.req.path.startsWith("/api/annotations/") &&
+      ["PUT", "DELETE"].includes(c.req.method)
+    ) {
+      const result = (await c.res.clone().json()) as { docId?: string }
+      if (result.docId) refresh(index.updateAnnotations(result.docId))
+    } else if (c.req.path === "/api/init" && c.req.method === "POST" && index === libraryIndex) {
+      refresh(index.rescan())
+    } else if (c.req.path === "/api/prune" && c.req.method === "POST") refresh(index.refreshCas())
+  })
 
   // 2. Health check
   app.get("/api/health", (c) => {
@@ -308,16 +335,14 @@ export function createApp(options?: {
     ),
   )
 
-  // 7. Mount Library folder opening API (/api/library/:docId/open)
-  app.post("/api/library/:docId/open", async (c) => {
-    const docId = c.req.param("docId")
-    const docDir = getDocumentDir(archiveDir, docId)
-    const success = await openFolder(docDir)
-    if (!success) {
-      return c.json({ ok: false, error: "Could not open folder" }, 404)
-    }
-    return c.json({ ok: true, path: docDir })
-  })
+  app.route(
+    "/api/library",
+    createLibraryRouter({
+      getArchiveDir: () => archiveDir,
+      getIndex: () => libraryIndex,
+      openFolder,
+    }),
+  )
 
   // 8. Serve internal static assets (/static/*)
   const staticFilesRoot = resolveDistDir()
@@ -445,28 +470,12 @@ export function createApp(options?: {
     return c.html(html)
   })
 
+  app.get("/library", (c) => c.redirect("/"))
   app.get("/", async (c) => {
     if (!(await isLibraryInitialized(archiveDir))) return c.redirect("/init")
-    return c.html(`<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <title>${HTDR_PAGE_TITLES.library}</title>
-  <link rel="icon" type="image/svg+xml" href="${getHtdrFaviconDataUrl("library")}">
-  <style>
-    body { font-family: ui-sans-serif, system-ui, sans-serif; max-width: 800px; margin: 40px auto; padding: 0 20px; line-height: 1.6; color: #18181b; }
-    h1 { color: #09090b; }
-    code { background: #f4f4f5; padding: 2px 6px; border-radius: 4px; font-size: 0.9em; }
-  </style>
-</head>
-<body>
-  <h1>htdr — Local Document Workspace</h1>
-  <p>Ingestion and reading daemon is active.</p>
-  <nav><a href="/settings">Settings</a> · <a href="/init">Setup</a></nav>
-  <p>Archive directory: <code>${archiveDir}</code></p>
-  <p>Documents are served at <code>/read/&lt;doc-id&gt;/</code></p>
-</body>
-</html>`)
+    return c.html(
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${HTDR_PAGE_TITLES.library}</title><link rel="icon" href="${getHtdrFaviconDataUrl("library")}"></head><body><div id="library-root"><p>Loading library…</p></div><noscript>Enable JavaScript to search your library.</noscript><script src="/static/htdr-library.js"></script></body></html>`,
+    )
   })
 
   return app

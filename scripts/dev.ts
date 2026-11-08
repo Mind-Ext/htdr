@@ -1,14 +1,16 @@
-/** Builds and watches settings before starting the daemon's existing Node watcher. */
+/** Builds and watches settings and library before starting the daemon's existing Node watcher. */
 import * as esbuild from "esbuild"
 import { spawn, type ChildProcess } from "node:child_process"
 import { mkdir } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { libraryBuildOptions } from "./build_library.ts"
 import { settingsBuildOptions } from "./build_settings.ts"
 
 const projectRoot = join(dirname(fileURLToPath(import.meta.url)), "..")
 await mkdir(join(projectRoot, "dist"), { recursive: true })
 const context = await esbuild.context({ ...settingsBuildOptions, logLevel: "info" })
+const libraryContext = await esbuild.context({ ...libraryBuildOptions, logLevel: "info" })
 let daemon: ChildProcess | undefined
 let stopping = false
 
@@ -17,7 +19,7 @@ async function stop(code: number) {
   stopping = true
   process.exitCode = code
   daemon?.kill("SIGTERM")
-  await context.dispose()
+  await Promise.all([context.dispose(), libraryContext.dispose()])
   await esbuild.stop()
 }
 
@@ -29,10 +31,10 @@ process.once("SIGTERM", () => {
 })
 
 try {
-  await context.rebuild()
-  await context.watch()
+  await Promise.all([context.rebuild(), libraryContext.rebuild()])
+  await Promise.all([context.watch(), libraryContext.watch()])
   if (!stopping) {
-    console.log("[htdr] Settings build is ready; watching frontend changes.")
+    console.log("[htdr] Settings and library builds are ready; watching frontend changes.")
     daemon = spawn(process.execPath, ["--watch", "src/daemon/main.ts", ...process.argv.slice(2)], {
       cwd: projectRoot,
       stdio: "inherit",
