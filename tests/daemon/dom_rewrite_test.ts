@@ -596,3 +596,60 @@ test("dom_rewrite - resolves links and subresources against <base href> and neut
   expect(noHrefResult.html).toContain('<base target="_blank">')
   expect(noHrefResult.html).not.toContain("data-htdr-original-href")
 })
+
+test("dom_rewrite - rewrites video[poster] and marks skipped external media with data-htdr-external", async () => {
+  const html = `<!DOCTYPE html>
+<html>
+<body>
+  <video id="v-archived" poster="thumbs/p1.png" src="media/local.mp4"></video>
+  <video id="v-skipped" poster="thumbs/p2.png" src="media/huge.mp4"></video>
+  <video id="v-source-skipped">
+    <source src="/streams/clip.webm" type="video/webm">
+  </video>
+  <audio id="a-skipped" src="https://cdn.example.com/talk.mp3"></audio>
+</body>
+</html>`
+
+  const assetMap = new Map<string, string>([
+    ["https://example.com/paper/thumbs/p1.png", "./assets/p1.png"],
+    ["https://example.com/paper/thumbs/p2.png", "./assets/p2.png"],
+    ["https://example.com/paper/media/local.mp4", "./assets/local.mp4"],
+  ])
+
+  const result = await rewriteDom(html, {
+    pageUrl: "https://example.com/paper/",
+    assetMap,
+  })
+
+  // 1. Archived video has both poster and src rewritten locally, and is NOT marked external
+  expect(result.html).toContain(
+    '<video id="v-archived" poster="./assets/p1.png" data-htdr-original-poster="thumbs/p1.png" src="./assets/local.mp4" data-htdr-original-src="media/local.mp4" data-htdr-modified="true"></video>',
+  )
+
+  // 2. Skipped video has poster rewritten locally, relative src resolved to external URL, and data-htdr-external="true"
+  expect(result.html).toContain(
+    '<video id="v-skipped" poster="./assets/p2.png" data-htdr-original-poster="thumbs/p2.png" src="https://example.com/paper/media/huge.mp4" data-htdr-original-src="media/huge.mp4" data-htdr-external="true" data-htdr-modified="true"></video>',
+  )
+
+  // 3. Video with skipped child <source> gets data-htdr-external="true" on both <video> and <source>
+  expect(result.html).toContain(
+    '<video id="v-source-skipped" data-htdr-external="true" data-htdr-modified="true">',
+  )
+  expect(result.html).toContain(
+    '<source src="https://example.com/streams/clip.webm" data-htdr-original-src="/streams/clip.webm" type="video/webm" data-htdr-external="true" data-htdr-modified="true">',
+  )
+
+  // 4. Skipped audio with absolute URL keeps src and gets data-htdr-external="true"
+  expect(result.html).toContain(
+    '<audio id="a-skipped" src="https://cdn.example.com/talk.mp3" data-htdr-external="true" data-htdr-modified="true"></audio>',
+  )
+
+  // 5. Video with blob: src and external fallback <source> strips blob: src and still marks <video> external
+  const blobFallbackHtml = `<html><body><video id="v-blob-fallback" src="blob:https://example.com/uuid"><source src="https://example.com/fallback.mp4"></video></body></html>`
+  const blobFallbackRes = await rewriteDom(blobFallbackHtml, {
+    pageUrl: "https://example.com/paper/",
+  })
+  expect(blobFallbackRes.html).toContain(
+    '<video id="v-blob-fallback" data-htdr-original-src="blob:https://example.com/uuid" data-htdr-blob-skipped="true" data-htdr-external="true" data-htdr-modified="true">',
+  )
+})

@@ -91,3 +91,34 @@ test("external edits preserve a dirty draft and disable saving until reload", as
   expect(input.value).toBe("My draft")
   expect(button("Save changes").disabled).toBe(true)
 })
+
+test("Media archival card updates maxVideoSizeMb and maxAudioSizeMb", async () => {
+  const fetch = vi.fn(
+    async (_url: string, options: { body: string; headers: Record<string, string> }) =>
+      new Response(
+        JSON.stringify({
+          ...initial(),
+          revision: "saved",
+          settings: JSON.parse(options.body) as SettingsSnapshot["settings"],
+        }),
+      ),
+  )
+  vi.stubGlobal("fetch", fetch)
+  await mount()
+  const videoInput = root.querySelector<HTMLInputElement>('[aria-label="Video limit (MB)"]')!
+  const audioInput = root.querySelector<HTMLInputElement>('[aria-label="Audio limit (MB)"]')!
+  expect(videoInput.value).toBe("0")
+  expect(audioInput.value).toBe("0")
+
+  videoInput.value = "25"
+  videoInput.dispatchEvent(new Event("input", { bubbles: true }))
+  audioInput.value = "10"
+  audioInput.dispatchEvent(new Event("input", { bubbles: true }))
+
+  await vi.waitFor(() => expect(button("Save changes").disabled).toBe(false))
+  button("Save changes").click()
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+  const saved = JSON.parse(fetch.mock.calls[0][1].body) as SettingsSnapshot["settings"]
+  expect(saved.maxVideoSizeMb).toBe(25)
+  expect(saved.maxAudioSizeMb).toBe(10)
+})

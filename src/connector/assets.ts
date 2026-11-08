@@ -2,9 +2,30 @@
  * Subresource asset discovery and Two-Tier Asset Fetch (native cache-first fetch + GM_xmlhttpRequest fallback).
  */
 
+import {
+  MAX_FONT_BYTES,
+  MAX_IMAGE_BYTES,
+  MAX_OTHER_ASSET_BYTES,
+  MAX_STYLESHEET_BYTES,
+} from "../shared/settings.ts"
+import type { AssetType } from "../shared/types.ts"
 import type { DiscoveredAsset, GMXmlHttpRequestFunction } from "./types.ts"
 
 const DEFAULT_SCRIPT_WHITELIST_PATTERNS = [/^https?:\/\/([^/]+\.)?arxiv\.org\/.*\.js/i]
+
+export function getFixedAssetMaxBytes(type?: AssetType): number {
+  switch (type) {
+    case "stylesheet":
+      return MAX_STYLESHEET_BYTES
+    case "font":
+      return MAX_FONT_BYTES
+    case "image":
+    case "canvas":
+      return MAX_IMAGE_BYTES
+    default:
+      return MAX_OTHER_ASSET_BYTES
+  }
+}
 
 /**
  * Extracts all URLs from CSS text, including @import "..." and url("...").
@@ -81,18 +102,20 @@ export function discoverAssets(root: Element, baseUrl: string): DiscoveredAsset[
     } else if (rel.includes("preload") || rel.includes("prefetch")) {
       const as = (link.getAttribute("as") || "").toLowerCase()
       const type = (link.getAttribute("type") || "").toLowerCase()
-      if (as === "font" || type.includes("font") || /\.(woff2?|ttf|otf|eot)(\?|$)/i.test(href)) {
+      if (as === "font" || type.includes("font") || /\.(woff2?|ttf|otf|eot)([?#]|$)/i.test(href)) {
         addAsset(href, "font", type || "font/woff2")
-      } else if (as === "style" || type.includes("css") || /\.css(\?|$)/i.test(href)) {
+      } else if (as === "style" || type.includes("css") || /\.css([?#]|$)/i.test(href)) {
         addAsset(href, "stylesheet", type || "text/css")
       } else if (
         as === "image" ||
         type.includes("image") ||
-        /\.(png|jpe?g|gif|svg|webp|avif)(\?|$)/i.test(href)
+        /\.(png|jpe?g|gif|svg|webp|avif)([?#]|$)/i.test(href)
       ) {
         addAsset(href, "image", type || undefined)
-      } else if (as === "media" || as === "video" || as === "audio") {
-        addAsset(href, "media", type || undefined)
+      } else if (as === "audio" || type.startsWith("audio/")) {
+        addAsset(href, "audio", type || undefined)
+      } else if (as === "video" || as === "media" || type.startsWith("video/")) {
+        addAsset(href, "video", type || undefined)
       } else if (as === "script") {
         const absUrl = resolveAbsoluteUrl(href, baseUrl)
         if (absUrl && DEFAULT_SCRIPT_WHITELIST_PATTERNS.some((re) => re.test(absUrl))) {
@@ -102,7 +125,7 @@ export function discoverAssets(root: Element, baseUrl: string): DiscoveredAsset[
     }
   })
 
-  // 2. Images (<img>)
+  // 2. Images (<img>) & Video posters (<video poster="...">)
   const images = root.querySelectorAll("img")
   images.forEach((img) => {
     const src = img.getAttribute("src")
@@ -117,11 +140,35 @@ export function discoverAssets(root: Element, baseUrl: string): DiscoveredAsset[
     }
   })
 
-  // 3. Picture sources (<source>)
+  const videoPosters = root.querySelectorAll("video[poster]")
+  videoPosters.forEach((video) => {
+    const poster = video.getAttribute("poster")
+    if (poster) addAsset(poster, "image")
+  })
+
+  // 3. Picture & media sources (<source>)
   const sources = root.querySelectorAll("source")
   sources.forEach((source) => {
     const src = source.getAttribute("src")
-    if (src) addAsset(src, "media")
+    if (src) {
+      const parentTag = source.parentElement?.tagName.toLowerCase()
+      const mime = (source.getAttribute("type") || "").toLowerCase()
+      if (
+        parentTag === "picture" ||
+        mime.startsWith("image/") ||
+        /\.(png|jpe?g|gif|svg|webp|avif)([?#]|$)/i.test(src)
+      ) {
+        addAsset(src, "image", mime || undefined)
+      } else if (
+        parentTag === "audio" ||
+        mime.startsWith("audio/") ||
+        /\.(mp3|wav|ogg|flac|m4a|aac)([?#]|$)/i.test(src)
+      ) {
+        addAsset(src, "audio", mime || undefined)
+      } else {
+        addAsset(src, "video", mime || undefined)
+      }
+    }
 
     const srcset = source.getAttribute("srcset")
     if (srcset) {
@@ -133,10 +180,32 @@ export function discoverAssets(root: Element, baseUrl: string): DiscoveredAsset[
   })
 
   // 4. Media (<video>, <audio>, <object>)
-  const mediaElements = root.querySelectorAll("video[src], audio[src], object[data]")
-  mediaElements.forEach((el) => {
-    const src = el.getAttribute("src") || el.getAttribute("data")
-    if (src) addAsset(src, "media")
+  const videoElements = root.querySelectorAll("video[src]")
+  videoElements.forEach((el) => {
+    const src = el.getAttribute("src")
+    if (src) addAsset(src, "video")
+  })
+
+  const audioElements = root.querySelectorAll("audio[src]")
+  audioElements.forEach((el) => {
+    const src = el.getAttribute("src")
+    if (src) addAsset(src, "audio")
+  })
+
+  const objectElements = root.querySelectorAll("object[data]")
+  objectElements.forEach((el) => {
+    const data = el.getAttribute("data")
+    if (!data) return
+    const mime = (el.getAttribute("type") || "").toLowerCase()
+    if (mime.startsWith("video/") || /\.(mp4|webm|mov|ogv)([?#]|$)/i.test(data)) {
+      addAsset(data, "video", mime || undefined)
+    } else if (mime.startsWith("audio/") || /\.(mp3|wav|ogg|flac|m4a)([?#]|$)/i.test(data)) {
+      addAsset(data, "audio", mime || undefined)
+    } else if (mime.startsWith("image/") || /\.(svg|png|jpe?g|gif|webp|avif)([?#]|$)/i.test(data)) {
+      addAsset(data, "image", mime || undefined)
+    } else {
+      addAsset(data, "other", mime || undefined)
+    }
   })
 
   // 5. Inline CSS styles with url(...)
@@ -168,7 +237,13 @@ export function discoverAssets(root: Element, baseUrl: string): DiscoveredAsset[
   const noscripts = root.querySelectorAll("noscript")
   noscripts.forEach((ns) => {
     const text = ns.textContent || ""
-    if (text.includes("<link") || text.includes("<img") || text.includes("<source")) {
+    if (
+      text.includes("<link") ||
+      text.includes("<img") ||
+      text.includes("<source") ||
+      text.includes("<video") ||
+      text.includes("<audio")
+    ) {
       try {
         if (typeof DOMParser !== "undefined") {
           const parser = new DOMParser()
@@ -204,6 +279,8 @@ export async function fetchAssetTwoTier(
   options?: {
     gmXhr?: GMXmlHttpRequestFunction
     fetchFn?: typeof fetch
+    maxBytes?: number
+    onExceededLimit?: () => void
   },
 ): Promise<FetchAssetResult | null> {
   const fetchFn =
@@ -212,6 +289,7 @@ export async function fetchAssetTwoTier(
       ? globalThis.fetch.bind(globalThis)
       : undefined)
   const gmXhr = options?.gmXhr
+  const maxBytes = options?.maxBytes
 
   // Tier 1: window.fetch with force-cache
   if (fetchFn) {
@@ -219,7 +297,20 @@ export async function fetchAssetTwoTier(
       const fetchOpts: RequestInit = url.startsWith("blob:") ? {} : { cache: "force-cache" }
       const res = await fetchFn(url, fetchOpts)
       if (res.ok) {
+        if (maxBytes !== undefined) {
+          const cl = res.headers.get("content-length")
+          const declaredSize = cl ? Number.parseInt(cl, 10) : NaN
+          if (Number.isFinite(declaredSize) && declaredSize > maxBytes) {
+            await res.body?.cancel().catch(() => {})
+            options?.onExceededLimit?.()
+            return null
+          }
+        }
         const buffer = new Uint8Array(await res.arrayBuffer())
+        if (maxBytes !== undefined && buffer.byteLength > maxBytes) {
+          options?.onExceededLimit?.()
+          return null
+        }
         const contentType = res.headers.get("content-type") || undefined
         return { buffer, contentType }
       }
@@ -239,7 +330,20 @@ export async function fetchAssetTwoTier(
           timeout: 20000,
           onload: (resp) => {
             if (resp.status >= 200 && resp.status < 300 && resp.response) {
+              if (maxBytes !== undefined && resp.responseHeaders) {
+                const clMatch = resp.responseHeaders.match(/content-length:\s*(\d+)/i)
+                if (clMatch?.[1] && Number.parseInt(clMatch[1], 10) > maxBytes) {
+                  options?.onExceededLimit?.()
+                  resolve(null)
+                  return
+                }
+              }
               const buffer = new Uint8Array(resp.response as ArrayBuffer)
+              if (maxBytes !== undefined && buffer.byteLength > maxBytes) {
+                options?.onExceededLimit?.()
+                resolve(null)
+                return
+              }
               let contentType: string | undefined
               if (resp.responseHeaders) {
                 const match = resp.responseHeaders.match(/content-type:\s*([^\r\n;]+)/i)

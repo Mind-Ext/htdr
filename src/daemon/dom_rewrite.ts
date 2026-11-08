@@ -662,7 +662,57 @@ export async function rewriteDom(
             origVal,
           )}"`,
         })
+        return true
       }
+      return false
+    }
+
+    const rewriteMediaSrcOrMarkExternal = (): boolean => {
+      const attr = elem.attrs.find((a) => a.name === "src")
+      const loc = tagAttrsMap["src"]
+      if (!attr || !loc || !attr.value) return false
+
+      const origVal = attr.value.trim()
+      if (!origVal) return false
+
+      if (origVal.toLowerCase().startsWith("blob:")) {
+        tagModified = true
+        replacements.push({
+          start: loc.startOffset,
+          end: loc.endOffset,
+          replacement: `data-htdr-original-src="${escapeHtmlAttr(attr.value)}" data-htdr-blob-skipped="true"`,
+        })
+        return false
+      }
+
+      if (rewriteAttr("src")) {
+        return false
+      }
+
+      if (origVal.startsWith("data:") || /^\.\.?\/(?:assets|shared_assets)\//i.test(origVal)) {
+        return false
+      }
+
+      let externalUrl = attr.value
+      if (isHttpPage && !/^(?:https?:|\/\/)/i.test(origVal)) {
+        try {
+          externalUrl = new URL(origVal, effectiveBaseUrl).href
+        } catch {
+          externalUrl = attr.value
+        }
+      }
+
+      tagModified = true
+      if (externalUrl !== attr.value) {
+        replacements.push({
+          start: loc.startOffset,
+          end: loc.endOffset,
+          replacement: `src="${escapeHtmlAttr(externalUrl)}" data-htdr-original-src="${escapeHtmlAttr(
+            attr.value,
+          )}"`,
+        })
+      }
+      return true
     }
 
     const rewriteSrcset = () => {
@@ -818,9 +868,76 @@ export async function rewriteDom(
       }
       rewriteSrcset()
     } else if (tagName === "source") {
-      rewriteAttr("src")
+      const isExternal = rewriteMediaSrcOrMarkExternal()
+      if (isExternal && !elem.attrs.some((a) => a.name === "data-htdr-external")) {
+        const closePos = getTagCloseOffset(html, startTagLoc)
+        replacements.push({
+          start: closePos,
+          end: closePos,
+          replacement: ' data-htdr-external="true"',
+        })
+      }
       rewriteSrcset()
-    } else if (tagName === "video" || tagName === "audio" || tagName === "embed") {
+    } else if (tagName === "video" || tagName === "audio") {
+      if (tagName === "video") {
+        const posterAttr = elem.attrs.find((a) => a.name === "poster")
+        const posterLoc = tagAttrsMap["poster"]
+        if (posterAttr && posterLoc && posterAttr.value) {
+          if (posterAttr.value.startsWith("data:")) {
+            const dataResult = await processDataUri(posterAttr.value, extractedMap)
+            if (dataResult) {
+              tagModified = true
+              replacements.push({
+                start: posterLoc.startOffset,
+                end: posterLoc.endOffset,
+                replacement: `poster="${escapeHtmlAttr(
+                  dataResult.relativePath,
+                )}" data-htdr-original-poster="${escapeHtmlAttr(posterAttr.value)}"`,
+              })
+            }
+          } else {
+            rewriteAttr("poster")
+          }
+        }
+      }
+
+      let isExternal = rewriteMediaSrcOrMarkExternal()
+      const hasNonBlobSrc = elem.attrs.some(
+        (a) =>
+          a.name === "src" &&
+          Boolean(a.value.trim()) &&
+          !a.value.trim().toLowerCase().startsWith("blob:"),
+      )
+      if (!isExternal && !hasNonBlobSrc && elem.childNodes) {
+        const childSources = elem.childNodes.filter(
+          (c): c is parse5.DefaultTreeAdapterMap["element"] =>
+            "tagName" in c && c.tagName.toLowerCase() === "source",
+        )
+        const mediaSources = childSources
+          .map((s) => s.attrs.find((a) => a.name === "src")?.value?.trim())
+          .filter((v): v is string => Boolean(v) && !v!.toLowerCase().startsWith("blob:"))
+        if (mediaSources.length > 0) {
+          const anyLocal = mediaSources.some(
+            (src) =>
+              Boolean(lookupAssetRelativePath(src, effectiveBaseUrl, options.assetMap)) ||
+              Boolean(lookupAssetRelativePath(src, options.pageUrl, options.assetMap)),
+          )
+          if (!anyLocal) {
+            isExternal = true
+            tagModified = true
+          }
+        }
+      }
+
+      if (isExternal && !elem.attrs.some((a) => a.name === "data-htdr-external")) {
+        const closePos = getTagCloseOffset(html, startTagLoc)
+        replacements.push({
+          start: closePos,
+          end: closePos,
+          replacement: ' data-htdr-external="true"',
+        })
+      }
+    } else if (tagName === "embed") {
       rewriteAttr("src")
     } else if (tagName === "object") {
       rewriteAttr("data")

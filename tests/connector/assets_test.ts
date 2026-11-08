@@ -153,3 +153,76 @@ test("connector assets - fetchAssetTwoTier Tier 2 falls back to GM_xmlhttpReques
   expect(res?.contentType).toStrictEqual("font/woff2")
   expect(new TextDecoder().decode(res?.buffer)).toStrictEqual("font-data-woff2")
 })
+
+test("connector assets - discoverAssets discovers video[poster] as image and classifies video vs audio", () => {
+  const window = new Window()
+  const doc = window.document
+  const baseUrl = "https://example.com/article/"
+
+  doc.body.innerHTML = `
+    <video src="clips/intro.mp4" poster="thumbs/intro.jpg"></video>
+    <video poster="thumbs/multi.png">
+      <source src="clips/multi.webm" type="video/webm">
+    </video>
+    <audio src="narration/part1.mp3"></audio>
+    <audio>
+      <source src="narration/part2.ogg" type="audio/ogg">
+    </audio>
+  `
+
+  const assets = discoverAssets(doc.body as unknown as Element, baseUrl)
+  const byUrl = new Map(assets.map((a) => [a.url, a]))
+
+  expect(byUrl.get("https://example.com/article/thumbs/intro.jpg")?.type).toStrictEqual("image")
+  expect(byUrl.get("https://example.com/article/thumbs/multi.png")?.type).toStrictEqual("image")
+  expect(byUrl.get("https://example.com/article/clips/intro.mp4")?.type).toStrictEqual("video")
+  expect(byUrl.get("https://example.com/article/clips/multi.webm")?.type).toStrictEqual("video")
+  expect(byUrl.get("https://example.com/article/narration/part1.mp3")?.type).toStrictEqual("audio")
+  expect(byUrl.get("https://example.com/article/narration/part2.ogg")?.type).toStrictEqual("audio")
+})
+
+test("connector assets - fetchAssetTwoTier enforces maxBytes via Content-Length and buffer size", async () => {
+  let exceededCount = 0
+  let gmCalled = false
+
+  const headerFetch: typeof fetch = () =>
+    Promise.resolve(
+      new Response(new Uint8Array(10), {
+        status: 200,
+        headers: { "Content-Type": "image/png", "Content-Length": "5000" },
+      }),
+    )
+
+  const res1 = await fetchAssetTwoTier("https://example.com/huge.png", {
+    fetchFn: headerFetch,
+    gmXhr: () => {
+      gmCalled = true
+    },
+    maxBytes: 1000,
+    onExceededLimit: () => {
+      exceededCount++
+    },
+  })
+  expect(res1).toStrictEqual(null)
+  expect(exceededCount).toStrictEqual(1)
+  expect(gmCalled).toStrictEqual(false)
+
+  // Also enforces when Content-Length is omitted but body exceeds maxBytes
+  const bodyFetch: typeof fetch = () =>
+    Promise.resolve(
+      new Response(new Uint8Array(2048), {
+        status: 200,
+        headers: { "Content-Type": "text/css" },
+      }),
+    )
+
+  const res2 = await fetchAssetTwoTier("https://example.com/big.css", {
+    fetchFn: bodyFetch,
+    maxBytes: 1024,
+    onExceededLimit: () => {
+      exceededCount++
+    },
+  })
+  expect(res2).toStrictEqual(null)
+  expect(exceededCount).toStrictEqual(2)
+})

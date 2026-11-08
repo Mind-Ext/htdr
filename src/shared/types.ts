@@ -34,6 +34,9 @@ export interface HtdrData {
   annotations: W3CAnnotation[]
 }
 
+export type AssetType =
+  "stylesheet" | "image" | "video" | "audio" | "media" | "canvas" | "font" | "other"
+
 /**
  * Preflight request and response types for CAS deduplication
  */
@@ -42,6 +45,7 @@ export interface PreflightAssetManifestItem {
   hash: string // 16-hex character SHA-256 prefix
   contentType?: string
   name?: string
+  assetType?: AssetType
 }
 
 export interface PreflightRequest {

@@ -218,3 +218,52 @@ test("connector dom - configured pruning replaces defaults and supports disablin
   expect(disabled.html).toContain("cookie-banner")
   expect(disabled.html).toContain('class="custom"')
 })
+
+test("connector dom - ensures controls, neutralizes autoplay, sets preload=metadata, and strips blob: media URLs", () => {
+  const window = new Window()
+  const doc = window.document
+  doc.body.innerHTML = `
+    <video id="v1" src="https://example.com/demo.mp4" autoplay></video>
+    <video id="v2" src="blob:https://example.com/uuid-1234" autoplay preload="auto">
+      <source id="s1" src="blob:https://example.com/uuid-5678" type="video/mp4">
+      <source id="s2" src="https://example.com/fallback.mp4" type="video/mp4">
+    </video>
+    <audio id="a1" src="blob:https://example.com/audio-uuid" autoplay></audio>
+  `
+
+  const result = cloneAndPrepareDom(doc as unknown as Document)
+
+  const v1 = result.root.querySelector("#v1")
+  expect(v1?.hasAttribute("controls")).toStrictEqual(true)
+  expect(v1?.hasAttribute("autoplay")).toStrictEqual(false)
+  expect(v1?.getAttribute("preload")).toStrictEqual("metadata")
+  expect(v1?.getAttribute("src")).toStrictEqual("https://example.com/demo.mp4")
+
+  const v2 = result.root.querySelector("#v2")
+  expect(v2?.hasAttribute("controls")).toStrictEqual(true)
+  expect(v2?.hasAttribute("autoplay")).toStrictEqual(false)
+  expect(v2?.getAttribute("preload")).toStrictEqual("metadata")
+  expect(v2?.hasAttribute("src")).toStrictEqual(false)
+  expect(v2?.getAttribute("data-htdr-original-src")).toStrictEqual(
+    "blob:https://example.com/uuid-1234",
+  )
+  expect(v2?.getAttribute("data-htdr-blob-skipped")).toStrictEqual("true")
+
+  const s1 = result.root.querySelector("#s1")
+  expect(s1?.hasAttribute("src")).toStrictEqual(false)
+  expect(s1?.getAttribute("data-htdr-original-src")).toStrictEqual(
+    "blob:https://example.com/uuid-5678",
+  )
+  expect(s1?.getAttribute("data-htdr-blob-skipped")).toStrictEqual("true")
+
+  const s2 = result.root.querySelector("#s2")
+  expect(s2?.getAttribute("src")).toStrictEqual("https://example.com/fallback.mp4")
+  expect(s2?.hasAttribute("data-htdr-blob-skipped")).toStrictEqual(false)
+
+  const a1 = result.root.querySelector("#a1")
+  expect(a1?.hasAttribute("controls")).toStrictEqual(true)
+  expect(a1?.hasAttribute("autoplay")).toStrictEqual(false)
+  expect(a1?.getAttribute("preload")).toStrictEqual("metadata")
+  expect(a1?.hasAttribute("src")).toStrictEqual(false)
+  expect(a1?.getAttribute("data-htdr-blob-skipped")).toStrictEqual("true")
+})

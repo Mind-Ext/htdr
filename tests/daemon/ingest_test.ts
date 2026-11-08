@@ -555,3 +555,134 @@ test("ingest service - CSS subresource lookup reuses existing assets.json mappin
     await rm(tmpDir, { recursive: true, force: true })
   }
 })
+
+test("ingest service & server - enforces maxVideoSizeMb, preserves external URLs when exceeded/disabled, and serves archived video with HTTP Range", async () => {
+  const tmpDir = await mkdtemp(join(tmpdir(), "htdr-media-"))
+  const originalFetch = globalThis.fetch
+  try {
+    await initializeLibrary(tmpDir, { seedSample: false, saveGlobalPointer: false })
+    const app = createApp({ archiveDir: tmpDir })
+
+    const smallVideoBytes = new Uint8Array(1024).fill(0x11)
+    const largeVideoBytes = new Uint8Array(2 * 1024 * 1024).fill(0x22) // 2 MB
+
+    globalThis.fetch = async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+      if (url === "https://example.com/media/small.mp4") {
+        return new Response(smallVideoBytes, {
+          status: 200,
+          headers: {
+            "Content-Type": "video/mp4",
+            "Content-Length": String(smallVideoBytes.byteLength),
+          },
+        })
+      }
+      if (url === "https://example.com/media/large.mp4") {
+        return new Response(largeVideoBytes, {
+          status: 200,
+          headers: {
+            "Content-Type": "video/mp4",
+            "Content-Length": String(largeVideoBytes.byteLength),
+          },
+        })
+      }
+      return new Response("Not Found", { status: 404 })
+    }
+
+    // 1. Default maxVideoSizeMb is 0 (disabled): neither video is downloaded
+    const service = new IngestionService({ archiveDir: tmpDir })
+    const disabledRes = await service.ingest({
+      url: "https://example.com/article-disabled",
+      html: `<!DOCTYPE html><html><body><video src="https://example.com/media/small.mp4"></video></body></html>`,
+      assetManifest: [
+        {
+          url: "https://example.com/media/small.mp4",
+          hash: "",
+          contentType: "video/mp4",
+          assetType: "video",
+        },
+      ],
+    })
+    const disabledHtml = await readFile(
+      join(tmpDir, "documents", disabledRes.docId, "index.html"),
+      "utf8",
+    )
+    expect(disabledHtml).toContain('src="https://example.com/media/small.mp4"')
+    expect(disabledHtml).toContain('data-htdr-external="true"')
+
+    // 2. Enable maxVideoSizeMb = 1 (1 MB): small.mp4 (1 KB) is archived, large.mp4 (2 MB) is skipped
+    const { saveSettings } = await import("../../src/daemon/settings.ts")
+    await saveSettings(tmpDir, { maxVideoSizeMb: 1, maxAudioSizeMb: 0 })
+
+    const enabledRes = await service.ingest({
+      url: "https://example.com/article-enabled",
+      html: `<!DOCTYPE html><html><body>
+        <video id="v-small" src="https://example.com/media/small.mp4"></video>
+        <video id="v-large" src="https://example.com/media/large.mp4"></video>
+      </body></html>`,
+      assetManifest: [
+        {
+          url: "https://example.com/media/small.mp4",
+          hash: "",
+          contentType: "video/mp4",
+          assetType: "video",
+        },
+        {
+          url: "https://example.com/media/large.mp4",
+          hash: "",
+          contentType: "video/mp4",
+          assetType: "video",
+        },
+      ],
+    })
+
+    const enabledHtml = await readFile(
+      join(tmpDir, "documents", enabledRes.docId, "index.html"),
+      "utf8",
+    )
+    expect(enabledHtml).toContain('id="v-small" src="./assets/small.mp4"')
+    expect(enabledHtml).toContain(
+      'id="v-large" src="https://example.com/media/large.mp4" data-htdr-external="true"',
+    )
+
+    // 3. Verify HTTP Range request (206 Partial Content) on /read/:docId/assets/small.mp4
+    const rangeRes = await app.request(
+      `http://localhost:23742/read/${enabledRes.docId}/assets/small.mp4`,
+      {
+        headers: { Range: "bytes=0-99" },
+      },
+    )
+    expect(rangeRes.status).toStrictEqual(206)
+    expect(rangeRes.headers.get("content-type")).toStrictEqual("video/mp4")
+    expect(rangeRes.headers.get("accept-ranges")).toStrictEqual("bytes")
+    expect(rangeRes.headers.get("content-range")).toStrictEqual("bytes 0-99/1024")
+    const rangeBuf = new Uint8Array(await rangeRes.arrayBuffer())
+    expect(rangeBuf.byteLength).toStrictEqual(100)
+
+    // 4. Verify resolveAssetMaxBytes precedence (audio/webm and image with .mp4 query param) and getContentType for .icons.woff2
+    const { resolveAssetMaxBytes } = await import("../../src/daemon/ingest_service.ts")
+    const { getContentType } = await import("../../src/daemon/server.ts")
+    expect(
+      resolveAssetMaxBytes(
+        { assetType: "audio", contentType: "audio/webm", urlOrName: "https://example.com/a.webm" },
+        { maxVideoSizeMb: 0, maxAudioSizeMb: 5 },
+      ),
+    ).toStrictEqual(5 * 1024 * 1024)
+    expect(
+      resolveAssetMaxBytes(
+        {
+          assetType: "image",
+          contentType: "image/jpeg",
+          urlOrName: "https://example.com/thumb?video=intro.mp4",
+        },
+        { maxVideoSizeMb: 0, maxAudioSizeMb: 0 },
+      ),
+    ).toStrictEqual(25 * 1024 * 1024)
+    expect(getContentType("/assets/material.icons.woff2", "assets/material.icons.woff2")).toBe(
+      "font/woff2",
+    )
+  } finally {
+    globalThis.fetch = originalFetch
+    await rm(tmpDir, { recursive: true, force: true })
+  }
+})

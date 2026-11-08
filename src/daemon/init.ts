@@ -322,8 +322,7 @@ export function buildWelcomeSampleData(capturedAt = new Date().toISOString()): H
 
   const anno1 = createSampleAnnotation(articlePlainText, {
     id: "urn:uuid:htdr-welcome-sample-1",
-    quote:
-      "Select any phrase or paragraph on this page with your mouse or keyboard to open the compact selection toolbar.",
+    quote: "Select any phrase or paragraph on this page to show the annotation popup.",
     color: "yellow",
     note: "Try selecting any sentence below to create your own highlight or attach a note!",
     created: capturedAt,
@@ -331,7 +330,7 @@ export function buildWelcomeSampleData(capturedAt = new Date().toISOString()): H
 
   const anno2 = createSampleAnnotation(articlePlainText, {
     id: "urn:uuid:htdr-welcome-sample-2",
-    quote: "every paper remains 100% portable offline",
+    quote: "Every paper remains 100% portable offline",
     color: "green",
     note: "Each document folder in documents/<docId>/ can even be opened directly via file:/// without the server running.",
     created: capturedAt,

@@ -4,10 +4,11 @@ import { readSettingsSnapshot, watchSettings } from "./settings.ts"
 import { serve } from "@hono/node-server"
 import { Hono } from "hono"
 import { cors } from "hono/cors"
-import { readdirSync, statSync } from "node:fs"
+import { createReadStream, readdirSync, statSync } from "node:fs"
 import { readFile, stat } from "node:fs/promises"
 import { createServer } from "node:net"
 import { join, resolve, sep } from "node:path"
+import { Readable } from "node:stream"
 import {
   DEFAULT_HOST,
   DEFAULT_PORT,
@@ -69,9 +70,23 @@ export function getContentType(filePath: string, requestPath: string): string {
   if (check.includes(".png")) return "image/png"
   if (check.includes(".jpg") || check.includes(".jpeg")) return "image/jpeg"
   if (check.includes(".webp")) return "image/webp"
+  if (check.includes(".gif")) return "image/gif"
+  if (check.includes(".avif")) return "image/avif"
   if (check.includes(".woff2") || check.includes("primer=")) return "font/woff2"
   if (check.includes(".woff")) return "font/woff"
   if (check.includes(".ttf")) return "font/ttf"
+  if (check.includes(".otf")) return "font/otf"
+  if (check.includes(".mp4")) return "video/mp4"
+  if (check.includes(".webm")) return "video/webm"
+  if (check.includes(".ogv")) return "video/ogg"
+  if (check.includes(".mov")) return "video/quicktime"
+  if (check.includes(".mp3")) return "audio/mpeg"
+  if (check.includes(".wav")) return "audio/wav"
+  if (check.includes(".ogg")) return "audio/ogg"
+  if (check.includes(".m4a")) return "audio/mp4"
+  if (check.includes(".flac")) return "audio/flac"
+  if (check.includes(".aac")) return "audio/aac"
+  if (/\.ico(?:[?#\s]|$)/i.test(check)) return "image/x-icon"
   if (check.includes(".html") || check.includes(".htm")) return "text/html; charset=utf-8"
   return "application/octet-stream"
 }
@@ -337,12 +352,58 @@ export function createApp(options?: {
       return c.html(injectedHtml)
     }
 
-    const fileBytes = await readFile(resolved.filePath)
+    const fileStat = await stat(resolved.filePath)
     const contentType = getContentType(resolved.filePath, subPath)
-    return new Response(new Uint8Array(fileBytes), {
+    const total = fileStat.size
+    const rangeHeader = c.req.header("range")
+    if (rangeHeader) {
+      const match = rangeHeader.match(/^bytes=(\d*)-(\d*)$/i)
+      if (match && (match[1] !== "" || match[2] !== "")) {
+        const start =
+          match[1] === ""
+            ? Math.max(0, total - Number.parseInt(match[2], 10))
+            : Number.parseInt(match[1], 10)
+        const end =
+          match[1] === "" || match[2] === ""
+            ? total - 1
+            : Math.min(Number.parseInt(match[2], 10), total - 1)
+        if (
+          !Number.isFinite(start) ||
+          !Number.isFinite(end) ||
+          start < 0 ||
+          start >= total ||
+          start > end
+        ) {
+          return new Response(null, {
+            status: 416,
+            headers: {
+              "Content-Range": `bytes */${total}`,
+              "Access-Control-Allow-Origin": "*",
+            },
+          })
+        }
+        const stream = Readable.toWeb(
+          createReadStream(resolved.filePath, { start, end }),
+        ) as unknown as ReadableStream
+        return new Response(stream, {
+          status: 206,
+          headers: {
+            "Content-Type": contentType,
+            "Content-Range": `bytes ${start}-${end}/${total}`,
+            "Content-Length": String(end - start + 1),
+            "Accept-Ranges": "bytes",
+            "Access-Control-Allow-Origin": "*",
+          },
+        })
+      }
+    }
+    const stream = Readable.toWeb(createReadStream(resolved.filePath)) as unknown as ReadableStream
+    return new Response(stream, {
       status: 200,
       headers: {
         "Content-Type": contentType,
+        "Content-Length": String(total),
+        "Accept-Ranges": "bytes",
         "Access-Control-Allow-Origin": "*",
       },
     })

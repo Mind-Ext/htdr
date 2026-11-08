@@ -253,6 +253,26 @@ export function cloneAndPrepareDom(doc: Document, options?: DomCloneOptions): Pr
     }
   })
 
+  // 8. Media usability, autoplay neutralization & ephemeral blob: sanitization
+  const mediaControls = clone.querySelectorAll("video, audio")
+  mediaControls.forEach((el) => {
+    if (!el.hasAttribute("controls")) {
+      el.setAttribute("controls", "")
+    }
+    el.removeAttribute("autoplay")
+    el.setAttribute("preload", "metadata")
+  })
+
+  const mediaWithSrc = clone.querySelectorAll("video[src], audio[src], source[src]")
+  mediaWithSrc.forEach((el) => {
+    const src = el.getAttribute("src")
+    if (src && src.trim().toLowerCase().startsWith("blob:")) {
+      el.setAttribute("data-htdr-original-src", src)
+      el.removeAttribute("src")
+      el.setAttribute("data-htdr-blob-skipped", "true")
+    }
+  })
+
   const html = "<!DOCTYPE html>\n" + clone.outerHTML
 
   return {

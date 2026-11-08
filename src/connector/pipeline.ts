@@ -7,7 +7,7 @@
 import type { SettingsSnapshot } from "../shared/settings.ts"
 import { cloneAndPrepareDom } from "./dom.ts"
 import { extractClientMetadata } from "./metadata.ts"
-import { discoverAssets, fetchAssetTwoTier } from "./assets.ts"
+import { discoverAssets, fetchAssetTwoTier, getFixedAssetMaxBytes } from "./assets.ts"
 import { computeHash16Client } from "./hash.ts"
 import type { CaptureOptions, GMXmlHttpRequestFunction, IngestManifestEntry } from "./types.ts"
 import type {
@@ -189,6 +189,8 @@ export async function captureAndIngest(options?: CaptureOptions): Promise<Ingest
     // ignore
   }
   let pruneSelectors: Record<string, string[]> | undefined
+  let maxVideoSizeMb = 0
+  let maxAudioSizeMb = 0
   try {
     const snapshot = await sendDaemonPost<SettingsSnapshot>(`${daemonUrl}/api/settings`, "", null, {
       gmXhr,
@@ -197,6 +199,12 @@ export async function captureAndIngest(options?: CaptureOptions): Promise<Ingest
       timeoutMs: 3000,
     })
     pruneSelectors = snapshot.settings?.pruneSelectors
+    if (typeof snapshot.settings?.maxVideoSizeMb === "number") {
+      maxVideoSizeMb = snapshot.settings.maxVideoSizeMb
+    }
+    if (typeof snapshot.settings?.maxAudioSizeMb === "number") {
+      maxAudioSizeMb = snapshot.settings.maxAudioSizeMb
+    }
   } catch {
     // Older or temporarily unavailable daemons retain built-in capture rules.
   }
@@ -216,39 +224,75 @@ export async function captureAndIngest(options?: CaptureOptions): Promise<Ingest
   const totalToFetch = discovered.length
 
   await mapConcurrent(discovered, 6, async (asset) => {
-    try {
-      const res = await fetchAssetTwoTier(asset.url, { gmXhr, fetchFn })
-      if (res && res.buffer.byteLength > 0) {
-        const hash = await computeHash16Client(res.buffer)
-        manifestByUrl.set(asset.url, {
-          url: asset.url,
-          hash,
-          contentType: res.contentType,
-          name: asset.name,
-          buffer: res.buffer,
-        })
-        blobByHash.set(hash, {
-          buffer: res.buffer,
-          contentType: res.contentType,
-          name: asset.name,
-        })
-      } else {
-        // Fetch failed on client: report URL to manifest with empty hash so daemon fallback fetcher can try
+    if (asset.type === "video" || asset.type === "media") {
+      if (maxVideoSizeMb > 0) {
         manifestByUrl.set(asset.url, {
           url: asset.url,
           hash: "",
           contentType: asset.contentType,
           name: asset.name,
+          assetType: "video",
         })
       }
-    } catch {
-      // Fetch failed with error: report URL to manifest so daemon fallback fetcher can try
-      manifestByUrl.set(asset.url, {
-        url: asset.url,
-        hash: "",
-        contentType: asset.contentType,
-        name: asset.name,
-      })
+    } else if (asset.type === "audio") {
+      if (maxAudioSizeMb > 0) {
+        manifestByUrl.set(asset.url, {
+          url: asset.url,
+          hash: "",
+          contentType: asset.contentType,
+          name: asset.name,
+          assetType: "audio",
+        })
+      }
+    } else {
+      let exceededLimit = false
+      const maxBytes = getFixedAssetMaxBytes(asset.type)
+      try {
+        const res = await fetchAssetTwoTier(asset.url, {
+          gmXhr,
+          fetchFn,
+          maxBytes,
+          onExceededLimit: () => {
+            exceededLimit = true
+          },
+        })
+        if (res && res.buffer.byteLength > 0) {
+          const hash = await computeHash16Client(res.buffer)
+          manifestByUrl.set(asset.url, {
+            url: asset.url,
+            hash,
+            contentType: res.contentType,
+            name: asset.name,
+            assetType: asset.type,
+            buffer: res.buffer,
+          })
+          blobByHash.set(hash, {
+            buffer: res.buffer,
+            contentType: res.contentType,
+            name: asset.name,
+          })
+        } else if (!exceededLimit) {
+          // Fetch failed on client: report URL to manifest with empty hash so daemon fallback fetcher can try
+          manifestByUrl.set(asset.url, {
+            url: asset.url,
+            hash: "",
+            contentType: asset.contentType,
+            name: asset.name,
+            assetType: asset.type,
+          })
+        }
+      } catch {
+        if (!exceededLimit) {
+          // Fetch failed with error: report URL to manifest so daemon fallback fetcher can try
+          manifestByUrl.set(asset.url, {
+            url: asset.url,
+            hash: "",
+            contentType: asset.contentType,
+            name: asset.name,
+            assetType: asset.type,
+          })
+        }
+      }
     }
     fetchedCount++
     if (totalToFetch > 0) {
@@ -258,7 +302,9 @@ export async function captureAndIngest(options?: CaptureOptions): Promise<Ingest
   })
 
   // Process rasterized dynamic canvas elements
+  const maxCanvasBytes = getFixedAssetMaxBytes("canvas")
   for (const canvas of canvasSnapshots) {
+    if (canvas.buffer.byteLength > maxCanvasBytes) continue
     const hash = await computeHash16Client(canvas.buffer)
     const canvasUrl = `canvas://${canvas.id}`
     manifestByUrl.set(canvasUrl, {
@@ -266,6 +312,7 @@ export async function captureAndIngest(options?: CaptureOptions): Promise<Ingest
       hash,
       contentType: canvas.contentType,
       name: `${canvas.id}.png`,
+      assetType: "canvas",
       buffer: canvas.buffer,
     })
     blobByHash.set(hash, {
@@ -283,6 +330,7 @@ export async function captureAndIngest(options?: CaptureOptions): Promise<Ingest
       hash: item.hash,
       contentType: item.contentType,
       name: item.name,
+      ...(item.assetType ? { assetType: item.assetType } : {}),
     }),
   )
 
@@ -332,12 +380,16 @@ export async function captureAndIngest(options?: CaptureOptions): Promise<Ingest
     }
   }
 
+  const hasDelegatedMedia = preflightManifest.some(
+    (item) => item.assetType === "video" || item.assetType === "audio",
+  )
+
   // Send multipart/form-data (letting browser set multipart boundary)
   const ingestRes = await sendDaemonPost<IngestResponse>(
     `${daemonUrl}/api/ingest`,
     formData,
     null, // null Content-Type lets FormData set its boundary automatically
-    { gmXhr, fetchFn },
+    { gmXhr, fetchFn, timeoutMs: hasDelegatedMedia ? 180000 : 60000 },
   )
 
   if (!ingestRes.success) {

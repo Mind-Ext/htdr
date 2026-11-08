@@ -21,6 +21,7 @@ import {
   updateAssetsJson,
 } from "./cas.ts"
 import {
+  type AssetType,
   type HtdrData,
   type IngestClientMetadata,
   type IngestNewAssetBlob,
@@ -30,6 +31,12 @@ import {
   type PreflightResponse,
   type W3CAnnotation,
 } from "../shared/types.ts"
+import {
+  MAX_FONT_BYTES,
+  MAX_IMAGE_BYTES,
+  MAX_OTHER_ASSET_BYTES,
+  MAX_STYLESHEET_BYTES,
+} from "../shared/settings.ts"
 import { readHtdrDataFile, serializeHtdrData } from "./storage.ts"
 import { extractCanonicalUrlFromHtml, extractDocumentMetadata } from "./metadata.ts"
 import { loadSettings } from "./settings.ts"
@@ -78,6 +85,120 @@ export function resolveDocAssetFilename(
   const disambiguated = `${hash}_${baseName}`
   usedFilenames.add(disambiguated)
   return disambiguated
+}
+
+/**
+ * Resolves the maximum allowed byte size for an asset based on its type, MIME, URL/filename, and user settings.
+ */
+export function resolveAssetMaxBytes(
+  options: {
+    assetType?: AssetType
+    contentType?: string
+    urlOrName?: string
+  },
+  settings: { maxVideoSizeMb: number; maxAudioSizeMb: number },
+): number {
+  const type = options.assetType
+  const mime = (options.contentType ?? "").toLowerCase()
+  const cleanPath = (options.urlOrName ?? "").split(/[?#]/)[0].toLowerCase()
+
+  // 1. Explicit assetType takes precedence
+  if (type === "video" || type === "media") {
+    return Math.max(0, settings.maxVideoSizeMb) * 1024 * 1024
+  }
+  if (type === "audio") {
+    return Math.max(0, settings.maxAudioSizeMb) * 1024 * 1024
+  }
+  if (type === "stylesheet") {
+    return MAX_STYLESHEET_BYTES
+  }
+  if (type === "font") {
+    return MAX_FONT_BYTES
+  }
+  if (type === "image" || type === "canvas") {
+    return MAX_IMAGE_BYTES
+  }
+
+  // 2. MIME contentType takes next precedence
+  if (mime.startsWith("video/")) {
+    return Math.max(0, settings.maxVideoSizeMb) * 1024 * 1024
+  }
+  if (mime.startsWith("audio/")) {
+    return Math.max(0, settings.maxAudioSizeMb) * 1024 * 1024
+  }
+  if (mime.includes("text/css")) {
+    return MAX_STYLESHEET_BYTES
+  }
+  if (mime.startsWith("font/") || mime.includes("font")) {
+    return MAX_FONT_BYTES
+  }
+  if (mime.startsWith("image/")) {
+    return MAX_IMAGE_BYTES
+  }
+
+  // 3. Fallback to URL pathname extension (without query or fragment)
+  if (/\.(mp4|webm|mov|ogv)$/i.test(cleanPath)) {
+    return Math.max(0, settings.maxVideoSizeMb) * 1024 * 1024
+  }
+  if (/\.(mp3|wav|ogg|flac|m4a|aac)$/i.test(cleanPath)) {
+    return Math.max(0, settings.maxAudioSizeMb) * 1024 * 1024
+  }
+  if (/\.css$/i.test(cleanPath)) {
+    return MAX_STYLESHEET_BYTES
+  }
+  if (/\.(woff2?|ttf|otf|eot)$/i.test(cleanPath)) {
+    return MAX_FONT_BYTES
+  }
+  if (/\.(png|jpe?g|gif|svg|webp|avif|ico)$/i.test(cleanPath)) {
+    return MAX_IMAGE_BYTES
+  }
+  return MAX_OTHER_ASSET_BYTES
+}
+
+/**
+ * Reads an HTTP response body while enforcing a strict byte ceiling via Content-Length and streaming chunks.
+ */
+async function readResponseWithLimit(resp: Response, maxBytes: number): Promise<Uint8Array | null> {
+  if (maxBytes <= 0) {
+    await resp.body?.cancel().catch(() => {})
+    return null
+  }
+  const cl = resp.headers.get("content-length")
+  const declared = cl ? Number.parseInt(cl, 10) : NaN
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await resp.body?.cancel().catch(() => {})
+    return null
+  }
+  if (!resp.body) {
+    const buf = new Uint8Array(await resp.arrayBuffer())
+    return buf.byteLength <= maxBytes ? buf : null
+  }
+  const reader = resp.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (value) {
+        total += value.byteLength
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {})
+          return null
+        }
+        chunks.push(value)
+      }
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  const result = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    result.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return result
 }
 
 export interface UploadedBlobItem {
@@ -263,6 +384,17 @@ export class IngestionService {
         const contentType = blob.contentType || firstItem?.contentType
         const rawName = blob.name || firstItem?.name
         const name = rawName && rawName !== "asset" && rawName !== "blob" ? rawName : undefined
+        const maxBytes = resolveAssetMaxBytes(
+          {
+            assetType: firstItem?.assetType,
+            contentType,
+            urlOrName: name || firstItem?.url,
+          },
+          settings,
+        )
+        if (blob.data.byteLength > maxBytes) {
+          continue
+        }
         const ext = resolveAssetExtension(contentType, blob.data, name || firstItem?.url)
         const size = blob.data.byteLength
 
@@ -329,11 +461,14 @@ export class IngestionService {
         }
       }
 
-      // 2. Link existing shared CAS assets declared in assetManifest
+      // 2. Link existing shared CAS assets declared in assetManifest, or queue for concurrent fallback fetch
+      const fallbackItems: PreflightAssetManifestItem[] = []
       for (const item of manifest) {
-        if (processedHashes.has(item.hash)) continue
+        if (item.hash && processedHashes.has(item.hash)) continue
 
-        const existingFilename = await findSharedAssetByHash(this.archiveDir, item.hash)
+        const existingFilename = item.hash
+          ? await findSharedAssetByHash(this.archiveDir, item.hash)
+          : null
         if (existingFilename) {
           const sourceCasPath = join(this.archiveDir, ".shared_assets", existingFilename)
           const targetPath = join(stagingSharedDir, existingFilename)
@@ -353,66 +488,110 @@ export class IngestionService {
             })
           }
         } else if (item.url && /^https?:\/\//i.test(item.url)) {
-          // Fallback fetcher for secondary subresources or missing blobs
-          try {
-            const resp = await fetch(item.url, { signal: AbortSignal.timeout(15000) })
-            if (resp.ok) {
-              const buffer = new Uint8Array(await resp.arrayBuffer())
-              const hash = await computeHash16(buffer)
-              const fetchedContentType =
-                resp.headers.get("content-type") || item.contentType || undefined
-              const ext = resolveAssetExtension(fetchedContentType, buffer, item.url)
-              const isShared = isSharedAsset({
-                contentType: fetchedContentType,
-                size: buffer.byteLength,
-                urlOrName: item.url,
-              })
+          const initialMaxBytes = resolveAssetMaxBytes(
+            {
+              assetType: item.assetType,
+              contentType: item.contentType,
+              urlOrName: item.name || item.url,
+            },
+            settings,
+          )
+          if (initialMaxBytes > 0) {
+            fallbackItems.push(item)
+          }
+        }
+      }
 
-              if (isShared) {
-                const savedCasFilename = await saveSharedAsset(this.archiveDir, hash, ext, buffer)
-                const sourceCasPath = join(this.archiveDir, ".shared_assets", savedCasFilename)
-                const targetPath = join(stagingSharedDir, savedCasFilename)
-                await linkOrCopyAsset(sourceCasPath, targetPath)
-                newAssetsJsonEntries[item.url] = savedCasFilename
-
-                assetMap.set(item.url, `./shared_assets/${savedCasFilename}`)
-                assetMap.set(savedCasFilename, `./shared_assets/${savedCasFilename}`)
-                if (item.name) {
-                  assetMap.set(item.name, `./shared_assets/${savedCasFilename}`)
+      if (fallbackItems.length > 0) {
+        const fetchedResults = new Array<{
+          item: PreflightAssetManifestItem
+          buffer: Uint8Array
+          fetchedContentType?: string
+        } | null>(fallbackItems.length).fill(null)
+        let nextIdx = 0
+        const workerCount = Math.min(4, fallbackItems.length)
+        await Promise.all(
+          Array.from({ length: workerCount }, async () => {
+            while (nextIdx < fallbackItems.length) {
+              const i = nextIdx++
+              const item = fallbackItems[i]
+              try {
+                const resp = await fetch(item.url, { signal: AbortSignal.timeout(30000) })
+                if (resp.ok) {
+                  const fetchedContentType =
+                    resp.headers.get("content-type") || item.contentType || undefined
+                  const maxBytes = resolveAssetMaxBytes(
+                    {
+                      assetType: item.assetType,
+                      contentType: fetchedContentType,
+                      urlOrName: item.name || item.url,
+                    },
+                    settings,
+                  )
+                  const buffer = await readResponseWithLimit(resp, maxBytes)
+                  if (buffer) {
+                    fetchedResults[i] = { item, buffer, fetchedContentType }
+                  }
                 }
-                if (savedCasFilename.endsWith(".css")) {
-                  cssFilesToProcess.push({
-                    path: targetPath,
-                    sourceUrl: item.url,
-                    isShared: true,
-                  })
-                }
-              } else {
-                const filename = resolveDocAssetFilename(
-                  item.name || item.url,
-                  hash,
-                  ext,
-                  usedDocFilenames,
-                )
-                const targetPath = join(stagingAssetsDir, filename)
-                await writeFile(targetPath, buffer)
-
-                const relPath = `./assets/${filename}`
-                assetMap.set(item.url, relPath)
-                if (item.name) {
-                  assetMap.set(item.name, relPath)
-                }
-                if (filename.endsWith(".css")) {
-                  cssFilesToProcess.push({
-                    path: targetPath,
-                    sourceUrl: item.url,
-                    isShared: false,
-                  })
-                }
+              } catch (err) {
+                console.warn(`[htdr] Fallback fetch failed for ${item.url}:`, err)
               }
             }
-          } catch (err) {
-            console.warn(`[htdr] Fallback fetch failed for ${item.url}:`, err)
+          }),
+        )
+
+        for (const res of fetchedResults) {
+          if (!res) continue
+          const { item, buffer, fetchedContentType } = res
+          const hash = await computeHash16(buffer)
+          const ext = resolveAssetExtension(fetchedContentType, buffer, item.url)
+          const isShared = isSharedAsset({
+            contentType: fetchedContentType,
+            size: buffer.byteLength,
+            urlOrName: item.url,
+          })
+
+          if (isShared) {
+            const savedCasFilename = await saveSharedAsset(this.archiveDir, hash, ext, buffer)
+            const sourceCasPath = join(this.archiveDir, ".shared_assets", savedCasFilename)
+            const targetPath = join(stagingSharedDir, savedCasFilename)
+            await linkOrCopyAsset(sourceCasPath, targetPath)
+            newAssetsJsonEntries[item.url] = savedCasFilename
+
+            assetMap.set(item.url, `./shared_assets/${savedCasFilename}`)
+            assetMap.set(savedCasFilename, `./shared_assets/${savedCasFilename}`)
+            if (item.name) {
+              assetMap.set(item.name, `./shared_assets/${savedCasFilename}`)
+            }
+            if (savedCasFilename.endsWith(".css")) {
+              cssFilesToProcess.push({
+                path: targetPath,
+                sourceUrl: item.url,
+                isShared: true,
+              })
+            }
+          } else {
+            const filename = resolveDocAssetFilename(
+              item.name || item.url,
+              hash,
+              ext,
+              usedDocFilenames,
+            )
+            const targetPath = join(stagingAssetsDir, filename)
+            await writeFile(targetPath, buffer)
+
+            const relPath = `./assets/${filename}`
+            assetMap.set(item.url, relPath)
+            if (item.name) {
+              assetMap.set(item.name, relPath)
+            }
+            if (filename.endsWith(".css")) {
+              cssFilesToProcess.push({
+                path: targetPath,
+                sourceUrl: item.url,
+                isShared: false,
+              })
+            }
           }
         }
       }
@@ -463,9 +642,16 @@ export class IngestionService {
                 try {
                   const resp = await fetch(disc.resolvedUrl, { signal: AbortSignal.timeout(15000) })
                   if (resp.ok) {
-                    const buf = new Uint8Array(await resp.arrayBuffer())
-                    const h = await computeHash16(buf)
                     const mime = resp.headers.get("content-type") || undefined
+                    const maxBytes = resolveAssetMaxBytes(
+                      { contentType: mime, urlOrName: disc.resolvedUrl },
+                      settings,
+                    )
+                    const buf = await readResponseWithLimit(resp, maxBytes)
+                    if (!buf) {
+                      continue
+                    }
+                    const h = await computeHash16(buf)
                     const ext = resolveAssetExtension(mime, buf, disc.resolvedUrl)
                     const isShared = isSharedAsset({
                       contentType: mime,

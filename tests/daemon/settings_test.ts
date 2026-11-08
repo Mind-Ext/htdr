@@ -101,3 +101,13 @@ test("settings - isScriptWhitelisted correctly matches regex and default arxiv r
     isScriptWhitelisted("https://cdn.jsdelivr.net/npm/other/other.js", customWhitelist),
   ).toStrictEqual(false)
 })
+
+test("settings - parseSettings validates maxVideoSizeMb and maxAudioSizeMb", async () => {
+  const { parseSettings } = await import("../../src/shared/settings.ts")
+  const valid = parseSettings({ maxVideoSizeMb: 50, maxAudioSizeMb: 20 })
+  expect(valid.maxVideoSizeMb).toStrictEqual(50)
+  expect(valid.maxAudioSizeMb).toStrictEqual(20)
+
+  expect(() => parseSettings({ maxVideoSizeMb: -1 })).toThrow(/Video size limit/)
+  expect(() => parseSettings({ maxAudioSizeMb: 2048 })).toThrow(/Audio size limit/)
+})

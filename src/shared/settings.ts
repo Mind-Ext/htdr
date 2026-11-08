@@ -7,6 +7,11 @@ import {
   type ThemeMode,
 } from "../ui/tokens.ts"
 
+export const MAX_STYLESHEET_BYTES = 5 * 1024 * 1024 // 5 MB
+export const MAX_FONT_BYTES = 15 * 1024 * 1024 // 15 MB
+export const MAX_IMAGE_BYTES = 25 * 1024 * 1024 // 25 MB
+export const MAX_OTHER_ASSET_BYTES = 32 * 1024 * 1024 // 32 MB
+
 export const STYLE_MODES: HighlightMode[] = ["fill", "underline", "wavy", "fill-and-underline"]
 export interface AnnotationStyle {
   label: string
@@ -22,6 +27,8 @@ export interface Settings {
   defaultHighlightStyle: HighlightColor
   defaultAnnotationStyle: HighlightColor
   minimapVisible: boolean
+  maxVideoSizeMb: number
+  maxAudioSizeMb: number
   scriptWhitelist: string[]
   pruneSelectors: Record<string, string[]>
   [key: string]: unknown
@@ -44,6 +51,8 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultHighlightStyle: "yellow",
   defaultAnnotationStyle: "yellow",
   minimapVisible: true,
+  maxVideoSizeMb: 0,
+  maxAudioSizeMb: 0,
   scriptWhitelist: ["^https?://([^/]+\\.)?arxiv\\.org/.*\\.js"],
   pruneSelectors: {
     "*": [
@@ -102,6 +111,20 @@ export function parseSettings(value: unknown): Settings {
   if (!isValidThemeMode(result.theme)) throw new Error("Choose system, light, or dark theme.")
   if (typeof result.minimapVisible !== "boolean")
     throw new Error("Minimap visibility must be a boolean.")
+  if (
+    typeof result.maxVideoSizeMb !== "number" ||
+    !Number.isFinite(result.maxVideoSizeMb) ||
+    result.maxVideoSizeMb < 0 ||
+    result.maxVideoSizeMb > 1024
+  )
+    throw new Error("Video size limit must be between 0 and 1024 MB.")
+  if (
+    typeof result.maxAudioSizeMb !== "number" ||
+    !Number.isFinite(result.maxAudioSizeMb) ||
+    result.maxAudioSizeMb < 0 ||
+    result.maxAudioSizeMb > 1024
+  )
+    throw new Error("Audio size limit must be between 0 and 1024 MB.")
   for (const field of ["defaultHighlightStyle", "defaultAnnotationStyle"] as const) {
     if (!HIGHLIGHT_COLORS.includes(result[field])) throw new Error(`Invalid ${field}.`)
   }

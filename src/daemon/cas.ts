@@ -111,6 +111,11 @@ export function resolveAssetExtension(
     if (cleanMime.includes("jpeg") || cleanMime.includes("jpg")) return ".jpg"
     if (cleanMime.includes("webp")) return ".webp"
     if (cleanMime.includes("icon")) return ".ico"
+    if (cleanMime.includes("video/mp4")) return ".mp4"
+    if (cleanMime.includes("video/webm")) return ".webm"
+    if (cleanMime.includes("audio/mpeg") || cleanMime.includes("audio/mp3")) return ".mp3"
+    if (cleanMime.includes("audio/wav")) return ".wav"
+    if (cleanMime.includes("audio/ogg")) return ".ogg"
   }
 
   if (data) {
@@ -265,6 +270,7 @@ export async function findSharedAssetByHash(
   archiveDir: string,
   hash: string,
 ): Promise<string | null> {
+  if (!hash) return null
   const sharedDir = getSharedAssetsDir(archiveDir)
   try {
     const entries = await readdir(sharedDir, { withFileTypes: true })

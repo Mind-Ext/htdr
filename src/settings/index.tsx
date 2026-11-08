@@ -607,6 +607,7 @@ export function SettingsApp() {
           <nav class="sections" aria-label="Settings sections">
             <a href="#appearance">Appearance</a>
             <a href="#styles">Annotation styles</a>
+            <a href="#media">Media archival</a>
             <a href="#scripts">Script rules</a>
             <a href="#pruning">DOM pruning</a>
             <a href="#file">Settings file</a>
@@ -732,6 +733,47 @@ export function SettingsApp() {
                   </div>
                 )
               })}
+            </section>
+            <section id="media">
+              <h2>Media archival</h2>
+              <p>
+                Maximum file size for video and audio assets downloaded during capture. Set to 0 to
+                disable downloading and keep external links.
+              </p>
+              <div class="defaults">
+                <label class="field">
+                  Video limit (MB)
+                  <input
+                    type="number"
+                    min="0"
+                    max="1024"
+                    step="1"
+                    value={draft.maxVideoSizeMb}
+                    aria-label="Video limit (MB)"
+                    onInput={(e) => {
+                      const val = e.currentTarget.valueAsNumber
+                      change("maxVideoSizeMb", Number.isFinite(val) ? Math.max(0, val) : 0)
+                    }}
+                  />
+                  <span class="hint">0 to disable video download</span>
+                </label>
+                <label class="field">
+                  Audio limit (MB)
+                  <input
+                    type="number"
+                    min="0"
+                    max="1024"
+                    step="1"
+                    value={draft.maxAudioSizeMb}
+                    aria-label="Audio limit (MB)"
+                    onInput={(e) => {
+                      const val = e.currentTarget.valueAsNumber
+                      change("maxAudioSizeMb", Number.isFinite(val) ? Math.max(0, val) : 0)
+                    }}
+                  />
+                  <span class="hint">0 to disable audio download</span>
+                </label>
+              </div>
             </section>
             <section id="scripts">
               <h2>Third-party script rules</h2>

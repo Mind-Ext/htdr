@@ -7,7 +7,7 @@ import type {
   GMXmlHttpRequestOptions,
   GMXmlHttpRequestResponse,
 } from "../shared/ports.ts"
-import type { PreflightAssetManifestItem } from "../shared/types.ts"
+import type { AssetType, PreflightAssetManifestItem } from "../shared/types.ts"
 
 export type { GMXmlHttpRequestFunction, GMXmlHttpRequestOptions, GMXmlHttpRequestResponse }
 
@@ -19,7 +19,7 @@ export type GMRegisterMenuCommandFunction = (
 
 export interface DiscoveredAsset {
   url: string
-  type: "stylesheet" | "image" | "media" | "canvas" | "font" | "other"
+  type: AssetType
   contentType?: string
   buffer?: Uint8Array
   hash?: string
