@@ -3,6 +3,7 @@ archive/
 .shared_assets/
 
 # Temporary and build artifacts
+/.worktrees/
 *.tmp
 *.log
 htdr
