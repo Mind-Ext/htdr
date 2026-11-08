@@ -19,17 +19,17 @@ test("config - default constants and path resolution", () => {
   expect(DEFAULT_PORT).toStrictEqual(23742)
   expect(DEFAULT_HOST).toStrictEqual("127.0.0.1")
   expect(DOCUMENTS_DIR_NAME).toStrictEqual("documents")
-  expect(SHARED_ASSETS_DIR_NAME).toStrictEqual(".shared_assets")
+  expect(SHARED_ASSETS_DIR_NAME).toStrictEqual("shared_assets")
   expect(HTDR_DATA_JS_FILE).toStrictEqual("htdr-data.js")
   expect(INDEX_HTML_FILE).toStrictEqual("index.html")
 
   const archiveDir = "/test/library"
-  expect(getSharedAssetsDir(archiveDir)).toStrictEqual("/test/library/.shared_assets")
+  expect(getSharedAssetsDir(archiveDir)).toStrictEqual("/test/library/shared_assets")
   expect(getDocumentsDir(archiveDir)).toStrictEqual("/test/library/documents")
   expect(getDocumentDir(archiveDir, "arxiv_1234")).toStrictEqual(
     "/test/library/documents/arxiv_1234",
   )
-  expect(getAssetsJsonPath(archiveDir)).toStrictEqual("/test/library/assets.json")
+  expect(getAssetsJsonPath(archiveDir)).toStrictEqual("/test/library/shared_assets/assets.json")
 })
 
 test("config - MIME type mappings", () => {

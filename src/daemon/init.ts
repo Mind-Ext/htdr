@@ -111,7 +111,7 @@ export async function isLibraryInitialized(archiveDir: string): Promise<boolean>
     const [documents, settings, assets, reader] = await Promise.all([
       stat(join(resolved, DOCUMENTS_DIR_NAME)),
       stat(join(resolved, SETTINGS_JSON_FILE)),
-      stat(join(resolved, ASSETS_JSON_FILE)),
+      stat(getAssetsJsonPath(resolved)),
       stat(join(resolved, SHARED_ASSETS_DIR_NAME, HTDR_READER_BUNDLE_NAME)),
     ])
     return documents.isDirectory() && settings.isFile() && assets.isFile() && reader.isFile()
@@ -155,7 +155,7 @@ const WELCOME_ARTICLE_INNER_HTML = `<header class="paper-header">
 
 <section>
   <h2>3. Library Folder Layout</h2>
-  <p>Every archived paper lives in its own <code>documents/&lt;docId&gt;/</code> folder. The paper is captured in <code>index.html</code> and a companion <code>htdr-data.js</code> file stores metadata and annotations. Figures are stored in the <code>assets/</code> folder of each paper. Shared fonts and stylesheets are deduplicated in <code>.shared_assets/</code> and hardlinked into each folder to save disk space. Every paper remains 100% portable offline, which can be opened directly as a read-only HTML file without htdr running. You can simply zip the paper folder to share it. A root <code>AGENTS.md</code> file is included to help AI agents navigate and query your library.</p>
+  <p>Every archived paper lives in its own <code>documents/&lt;docId&gt;/</code> folder. The paper is captured in <code>index.html</code> and a companion <code>htdr-data.js</code> file stores metadata and annotations. Figures are stored in the <code>assets/</code> folder of each paper. Shared fonts and stylesheets are deduplicated in <code>shared_assets/</code> and hardlinked into each folder to save disk space. Every paper remains 100% portable offline, which can be opened directly as a read-only HTML file without htdr running. You can simply zip the paper folder to share it. A root <code>AGENTS.md</code> file is included to help AI agents navigate and query your library.</p>
 </section>`
 
 export const DEFAULT_LIBRARY_AGENTS_MD = `# htdr Library Guide for AI Agents
@@ -167,7 +167,7 @@ This is the library folder for \`htdr\`, a local-first tool for archiving and an
 - \`documents/<docId>/htdr-data.js\`: Paper metadata and W3C Web Annotations.
 - \`documents/<docId>/assets/\` & \`shared_assets/\`: Paper-specific figures/assets and hardlinked shared assets (stylesheets, fonts, and \`htdr-reader.js\`) so each paper folder is 100% self-contained.
 - \`settings.json\`: Library preferences and ingestion rules.
-- \`assets.json\` & \`.shared_assets/\`: SHA-256 content-addressed shared asset index and master deduplicated files (hardlinked into each \`documents/<docId>/shared_assets/\`).
+- \`shared_assets/\` & \`shared_assets/assets.json\`: Master deduplicated shared assets (hardlinked into each \`documents/<docId>/shared_assets/\`) and SHA-256 content-addressed shared asset index.
 
 ## Searching & Parsing \`htdr-data.js\`
 Each \`documents/<docId>/htdr-data.js\` file has \`window.__HTDR_DATA__ =\` on line 1, followed by pretty-printed JSON from line 2 onward:
@@ -378,9 +378,8 @@ async function fileExists(filePath: string): Promise<boolean> {
 /**
  * Idempotently initializes the htdr library directory structure and starter files:
  * - `documents/`
- * - `.shared_assets/` (with `htdr-reader.js`)
+ * - `shared_assets/` (with `htdr-reader.js` and `assets.json`)
  * - `settings.json` (if missing)
- * - `assets.json` (if missing)
  * - `AGENTS.md` (empty file if missing)
  * - `documents/htdr_welcome/` sample paper (if `documents/` is empty or `seedSample: true`)
  * - Saves `{ archiveDir }` pointer to `~/.config/htdr/config.json` (unless `saveGlobalPointer: false`)
@@ -399,7 +398,7 @@ export async function initializeLibrary(
   await ensureDir(docsDir)
   await ensureDir(sharedDir)
 
-  // 1. Ensure .shared_assets/htdr-reader.js exists
+  // 1. Ensure shared_assets/htdr-reader.js exists
   const readerExisted = await fileExists(join(sharedDir, HTDR_READER_BUNDLE_NAME))
   const masterReaderPath = await ensureSharedReaderBundle(targetDir, true)
   if (!readerExisted) {
@@ -422,11 +421,11 @@ export async function initializeLibrary(
     }
   }
 
-  // 3. assets.json (preserve if already exists)
+  // 3. shared_assets/assets.json (preserve if already exists)
   const assetsPath = getAssetsJsonPath(targetDir)
   if (!(await fileExists(assetsPath))) {
     await writeTextFileAtomic(assetsPath, "{}\n")
-    createdFiles.push(ASSETS_JSON_FILE)
+    createdFiles.push(`${SHARED_ASSETS_DIR_NAME}/${ASSETS_JSON_FILE}`)
   }
 
   // 4. AGENTS.md (populate starter guide if missing, preserve if already exists)

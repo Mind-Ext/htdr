@@ -22,21 +22,24 @@ test("initialization requires the complete typed core layout, without a new mark
   expect(await isLibraryInitialized(library)).toBe(false)
   await mkdir(join(library, "documents"))
   expect(await isLibraryInitialized(library)).toBe(false)
-  await writeFile(join(library, "assets.json"), "{}")
-  await mkdir(join(library, ".shared_assets"))
+  await mkdir(join(library, "shared_assets"))
+  await writeFile(join(library, "shared_assets", "assets.json"), "{}")
   expect(await isLibraryInitialized(library)).toBe(false)
-  await writeFile(join(library, ".shared_assets", "htdr-reader.js"), "// legacy reader")
+  await writeFile(join(library, "shared_assets", "htdr-reader.js"), "// legacy reader")
   expect(await isLibraryInitialized(library)).toBe(true)
   expect(await readdir(library)).not.toContain("AGENTS.md")
 
   // A directory in place of a required file is not a completed setup.
-  await rename(join(library, "assets.json"), join(library, "assets.saved"))
-  await mkdir(join(library, "assets.json"))
+  await rename(
+    join(library, "shared_assets", "assets.json"),
+    join(library, "shared_assets", "assets.saved"),
+  )
+  await mkdir(join(library, "shared_assets", "assets.json"))
   expect(await isLibraryInitialized(library)).toBe(false)
   await expect(initializeLibrary(library, setupOptions)).rejects.toThrow(
     "Library setup is incomplete",
   )
-  expect((await stat(join(library, "assets.json"))).isDirectory()).toBe(true)
+  expect((await stat(join(library, "shared_assets", "assets.json"))).isDirectory()).toBe(true)
 })
 
 test("server rejects every library endpoint consistently before setup, while setup and its assets remain usable", async () => {
@@ -58,7 +61,7 @@ test("server rejects every library endpoint consistently before setup, while set
     ["POST", "/api/settings/open"],
     ["POST", "/api/settings/test-regex"],
     ["GET", "/read/doc/"],
-    ["GET", "/.shared_assets/htdr-reader.js"],
+    ["GET", "/shared_assets/htdr-reader.js"],
   ]
   for (const [method, path] of endpoints) {
     const response = await app.request(path, { method })
@@ -131,7 +134,10 @@ test("server guard follows library switches and does not cache a previously init
   const health = (await (await app.request("/api/health")).json()) as { archiveDir: string }
   expect(health.archiveDir).toBe(next)
   expect((await app.request("/api/settings")).status).toBe(200)
-  await rename(join(next, "assets.json"), join(next, "assets.saved"))
+  await rename(
+    join(next, "shared_assets", "assets.json"),
+    join(next, "shared_assets", "assets.saved"),
+  )
   const blocked = await app.request("/api/settings")
   expect(blocked.status).toBe(409)
   expect(await blocked.json()).toEqual(requiredResponse)

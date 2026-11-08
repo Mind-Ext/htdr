@@ -78,11 +78,11 @@ test("init - initializeLibrary creates subfolders, AGENTS.md, settings.json, ass
     const settings = JSON.parse(settingsRaw) as { theme?: string }
     expect(settings.theme).toStrictEqual("system")
 
-    const assetsRaw = await readFile(join(targetLib, ASSETS_JSON_FILE), "utf8")
+    const assetsRaw = await readFile(join(targetLib, "shared_assets", ASSETS_JSON_FILE), "utf8")
     expect(JSON.parse(assetsRaw)).toStrictEqual({})
 
-    // 5. Verify .shared_assets/htdr-reader.js and sample paper shared_assets/htdr-reader.js
-    const masterReaderStat = await stat(join(targetLib, ".shared_assets", "htdr-reader.js"))
+    // 5. Verify shared_assets/htdr-reader.js and sample paper shared_assets/htdr-reader.js
+    const masterReaderStat = await stat(join(targetLib, "shared_assets", "htdr-reader.js"))
     expect(masterReaderStat.isFile()).toStrictEqual(true)
 
     const sampleDir = join(targetLib, "documents", WELCOME_DOC_ID)

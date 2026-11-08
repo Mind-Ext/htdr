@@ -16,8 +16,9 @@ import { parseCliArgs } from "../../src/daemon/main.ts"
 import { readAssetsJson, updateAssetsJson } from "../../src/daemon/cas.ts"
 import type { IngestionService } from "../../src/daemon/ingest_service.ts"
 
-test("storage_maintenance - isProtectedSharedAsset protects system bundles and dotfiles", () => {
+test("storage_maintenance - isProtectedSharedAsset protects system bundles, assets.json, and dotfiles", () => {
   expect(isProtectedSharedAsset("htdr-reader.js")).toStrictEqual(true)
+  expect(isProtectedSharedAsset("assets.json")).toStrictEqual(true)
   expect(isProtectedSharedAsset(".gitkeep")).toStrictEqual(true)
   expect(isProtectedSharedAsset(".DS_Store")).toStrictEqual(true)
   expect(isProtectedSharedAsset("e2fc714c4e01a067.css")).toStrictEqual(false)
@@ -55,9 +56,9 @@ test("storage_maintenance - validateLibraryDir validates library structure", asy
     await mkdir(join(validWithDocs, "documents"), { recursive: true })
     await expect(validateLibraryDir(validWithDocs)).resolves.toBeUndefined()
 
-    // 5. Directory with .shared_assets/ is valid
+    // 5. Directory with shared_assets/ is valid
     const validWithShared = join(tmpDir, "valid-shared")
-    await mkdir(join(validWithShared, ".shared_assets"), { recursive: true })
+    await mkdir(join(validWithShared, "shared_assets"), { recursive: true })
     await expect(validateLibraryDir(validWithShared)).resolves.toBeUndefined()
 
     // 6. Directory with settings.json is valid
@@ -73,7 +74,7 @@ test("storage_maintenance - validateLibraryDir validates library structure", asy
 test("storage_maintenance - collectStorageStats and pruneSharedAssets with dry-run and actual deletion", async () => {
   const tmpDir = await mkdtemp(join(tmpdir(), "htdr-prune-"))
   try {
-    const sharedDir = join(tmpDir, ".shared_assets")
+    const sharedDir = join(tmpDir, "shared_assets")
     const docsDir = join(tmpDir, "documents")
     await mkdir(sharedDir, { recursive: true })
     await mkdir(docsDir, { recursive: true })
@@ -170,7 +171,7 @@ test("storage_maintenance - collectStorageStats and pruneSharedAssets with dry-r
 test("storage_maintenance - documents/.staging_* and documents/.trash_* protect in-flight assets without inflating documentsCount", async () => {
   const tmpDir = await mkdtemp(join(tmpdir(), "htdr-prune-"))
   try {
-    const sharedDir = join(tmpDir, ".shared_assets")
+    const sharedDir = join(tmpDir, "shared_assets")
     const docsDir = join(tmpDir, "documents")
     await mkdir(sharedDir, { recursive: true })
     await mkdir(docsDir, { recursive: true })
@@ -213,7 +214,7 @@ test("storage_maintenance - documents/.staging_* and documents/.trash_* protect 
 test("storage_maintenance - gracePeriodMs protects newly written CAS blobs", async () => {
   const tmpDir = await mkdtemp(join(tmpdir(), "htdr-prune-"))
   try {
-    const sharedDir = join(tmpDir, ".shared_assets")
+    const sharedDir = join(tmpDir, "shared_assets")
     const docsDir = join(tmpDir, "documents")
     await mkdir(sharedDir, { recursive: true })
     await mkdir(docsDir, { recursive: true })
@@ -238,7 +239,7 @@ test("storage_maintenance - gracePeriodMs protects newly written CAS blobs", asy
 test("api - /api/prune origin verification, body validation, and ingest concurrency check", async () => {
   const tmpDir = await mkdtemp(join(tmpdir(), "htdr-prune-"))
   try {
-    const sharedDir = join(tmpDir, ".shared_assets")
+    const sharedDir = join(tmpDir, "shared_assets")
     const docsDir = join(tmpDir, "documents")
     await mkdir(sharedDir, { recursive: true })
     await mkdir(docsDir, { recursive: true })

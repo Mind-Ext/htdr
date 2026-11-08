@@ -1,6 +1,7 @@
 import { copyFile, link, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import {
+  ASSETS_JSON_FILE,
   getAssetsJsonPath,
   getSharedAssetsDir,
   HTDR_READER_BUNDLE_NAME,
@@ -141,7 +142,7 @@ export function resolveAssetExtension(
 /**
  * Asset classification heuristic governed by the Unified 8 KB Rule (PLAN_ingestion.md section 13).
  *
- * Shared Assets (.shared_assets/<16-hex-hash>.<ext>):
+ * Shared Assets (shared_assets/<16-hex-hash>.<ext>):
  *   - Stylesheets: text/css (.css) - always shared
  *   - WebFonts: font/*, application/font-*, etc. - always shared
  *   - Favicons & Emblems: rel contains icon or favicon name - always shared
@@ -263,7 +264,7 @@ export async function updateAssetsJson(
 }
 
 /**
- * Checks if a CAS asset with the given 16-hex hash exists in .shared_assets/.
+ * Checks if a CAS asset with the given 16-hex hash exists in shared_assets/.
  * Returns the matching filename (e.g. "e2fc714c4e01a067.css") or null.
  */
 export async function findSharedAssetByHash(
@@ -275,7 +276,12 @@ export async function findSharedAssetByHash(
   try {
     const entries = await readdir(sharedDir, { withFileTypes: true })
     for (const entry of entries) {
-      if (entry.isFile() && entry.name.startsWith(hash)) {
+      if (
+        entry.isFile() &&
+        entry.name !== ASSETS_JSON_FILE &&
+        entry.name !== HTDR_READER_BUNDLE_NAME &&
+        entry.name.startsWith(hash)
+      ) {
         return entry.name
       }
     }
@@ -286,7 +292,7 @@ export async function findSharedAssetByHash(
 }
 
 /**
- * Saves a shared asset buffer to .shared_assets/<hash><ext>.
+ * Saves a shared asset buffer to shared_assets/<hash><ext>.
  * Returns the saved filename.
  */
 export async function saveSharedAsset(
@@ -313,7 +319,7 @@ export async function saveSharedAsset(
 }
 
 /**
- * Ensures named static reader bundle exists at .shared_assets/htdr-reader.js.
+ * Ensures named static reader bundle exists at shared_assets/htdr-reader.js.
  * When forceRefresh is true (e.g. on daemon startup), writes the latest dist/htdr-reader.js
  * in-place only if content differs, preserving hardlink inodes across documents/<docId>/shared_assets/
  * without needlessly bumping mtimes when unchanged.

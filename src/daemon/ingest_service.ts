@@ -4,6 +4,7 @@ import {
   DEFAULT_HOST,
   DEFAULT_PORT,
   getDocumentsDir,
+  getSharedAssetsDir,
   HTDR_DATA_JS_FILE,
   INDEX_HTML_FILE,
 } from "./config.ts"
@@ -248,7 +249,7 @@ export class IngestionService {
   }
 
   /**
-   * Preflight check: scans .shared_assets/ and returns hashes not yet present.
+   * Preflight check: scans shared_assets/ and returns hashes not yet present.
    */
   async preflight(req: PreflightRequest): Promise<PreflightResponse> {
     const missingHashes: string[] = []
@@ -409,7 +410,7 @@ export class IngestionService {
           // Save to central CAS
           const savedCasFilename = await saveSharedAsset(this.archiveDir, hash, ext, blob.data)
           // Link into staging shared_assets
-          const sourceCasPath = join(this.archiveDir, ".shared_assets", savedCasFilename)
+          const sourceCasPath = join(getSharedAssetsDir(this.archiveDir), savedCasFilename)
           const targetPath = join(stagingSharedDir, savedCasFilename)
           await linkOrCopyAsset(sourceCasPath, targetPath)
 
@@ -470,7 +471,7 @@ export class IngestionService {
           ? await findSharedAssetByHash(this.archiveDir, item.hash)
           : null
         if (existingFilename) {
-          const sourceCasPath = join(this.archiveDir, ".shared_assets", existingFilename)
+          const sourceCasPath = join(getSharedAssetsDir(this.archiveDir), existingFilename)
           const targetPath = join(stagingSharedDir, existingFilename)
           await linkOrCopyAsset(sourceCasPath, targetPath)
           newAssetsJsonEntries[item.url] = existingFilename
@@ -553,7 +554,7 @@ export class IngestionService {
 
           if (isShared) {
             const savedCasFilename = await saveSharedAsset(this.archiveDir, hash, ext, buffer)
-            const sourceCasPath = join(this.archiveDir, ".shared_assets", savedCasFilename)
+            const sourceCasPath = join(getSharedAssetsDir(this.archiveDir), savedCasFilename)
             const targetPath = join(stagingSharedDir, savedCasFilename)
             await linkOrCopyAsset(sourceCasPath, targetPath)
             newAssetsJsonEntries[item.url] = savedCasFilename
@@ -615,7 +616,7 @@ export class IngestionService {
                 null
 
               if (casFilename) {
-                const sourcePath = join(this.archiveDir, ".shared_assets", casFilename)
+                const sourcePath = join(getSharedAssetsDir(this.archiveDir), casFilename)
                 try {
                   const fileStat = await stat(sourcePath)
                   if (fileStat.isFile()) {
@@ -661,7 +662,7 @@ export class IngestionService {
 
                     if (isShared) {
                       casFilename = await saveSharedAsset(this.archiveDir, h, ext, buf)
-                      const sourcePath = join(this.archiveDir, ".shared_assets", casFilename)
+                      const sourcePath = join(getSharedAssetsDir(this.archiveDir), casFilename)
                       const targetPath = join(stagingSharedDir, casFilename)
                       await linkOrCopyAsset(sourcePath, targetPath)
                       newAssetsJsonEntries[disc.resolvedUrl] = casFilename
@@ -718,7 +719,7 @@ export class IngestionService {
           })
 
           if (rewriteRes.modified) {
-            // Copy-on-Write: remove hardlink first so master CAS file in .shared_assets is not modified
+            // Copy-on-Write: remove hardlink first so master CAS file in shared_assets is not modified
             try {
               await rm(cssEntry.path)
             } catch {

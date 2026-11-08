@@ -24,7 +24,7 @@ test("ingest route - POST /api/preflight checks CAS presence", async () => {
     await initializeLibrary(tmpDir, { seedSample: false, saveGlobalPointer: false })
     const app = createApp({ archiveDir: tmpDir })
 
-    // 1. Create one existing asset in .shared_assets/
+    // 1. Create one existing asset in shared_assets/
     const existingContent = new TextEncoder().encode("/* existing css */")
     const existingHash = await computeHash16(existingContent)
     await saveSharedAsset(tmpDir, existingHash, ".css", existingContent)
@@ -121,8 +121,8 @@ test("ingest route - POST /api/ingest with JSON payload and CAS deduplication", 
     expect(htdrData.metadata.id).toStrictEqual("arxiv.org_html_2607.13639v1")
     expect(htdrData.annotations).toStrictEqual([])
 
-    // Shared assets: CSS is in .shared_assets and hardlinked to doc shared_assets
-    const sharedCasCss = join(tmpDir, ".shared_assets", `${cssHash}.css`)
+    // Shared assets: CSS is in shared_assets and hardlinked to doc shared_assets
+    const sharedCasCss = join(tmpDir, "shared_assets", `${cssHash}.css`)
     const docSharedCss = join(docDir, "shared_assets", `${cssHash}.css`)
     expect((await stat(sharedCasCss)).isFile()).toStrictEqual(true)
     expect((await stat(docSharedCss)).isFile()).toStrictEqual(true)
@@ -137,7 +137,7 @@ test("ingest route - POST /api/ingest with JSON payload and CAS deduplication", 
     expect((await stat(docFigure)).isFile()).toStrictEqual(true)
 
     // assets.json updated
-    const assetsJsonText = await readFile(join(tmpDir, "assets.json"), "utf8")
+    const assetsJsonText = await readFile(join(tmpDir, "shared_assets", "assets.json"), "utf8")
     const assetsJson = JSON.parse(assetsJsonText) as Record<string, string>
     expect(assetsJson["https://arxiv.org/style.css"]).toStrictEqual(`${cssHash}.css`)
   } finally {
@@ -480,7 +480,7 @@ test("ingest service - Step 3 end-to-end: asset URL rewriting, script neutraliza
       '<script src="./shared_assets/htdr-reader.js" data-htdr-injected="true"></script>',
     )
 
-    // 2. Check CSS Copy-on-Write (CoW) in staging/doc shared_assets vs master in .shared_assets
+    // 2. Check CSS Copy-on-Write (CoW) in staging/doc shared_assets vs master in shared_assets
     const docCssPath = join(docDir, "shared_assets", `${cssHash}.css`)
     const docCss = await readFile(docCssPath, "utf8")
 
@@ -489,8 +489,8 @@ test("ingest service - Step 3 end-to-end: asset URL rewriting, script neutraliza
     expect(docCss).toContain(`/* htdr-original: ${fontUrl} */`)
     expect(docCss).toContain(`/* [htdr-modified] original-source: ${cssUrl} */`)
 
-    // Master CAS in .shared_assets/ remains pristine (unmodified)!
-    const masterCasCssPath = join(tmpDir, ".shared_assets", `${cssHash}.css`)
+    // Master CAS in shared_assets/ remains pristine (unmodified)!
+    const masterCasCssPath = join(tmpDir, "shared_assets", `${cssHash}.css`)
     const masterCasCss = await readFile(masterCasCssPath, "utf8")
     expect(masterCasCss).toStrictEqual(rawCss)
   } finally {
@@ -503,7 +503,7 @@ test("ingest service - CSS subresource lookup reuses existing assets.json mappin
   try {
     const service = new IngestionService({ archiveDir: tmpDir })
 
-    // 1. Seed .shared_assets/ with an existing cached font and record in assets.json
+    // 1. Seed shared_assets/ with an existing cached font and record in assets.json
     const fontBytes = new TextEncoder().encode("cached font data woff2")
     const fontHash = await computeHash16(fontBytes)
     const fontFilename = await saveSharedAsset(tmpDir, fontHash, ".woff2", fontBytes)

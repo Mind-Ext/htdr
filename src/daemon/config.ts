@@ -12,7 +12,7 @@ export { DEFAULT_PORT, PORT_SCAN_RANGE, DEFAULT_HOST, DEFAULT_DAEMON_URL } from 
 /**
  * Standard archive layout constants
  */
-export const SHARED_ASSETS_DIR_NAME = ".shared_assets"
+export const SHARED_ASSETS_DIR_NAME = "shared_assets"
 export const DOCUMENTS_DIR_NAME = "documents"
 export const ASSETS_JSON_FILE = "assets.json"
 export const SETTINGS_JSON_FILE = "settings.json"
@@ -147,7 +147,7 @@ export function resolveDistDir(): string {
 }
 
 /**
- * Helper to get path to central shared assets directory (.shared_assets)
+ * Helper to get path to central shared assets directory (shared_assets)
  */
 export function getSharedAssetsDir(archiveDir: string): string {
   return join(archiveDir, SHARED_ASSETS_DIR_NAME)
@@ -174,10 +174,10 @@ export function getDocumentDir(archiveDir: string, docId: string): string {
 }
 
 /**
- * Helper to get path to assets.json
+ * Helper to get path to shared_assets/assets.json
  */
 export function getAssetsJsonPath(archiveDir: string): string {
-  return join(archiveDir, ASSETS_JSON_FILE)
+  return join(archiveDir, SHARED_ASSETS_DIR_NAME, ASSETS_JSON_FILE)
 }
 
 /**

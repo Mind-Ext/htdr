@@ -409,7 +409,7 @@ export function createApp(options?: {
     })
   })
 
-  // 10. Serve central shared assets (/.shared_assets/*)
+  // 10. Serve central shared assets (/shared_assets/*)
   app.get(`/${SHARED_ASSETS_DIR_NAME}/*`, async (c) => {
     const url = new URL(c.req.url)
     const subPath = url.pathname.replace(new RegExp(`^\\/${SHARED_ASSETS_DIR_NAME}\\/?`), "")
@@ -622,9 +622,9 @@ export async function startServer(options?: ServerOptions) {
   if (alreadyInitialized) {
     await readSettingsSnapshot(archiveDir, true)
     watchArchiveSettings(archiveDir)
-    // Ensure latest compiled dist/htdr-reader.js is synced to .shared_assets/htdr-reader.js on disk
+    // Ensure latest compiled dist/htdr-reader.js is synced to shared_assets/htdr-reader.js on disk
     ensureSharedReaderBundle(archiveDir, true).catch((err) => {
-      console.warn("[htdr] Could not refresh .shared_assets/htdr-reader.js:", err)
+      console.warn("[htdr] Could not refresh shared_assets/htdr-reader.js:", err)
     })
 
     cleanupStagingDirectories(archiveDir)

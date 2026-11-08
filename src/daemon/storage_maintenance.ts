@@ -57,14 +57,14 @@ export interface PruneResult {
 }
 
 /**
- * Checks whether an asset filename in .shared_assets/ is protected from pruning.
- * System bundles (e.g. htdr-reader.js) and hidden/dotfiles (.gitkeep, etc.) must never be deleted.
+ * Checks whether an asset filename in shared_assets/ is protected from pruning.
+ * System bundles (e.g. htdr-reader.js), assets.json, and hidden/dotfiles (.gitkeep, etc.) must never be deleted.
  */
 export function isProtectedSharedAsset(filename: string): boolean {
   if (filename.startsWith(".")) {
     return true
   }
-  if (filename === HTDR_READER_BUNDLE_NAME) {
+  if (filename === HTDR_READER_BUNDLE_NAME || filename === ASSETS_JSON_FILE) {
     return true
   }
   return false
@@ -95,7 +95,7 @@ export async function validateLibraryDir(archiveDir: string): Promise<void> {
     join(archiveDir, DOCUMENTS_DIR_NAME),
     join(archiveDir, SHARED_ASSETS_DIR_NAME),
     join(archiveDir, SETTINGS_JSON_FILE),
-    join(archiveDir, ASSETS_JSON_FILE),
+    getAssetsJsonPath(archiveDir),
   ]
 
   let foundSignature = false
@@ -111,7 +111,7 @@ export async function validateLibraryDir(archiveDir: string): Promise<void> {
 
   if (!foundSignature) {
     throw new LibraryValidationError(
-      `Directory '${archiveDir}' does not appear to be an htdr library (missing library markers: documents/ or .shared_assets/).`,
+      `Directory '${archiveDir}' does not appear to be an htdr library (missing library markers: documents/ or shared_assets/).`,
     )
   }
 }
@@ -194,7 +194,7 @@ export async function collectStorageStats(
     }
   }
 
-  // 2. Inspect .shared_assets/ to detect unreferenced blobs
+  // 2. Inspect shared_assets/ to detect unreferenced blobs
   let totalSharedAssetsCount = 0
   let totalSharedAssetsBytes = 0
   let unreferencedCount = 0
@@ -207,7 +207,7 @@ export async function collectStorageStats(
   try {
     const sharedEntries = await readdir(sharedAssetsDir, { withFileTypes: true })
     for (const entry of sharedEntries) {
-      if (entry.isFile()) {
+      if (entry.isFile() && entry.name !== ASSETS_JSON_FILE) {
         const filePath = join(sharedAssetsDir, entry.name)
         let fileSize = 0
         let mtimeMs = 0
@@ -284,7 +284,7 @@ export async function pruneAssetsJson(
 }
 
 /**
- * Prunes unreferenced CAS assets from .shared_assets/ and synchronizes assets.json.
+ * Prunes unreferenced CAS assets from shared_assets/ and synchronizes assets.json.
  * Supports dryRun mode to simulate and inspect reclaimable space without modifying disk.
  */
 export async function pruneSharedAssets(

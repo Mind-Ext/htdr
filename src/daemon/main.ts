@@ -20,7 +20,7 @@ USAGE:
 COMMANDS:
   serve [options]           Start local ingestion and reading daemon (default)
   init [options]            Open onboarding & setup page (/init) or bootstrap library
-  prune [options]           Purge unreferenced asset blobs from .shared_assets
+  prune [options]           Purge unreferenced asset blobs from shared_assets
   inject <path> [docId]     Inject annotation scripts into a document directory or HTML file
   help                      Show this help message
 

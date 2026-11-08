@@ -102,7 +102,7 @@ test("cas - saveSharedAsset, findSharedAssetByHash, and hardlinking", async () =
 
     // Hardlink/copy into document directory
     const targetDocShared = join(tmpDir, "documents", "doc1", "shared_assets", savedName)
-    const srcPath = join(tmpDir, ".shared_assets", savedName)
+    const srcPath = join(tmpDir, "shared_assets", savedName)
     const mode = await linkOrCopyAsset(srcPath, targetDocShared)
     expect(["link", "copy"].includes(mode)).toStrictEqual(true)
 
