@@ -17,44 +17,6 @@ export interface InitRouterDeps {
 export function createInitRouter(deps: InitRouterDeps): Hono {
   const router = new Hono()
 
-  // Restrict /api/init endpoints to same-origin / local requests to prevent CSRF and cross-origin drive-by attacks
-  router.use("*", async (c, next) => {
-    const secFetchSite = c.req.header("sec-fetch-site")
-    if (secFetchSite === "cross-site") {
-      return c.json({ ok: false, error: "Cross-origin requests to /api/init are forbidden." }, 403)
-    }
-
-    const origin = c.req.header("origin")
-    if (origin) {
-      let originUrl: URL
-      try {
-        originUrl = new URL(origin)
-      } catch {
-        return c.json({ ok: false, error: "Invalid Origin header." }, 403)
-      }
-
-      const reqHost = c.req.header("host")
-      const isLocalhost =
-        originUrl.hostname === "localhost" ||
-        originUrl.hostname === "127.0.0.1" ||
-        originUrl.hostname === "::1" ||
-        (reqHost && originUrl.host === reqHost)
-
-      if (!isLocalhost) {
-        return c.json(
-          { ok: false, error: "Cross-origin requests to /api/init are forbidden." },
-          403,
-        )
-      }
-    }
-
-    if (c.req.method === "OPTIONS") {
-      return c.body(null, 204)
-    }
-
-    await next()
-  })
-
   router.get("/status", async (c) => {
     const archiveDir = deps.getArchiveDir()
     const initialized = await isLibraryInitialized(archiveDir)

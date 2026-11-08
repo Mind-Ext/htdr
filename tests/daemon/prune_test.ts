@@ -277,6 +277,15 @@ test("api - /api/prune origin verification, body validation, and ingest concurre
       body: JSON.stringify({ confirm: true }),
     })
     expect(forbiddenRes.status).toStrictEqual(403)
+    expect(
+      (
+        await app.request("http://localhost/api/prune", {
+          method: "POST",
+          headers: { Origin: "http://127.0.0.1:23742", "Content-Type": "application/json" },
+          body: JSON.stringify({ confirm: true }),
+        })
+      ).status,
+    ).toBe(403)
 
     // 3. POST /api/prune rejects missing/invalid body
     const badBodyRes = await app.request("http://localhost/api/prune", {
@@ -319,7 +328,7 @@ test("api - /api/prune origin verification, body validation, and ingest concurre
     const realPost = await app.request("http://localhost/api/prune", {
       method: "POST",
       headers: {
-        Origin: "http://127.0.0.1:23742",
+        Origin: "http://localhost",
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ confirm: true }),

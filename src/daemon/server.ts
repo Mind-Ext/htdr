@@ -5,7 +5,7 @@ import { openSettingsInSystem } from "./fs_util.ts"
 import { readSettingsSnapshot, watchSettings } from "./settings.ts"
 import { serve } from "@hono/node-server"
 import { Hono } from "hono"
-import { cors } from "hono/cors"
+import { apiAccessPolicy, hostAccessPolicy } from "./api_access.ts"
 import { createReadStream, readdirSync, statSync } from "node:fs"
 import { readFile, stat } from "node:fs/promises"
 import { createServer } from "node:net"
@@ -183,7 +183,6 @@ async function serveStaticFromDir(rootDir: string, relSubPath: string): Promise<
       status: 200,
       headers: {
         "Content-Type": contentType,
-        "Access-Control-Allow-Origin": "*",
       },
     })
   } catch {
@@ -229,15 +228,10 @@ export function createApp(options?: {
     }
   }
 
-  // 1. Enable CORS for all routes
-  app.use(
-    "*",
-    cors({
-      origin: "*",
-      allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-      allowHeaders: ["Content-Type", "Authorization"],
-    }),
-  )
+  // Validate hosts on pages and assets too, so DNS rebinding cannot bypass the API boundary.
+  app.use("*", hostAccessPolicy(options?.host))
+  // Enforce the API browser boundary before setup guards and route handlers.
+  app.use("/api/*", apiAccessPolicy())
 
   const requireLibrary = requireInitializedLibrary(() => archiveDir)
   app.use(
@@ -403,7 +397,6 @@ export function createApp(options?: {
             status: 416,
             headers: {
               "Content-Range": `bytes */${total}`,
-              "Access-Control-Allow-Origin": "*",
             },
           })
         }
@@ -417,7 +410,6 @@ export function createApp(options?: {
             "Content-Range": `bytes ${start}-${end}/${total}`,
             "Content-Length": String(end - start + 1),
             "Accept-Ranges": "bytes",
-            "Access-Control-Allow-Origin": "*",
           },
         })
       }
@@ -429,7 +421,6 @@ export function createApp(options?: {
         "Content-Type": contentType,
         "Content-Length": String(total),
         "Accept-Ranges": "bytes",
-        "Access-Control-Allow-Origin": "*",
       },
     })
   })

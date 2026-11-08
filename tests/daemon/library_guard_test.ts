@@ -67,7 +67,12 @@ test("server rejects every library endpoint consistently before setup, while set
     const response = await app.request(path, { method })
     expect(response.status, path).toBe(409)
     expect(await response.json(), path).toEqual(requiredResponse)
-    expect(response.headers.get("access-control-allow-origin")).toBe("*")
+    expect(response.headers.get("access-control-allow-origin")).toBe(
+      (method === "POST" && ["/api/preflight", "/api/ingest"].includes(path)) ||
+        (method === "GET" && path === "/api/settings")
+        ? "*"
+        : null,
+    )
   }
   expect(openFolder).not.toHaveBeenCalled()
   for (const path of [

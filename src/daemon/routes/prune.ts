@@ -7,35 +7,6 @@ import {
 } from "../storage_maintenance.ts"
 import type { IngestionService } from "../ingest_service.ts"
 
-/**
- * Checks whether an incoming HTTP Origin header is trusted for mutating library operations.
- */
-function isTrustedOrigin(origin?: string): boolean {
-  if (!origin) {
-    // Non-browser requests (e.g. curl, node, CLI) have no Origin header
-    return true
-  }
-
-  try {
-    const parsed = new URL(origin)
-    const hostname = parsed.hostname.toLowerCase()
-    const protocol = parsed.protocol.toLowerCase()
-
-    if (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1") {
-      return true
-    }
-
-    if (protocol === "moz-extension:" || protocol === "chrome-extension:") {
-      return true
-    }
-  } catch {
-    // Malformed origin
-    return false
-  }
-
-  return false
-}
-
 export function createPruneRouter(
   getArchiveDir: () => string,
   getIngestService?: () => IngestionService,
@@ -66,11 +37,6 @@ export function createPruneRouter(
    * Requires explicit application/json confirmation body { confirm: true } or { dryRun: true }.
    */
   router.post("/", async (c) => {
-    const origin = c.req.header("origin")
-    if (!isTrustedOrigin(origin)) {
-      return c.json({ ok: false, error: "Cross-origin requests to /api/prune are forbidden" }, 403)
-    }
-
     // Check ingest concurrency
     const ingestService = getIngestService?.()
     if (ingestService?.hasInFlightIngestions()) {

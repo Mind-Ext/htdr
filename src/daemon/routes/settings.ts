@@ -15,14 +15,6 @@ export function createSettingsRouter(
   const router = new Hono()
   router.use("*", async (c, next) => {
     c.header("Cache-Control", "no-store")
-    if (c.req.method !== "GET") {
-      const origin = c.req.header("origin")
-      if (
-        c.req.header("sec-fetch-site") === "cross-site" ||
-        (origin && origin !== new URL(c.req.url).origin)
-      )
-        return c.json({ error: "Settings changes require a same-origin request." }, 403)
-    }
     await next()
   })
   router.get("/", async (c) => c.json(await readSettingsSnapshot(getArchiveDir())))

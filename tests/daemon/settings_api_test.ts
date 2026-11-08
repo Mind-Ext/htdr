@@ -1,3 +1,4 @@
+import { apiAccessPolicy } from "../../src/daemon/api_access.ts"
 import { Hono } from "hono"
 import { initializeLibrary } from "../../src/daemon/init.ts"
 import { requireInitializedLibrary } from "../../src/daemon/library_guard.ts"
@@ -20,6 +21,7 @@ async function setup(initialize = true) {
   if (initialize) await initializeLibrary(path, { seedSample: false, saveGlobalPointer: false })
   const openFile = vi.fn(async () => true)
   const app = new Hono()
+  app.use("*", apiAccessPolicy())
   app.use(
     "*",
     requireInitializedLibrary(() => path),
