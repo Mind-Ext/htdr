@@ -26,6 +26,7 @@ export function createInitRouter(deps: InitRouterDeps): Hono {
       status: "ok",
       version: VERSION,
       archiveDir,
+      libraryDir: archiveDir,
       initialized,
       sampleDocId: WELCOME_DOC_ID,
       sampleAvailable,
@@ -44,7 +45,11 @@ export function createInitRouter(deps: InitRouterDeps): Hono {
       }
 
       const rawDir =
-        typeof body.archiveDir === "string" ? body.archiveDir.trim() : deps.getArchiveDir()
+        typeof body.libraryDir === "string"
+          ? body.libraryDir.trim()
+          : typeof body.archiveDir === "string"
+            ? body.archiveDir.trim()
+            : deps.getArchiveDir()
       if (!rawDir) {
         return c.json({ ok: false, error: "Archive directory path cannot be empty." }, 400)
       }
@@ -74,6 +79,7 @@ export function createInitRouter(deps: InitRouterDeps): Hono {
       return c.json({
         ok: true,
         archiveDir: res.archiveDir,
+        libraryDir: res.archiveDir,
         initialized: res.initialized,
         createdFiles: res.createdFiles,
         sampleDocId: res.sampleDocId,
@@ -107,10 +113,13 @@ export function createInitRouter(deps: InitRouterDeps): Hono {
       )
     }
 
-    const archiveDir =
-      typeof body.archiveDir === "string" && body.archiveDir.trim().length > 0
-        ? resolve(expandTilde(body.archiveDir))
-        : deps.getArchiveDir()
+    const rawArchive =
+      typeof body.libraryDir === "string" && body.libraryDir.trim().length > 0
+        ? body.libraryDir
+        : typeof body.archiveDir === "string" && body.archiveDir.trim().length > 0
+          ? body.archiveDir
+          : undefined
+    const archiveDir = rawArchive ? resolve(expandTilde(rawArchive)) : deps.getArchiveDir()
 
     if (await isLibraryInitialized(archiveDir)) {
       const snapshot = await readSettingsSnapshot(archiveDir)
@@ -164,7 +173,9 @@ export function createInitRouter(deps: InitRouterDeps): Hono {
     let targetDir = deps.getArchiveDir()
     try {
       const body = await c.req.json<Record<string, unknown>>()
-      if (typeof body.archiveDir === "string" && body.archiveDir.trim().length > 0) {
+      if (typeof body.libraryDir === "string" && body.libraryDir.trim().length > 0) {
+        targetDir = resolve(expandTilde(body.libraryDir))
+      } else if (typeof body.archiveDir === "string" && body.archiveDir.trim().length > 0) {
         targetDir = resolve(expandTilde(body.archiveDir))
       }
     } catch {

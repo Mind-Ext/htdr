@@ -74,7 +74,7 @@ export function expandTilde(inputPath: string): string {
 
 /**
  * Resolves the user-level pointer config file (`~/.config/htdr/config.json`)
- * that stores the active `archiveDir` when customized via `/init`.
+ * that stores the active `libraryDir` when customized via `/init`.
  */
 export function getUserConfigPath(): string {
   const envConfigDir = process.env.HTDR_CONFIG_DIR
@@ -96,14 +96,14 @@ export function getUserConfigPath(): string {
 }
 
 /**
- * Resolves the default archive directory.
+ * Resolves the default library directory.
  * Priority:
- * 1. HTDR_ARCHIVE_DIR env var
- * 2. Saved archiveDir in ~/.config/htdr/config.json (when HTDR_CONFIG_DIR is set or outside unit tests)
+ * 1. HTDR_LIBRARY_DIR or HTDR_ARCHIVE_DIR env var
+ * 2. Saved libraryDir in ~/.config/htdr/config.json (when HTDR_CONFIG_DIR is set or outside unit tests)
  * 3. ~/htdr-library -> ./htdr-library fallback
  */
 export function getDefaultArchiveDir(): string {
-  const envDir = process.env.HTDR_ARCHIVE_DIR
+  const envDir = process.env.HTDR_LIBRARY_DIR ?? process.env.HTDR_ARCHIVE_DIR
   if (envDir && envDir.trim().length > 0) {
     return expandTilde(envDir)
   }
@@ -116,9 +116,9 @@ export function getDefaultArchiveDir(): string {
   if (!isTestEnv || hasExplicitConfigDir) {
     try {
       const raw = readFileSync(getUserConfigPath(), "utf8")
-      const parsed = JSON.parse(raw) as { archiveDir?: unknown }
-      if (typeof parsed.archiveDir === "string" && parsed.archiveDir.trim().length > 0) {
-        return expandTilde(parsed.archiveDir)
+      const parsed = JSON.parse(raw) as { libraryDir?: unknown }
+      if (typeof parsed.libraryDir === "string" && parsed.libraryDir.trim().length > 0) {
+        return expandTilde(parsed.libraryDir)
       }
     } catch {
       // ignore missing or unreadable user config
@@ -132,6 +132,8 @@ export function getDefaultArchiveDir(): string {
 
   return "./htdr-library"
 }
+
+export const getDefaultLibraryDir = getDefaultArchiveDir
 
 /**
  * Resolves the dist/ directory containing static client bundles (htdr-reader.js, htdr-connector.user.js).

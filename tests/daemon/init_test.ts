@@ -138,7 +138,7 @@ test("init - initializeLibrary creates subfolders, AGENTS.md, settings.json, ass
 
     // 7. Verify global pointer config saved to HTDR_CONFIG_DIR/config.json
     const userCfg = await readUserConfig()
-    expect(userCfg.archiveDir).toStrictEqual(targetLib)
+    expect(userCfg.libraryDir).toStrictEqual(targetLib)
     expect(getDefaultArchiveDir()).toStrictEqual(targetLib)
 
     // 8. Verify idempotency: custom edits to AGENTS.md and settings.json are preserved on re-init

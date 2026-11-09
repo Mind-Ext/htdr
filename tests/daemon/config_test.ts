@@ -40,14 +40,23 @@ test("config - MIME type mappings", () => {
 
 test("config - getDefaultArchiveDir respects env var", () => {
   const original = process.env.HTDR_ARCHIVE_DIR
+  const originalLib = process.env.HTDR_LIBRARY_DIR
   try {
     process.env.HTDR_ARCHIVE_DIR = "/custom/archive"
     expect(getDefaultArchiveDir()).toStrictEqual("/custom/archive")
+    // HTDR_LIBRARY_DIR takes precedence
+    process.env.HTDR_LIBRARY_DIR = "/custom/library"
+    expect(getDefaultArchiveDir()).toStrictEqual("/custom/library")
   } finally {
     if (original !== undefined) {
       process.env.HTDR_ARCHIVE_DIR = original
     } else {
       delete process.env.HTDR_ARCHIVE_DIR
+    }
+    if (originalLib !== undefined) {
+      process.env.HTDR_LIBRARY_DIR = originalLib
+    } else {
+      delete process.env.HTDR_LIBRARY_DIR
     }
   }
 })
@@ -62,6 +71,12 @@ test("cli - args parser defaults and flags", () => {
   expect(customArgs.command).toStrictEqual("serve")
   expect(customArgs.host).toStrictEqual("0.0.0.0")
   expect(customArgs.archiveDir).toStrictEqual("/tmp/test-archive")
+  expect(customArgs.libraryDir).toStrictEqual("/tmp/test-archive")
+
+  const libArgs = parseCliArgs(["serve", "--library-dir", "/tmp/test-lib"])
+  expect(libArgs.command).toStrictEqual("serve")
+  expect(libArgs.archiveDir).toStrictEqual("/tmp/test-lib")
+  expect(libArgs.libraryDir).toStrictEqual("/tmp/test-lib")
 
   const helpArgs = parseCliArgs(["--help"])
   expect(helpArgs.help).toStrictEqual(true)

@@ -45,7 +45,7 @@ import { DEFAULT_SETTINGS, loadSettings, readSettingsSnapshot, saveSettings } fr
 import { serializeHtdrData, writeTextFileAtomic } from "./storage.ts"
 
 export interface UserConfig {
-  archiveDir?: string
+  libraryDir?: string
 }
 
 export interface InitializeLibraryOptions {
@@ -80,9 +80,9 @@ export async function readUserConfig(): Promise<UserConfig> {
     const parsed = JSON.parse(raw) as Record<string, unknown>
     if (typeof parsed === "object" && parsed !== null) {
       return {
-        archiveDir:
-          typeof parsed.archiveDir === "string" && parsed.archiveDir.trim().length > 0
-            ? expandTilde(parsed.archiveDir)
+        libraryDir:
+          typeof parsed.libraryDir === "string" && parsed.libraryDir.trim().length > 0
+            ? expandTilde(parsed.libraryDir)
             : undefined,
       }
     }
@@ -478,7 +478,7 @@ export async function initializeLibrary(
   // 6. Save global pointer config (`~/.config/htdr/config.json`)
   if (options?.saveGlobalPointer !== false) {
     try {
-      await saveUserConfig({ archiveDir: targetDir })
+      await saveUserConfig({ libraryDir: targetDir })
     } catch {
       // ignore if config dir is read-only
     }

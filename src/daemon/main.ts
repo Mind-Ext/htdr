@@ -25,12 +25,13 @@ COMMANDS:
   help                      Show this help message
 
 OPTIONS:
-  -H, --host <string>      Host address to bind (default: ${DEFAULT_HOST})
-  -d, --archive-dir <path> Root archive directory (default: ~/htdr-library)
-  -y, --yes                Initialize library directory non-interactively and exit (init only)
-  -n, --dry-run            Simulate prune without deleting files (prune only)
-  -h, --help               Show help
-  -v, --version            Show version
+  -H, --host <string>        Host address to bind (default: ${DEFAULT_HOST})
+  -d, --library-dir <path>   Root library directory (default: ~/htdr-library)
+      --archive-dir <path>   Alias for --library-dir
+  -y, --yes                  Initialize library directory non-interactively and exit (init only)
+  -n, --dry-run              Simulate prune without deleting files (prune only)
+  -h, --help                 Show help
+  -v, --version              Show version
 `)
 }
 
@@ -41,7 +42,8 @@ export function parseCliArgs(rawArgs: string[]) {
     strict: false,
     options: {
       host: { type: "string", short: "H", default: DEFAULT_HOST },
-      "archive-dir": { type: "string", short: "d", default: getDefaultArchiveDir() },
+      "library-dir": { type: "string", default: undefined },
+      "archive-dir": { type: "string", short: "d", default: undefined },
       yes: { type: "boolean", short: "y", default: false },
       "dry-run": { type: "boolean", short: "n", default: false },
       help: { type: "boolean", short: "h", default: false },
@@ -55,7 +57,11 @@ export function parseCliArgs(rawArgs: string[]) {
 
   const hostStr = typeof values.host === "string" ? values.host : DEFAULT_HOST
   const rawArchiveDir =
-    typeof values["archive-dir"] === "string" ? values["archive-dir"] : getDefaultArchiveDir()
+    typeof values["library-dir"] === "string" && values["library-dir"].trim().length > 0
+      ? values["library-dir"]
+      : typeof values["archive-dir"] === "string" && values["archive-dir"].trim().length > 0
+        ? values["archive-dir"]
+        : getDefaultArchiveDir()
   const archiveDirStr = expandTilde(rawArchiveDir)
 
   return {
@@ -64,6 +70,7 @@ export function parseCliArgs(rawArgs: string[]) {
     extraArg,
     host: hostStr,
     archiveDir: archiveDirStr,
+    libraryDir: archiveDirStr,
     yes: Boolean(values.yes),
     dryRun: Boolean(values["dry-run"]),
     help: Boolean(values.help),

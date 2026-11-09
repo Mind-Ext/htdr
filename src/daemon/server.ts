@@ -269,7 +269,13 @@ export function createApp(options?: {
 
   // 2. Health check
   app.get("/api/health", (c) => {
-    return c.json({ status: "ok", service: "htdr", version: VERSION, archiveDir })
+    return c.json({
+      status: "ok",
+      service: "htdr",
+      version: VERSION,
+      archiveDir,
+      libraryDir: archiveDir,
+    })
   })
 
   // 3. Mount Onboarding / Init API (/api/init)

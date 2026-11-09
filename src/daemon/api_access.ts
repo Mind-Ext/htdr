@@ -90,6 +90,7 @@ export function apiAccessPolicy(): MiddlewareHandler {
       ) {
         const data = (await c.res.clone().json()) as Record<string, unknown>
         delete data.archiveDir
+        delete data.libraryDir
         delete data.path
         const headers = new Headers(c.res.headers)
         headers.delete("Content-Length")
