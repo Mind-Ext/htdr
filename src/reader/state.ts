@@ -61,12 +61,25 @@ export interface MinimapTick {
   quote: string
 }
 
+export interface OutlineNode {
+  id: string
+  level: 1 | 2 | 3
+  text: string
+  children: OutlineNode[]
+}
+
 // --- Reactive Signals Store ---
 
 export const DEFAULT_SIDEBAR_WIDTH = 300
 export const MIN_SIDEBAR_WIDTH = 200
 export const MAX_SIDEBAR_WIDTH = 600
 export const SIDEBAR_WIDTH_STORAGE_KEY = "htdr_sidebar_width"
+export const DEFAULT_OUTLINE_SIDEBAR_WIDTH = 200
+export const MIN_OUTLINE_SIDEBAR_WIDTH = 120
+export const MAX_OUTLINE_SIDEBAR_WIDTH = 320
+export const OUTLINE_SIDEBAR_WIDTH_STORAGE_KEY = "htdr_outline_sidebar_width"
+export const OUTLINE_SIDEBAR_OPEN_STORAGE_KEY = "htdr_outline_sidebar_open"
+export const OUTLINE_EXPANDED_STORAGE_PREFIX = "htdr_outline_expanded_"
 
 export function loadPersistedTheme(): ThemeMode {
   try {
@@ -133,6 +146,269 @@ export function setSidebarWidth(width: number): void {
   } catch {
     // ignore localStorage write errors
   }
+}
+
+export function clampOutlineSidebarWidth(width: number): number {
+  return Math.round(Math.max(MIN_OUTLINE_SIDEBAR_WIDTH, Math.min(MAX_OUTLINE_SIDEBAR_WIDTH, width)))
+}
+
+export function loadPersistedOutlineSidebarWidth(): number {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      const raw = window.localStorage.getItem(OUTLINE_SIDEBAR_WIDTH_STORAGE_KEY)
+      if (raw) {
+        const parsed = Number.parseInt(raw, 10)
+        if (!Number.isNaN(parsed)) {
+          return clampOutlineSidebarWidth(parsed)
+        }
+      }
+    }
+  } catch {
+    // ignore localStorage restrictions
+  }
+  return DEFAULT_OUTLINE_SIDEBAR_WIDTH
+}
+
+export function loadPersistedOutlineSidebarOpen(): boolean {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      const raw = window.localStorage.getItem(OUTLINE_SIDEBAR_OPEN_STORAGE_KEY)
+      if (raw === "true") return true
+      if (raw === "false") return false
+    }
+  } catch {
+    // ignore localStorage restrictions
+  }
+  return false
+}
+
+export function getOutlineExpandedStorageKey(docId: string | null): string | null {
+  if (!docId) return null
+  return `${OUTLINE_EXPANDED_STORAGE_PREFIX}${docId}`
+}
+
+export function loadPersistedOutlineExpandedIds(docId: string | null): string[] {
+  const key = getOutlineExpandedStorageKey(docId)
+  if (!key) return []
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      const raw = window.localStorage.getItem(key)
+      if (raw) {
+        const parsed = JSON.parse(raw) as unknown
+        if (Array.isArray(parsed)) {
+          return parsed.filter((id): id is string => typeof id === "string" && id.length > 0)
+        }
+      }
+    }
+  } catch {
+    // ignore localStorage restrictions or malformed JSON
+  }
+  return []
+}
+
+export const isOutlineSidebarOpen = signal<boolean>(false)
+export const outlineSidebarWidth = signal<number>(DEFAULT_OUTLINE_SIDEBAR_WIDTH)
+export const outlineTree = signal<OutlineNode[]>([])
+export const outlineExpandedIds = signal<string[]>([])
+export const outlineExpandedSet = computed(() => new Set(outlineExpandedIds.value))
+
+export function setOutlineSidebarOpen(open: boolean): void {
+  isOutlineSidebarOpen.value = open
+  if (
+    open &&
+    isSidebarOpen.value &&
+    typeof window !== "undefined" &&
+    window.innerWidth > 0 &&
+    outlineSidebarWidth.value + sidebarWidth.value + 48 > window.innerWidth
+  ) {
+    isSidebarOpen.value = false
+  }
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      window.localStorage.setItem(OUTLINE_SIDEBAR_OPEN_STORAGE_KEY, String(open))
+    }
+  } catch {
+    // ignore localStorage write errors
+  }
+}
+
+export function setOutlineSidebarWidth(width: number): void {
+  const clamped = clampOutlineSidebarWidth(width)
+  outlineSidebarWidth.value = clamped
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      window.localStorage.setItem(OUTLINE_SIDEBAR_WIDTH_STORAGE_KEY, String(clamped))
+    }
+  } catch {
+    // ignore localStorage write errors
+  }
+}
+
+export function setOutlineExpandedIds(
+  ids: string[],
+  docId: string | null = currentDocId.value,
+): void {
+  const unique = Array.from(new Set(ids))
+  outlineExpandedIds.value = unique
+  const key = getOutlineExpandedStorageKey(docId)
+  if (!key) return
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      window.localStorage.setItem(key, JSON.stringify(unique))
+    }
+  } catch {
+    // ignore localStorage write errors
+  }
+}
+
+export function toggleOutlineNodeExpanded(
+  nodeId: string,
+  docId: string | null = currentDocId.value,
+): void {
+  const current = outlineExpandedIds.value
+  if (current.includes(nodeId)) {
+    setOutlineExpandedIds(
+      current.filter((id) => id !== nodeId),
+      docId,
+    )
+  } else {
+    setOutlineExpandedIds([...current, nodeId], docId)
+  }
+}
+
+export function collectOutlineExpandableIds(
+  nodes: OutlineNode[],
+  acc: Set<string> = new Set(),
+): Set<string> {
+  for (const node of nodes) {
+    if (node.children.length > 0) {
+      acc.add(node.id)
+      collectOutlineExpandableIds(node.children, acc)
+    }
+  }
+  return acc
+}
+
+export function countOutlineNodes(nodes: OutlineNode[]): number {
+  let total = 0
+  for (const node of nodes) {
+    total += 1 + countOutlineNodes(node.children)
+  }
+  return total
+}
+
+export const outlineTotalCount = computed(() => countOutlineNodes(outlineTree.value))
+
+const outlineHeadingElements = new Map<string, HTMLElement>()
+
+export function getOutlineHeadingElement(id: string): HTMLElement | undefined {
+  return outlineHeadingElements.get(id)
+}
+
+/**
+ * Extracts clean human-readable label text from a heading element by stripping
+ * MathML `<annotation>`/`<annotation-xml>` duplicates and inline footnotes.
+ */
+export function extractHeadingLabelText(heading: HTMLElement): string {
+  const clone = heading.cloneNode(true) as HTMLElement
+  const removable = clone.querySelectorAll(
+    "annotation, annotation-xml, .ltx_note, .ltx_role_footnote, sup.ltx_note_mark, script, style",
+  )
+  for (const el of removable) {
+    el.remove()
+  }
+  const mathEls = clone.querySelectorAll("math[alttext]")
+  for (const mathEl of mathEls) {
+    const alt = mathEl.getAttribute("alttext")?.trim()
+    if (alt && !(mathEl.textContent ?? "").trim()) {
+      mathEl.textContent = alt
+    }
+  }
+  return (clone.textContent ?? "").replace(/\s+/g, " ").trim()
+}
+
+/**
+ * Parses `h1`, `h2`, and `h3` headings inside `container` into a hierarchical outline tree,
+ * assigning deterministic target IDs only to heading elements that have no ID and no parent section ID.
+ */
+export function parseDocumentOutline(container: ParentNode | null | undefined): OutlineNode[] {
+  outlineHeadingElements.clear()
+  if (!container || typeof container.querySelectorAll !== "function") {
+    return []
+  }
+
+  const headings = Array.from(container.querySelectorAll<HTMLElement>("h1, h2, h3"))
+  const root: OutlineNode[] = []
+  const stack: OutlineNode[] = []
+  const usedIds = new Set<string>()
+  const doc =
+    (container as Node).ownerDocument ?? (typeof document !== "undefined" ? document : null)
+
+  let fallbackIndex = 0
+  for (const heading of headings) {
+    if (heading.closest("#htdr-root, [data-htdr-injected]")) {
+      continue
+    }
+
+    const rawText = extractHeadingLabelText(heading)
+    if (!rawText) {
+      continue
+    }
+
+    const tag = heading.tagName.toLowerCase()
+    const level: 1 | 2 | 3 = tag === "h1" ? 1 : tag === "h2" ? 2 : 3
+
+    const ownId = heading.id.trim()
+    let targetId = ownId
+    let usedParentSectionId = false
+    if (!targetId) {
+      const parentSection = heading.parentElement
+      if (
+        parentSection &&
+        parentSection.id.trim() &&
+        /^(section|article|div)$/i.test(parentSection.tagName) &&
+        parentSection.firstElementChild === heading &&
+        !usedIds.has(parentSection.id.trim())
+      ) {
+        targetId = parentSection.id.trim()
+        usedParentSectionId = true
+      }
+    }
+
+    if (!targetId || usedIds.has(targetId)) {
+      do {
+        fallbackIndex += 1
+        targetId = `htdr-heading-${fallbackIndex}`
+      } while (usedIds.has(targetId) || (doc && doc.getElementById(targetId)))
+      if (!ownId && !usedParentSectionId) {
+        heading.id = targetId
+      }
+    }
+
+    usedIds.add(targetId)
+    outlineHeadingElements.set(targetId, heading)
+
+    const node: OutlineNode = {
+      id: targetId,
+      level,
+      text: rawText,
+      children: [],
+    }
+
+    while (stack.length > 0 && stack[stack.length - 1].level >= level) {
+      stack.pop()
+    }
+
+    if (stack.length === 0) {
+      root.push(node)
+    } else {
+      stack[stack.length - 1].children.push(node)
+    }
+
+    stack.push(node)
+  }
+
+  return root
 }
 
 export const isBannerCollapsed = signal<boolean>(false)

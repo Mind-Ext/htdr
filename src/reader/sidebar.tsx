@@ -1,8 +1,10 @@
 import { useState } from "preact/hooks"
 import type { W3CAnnotation } from "../shared/types.ts"
 import {
+  ChevronLeftIcon,
   ChevronRightIcon,
   CopyIcon,
+  ListIcon,
   NotebookIcon,
   PencilIcon,
   SettingsIcon,
@@ -15,18 +17,28 @@ import {
   extractQuoteText,
   filteredAnnotations,
   formatAnnotationMarkdown,
-  readerPalette,
-  readerSettings,
-  type HighlightColor,
+  isOutlineSidebarOpen,
   isReadOnlyMode,
   isSidebarOpen,
+  MAX_OUTLINE_SIDEBAR_WIDTH,
   MAX_SIDEBAR_WIDTH,
+  MIN_OUTLINE_SIDEBAR_WIDTH,
   MIN_SIDEBAR_WIDTH,
   minimapRightOffset,
   minimapTicks,
+  outlineExpandedSet,
+  type OutlineNode,
+  outlineSidebarWidth,
+  outlineTree,
+  readerPalette,
+  readerSettings,
   searchQuery,
+  setOutlineSidebarOpen,
+  setOutlineSidebarWidth,
   setSidebarWidth,
   sidebarWidth,
+  toggleOutlineNodeExpanded,
+  type HighlightColor,
 } from "./state.ts"
 
 export interface SidebarLayerProps {
@@ -67,7 +79,17 @@ export function StickyNoteToggle({ isResizing = false }: { isResizing?: boolean 
       aria-expanded={open}
       aria-controls="htdr-sidebar-drawer"
       onClick={() => {
-        isSidebarOpen.value = !isSidebarOpen.value
+        const nextOpen = !isSidebarOpen.value
+        isSidebarOpen.value = nextOpen
+        if (
+          nextOpen &&
+          isOutlineSidebarOpen.value &&
+          typeof window !== "undefined" &&
+          window.innerWidth > 0 &&
+          outlineSidebarWidth.value + sidebarWidth.value + 48 > window.innerWidth
+        ) {
+          setOutlineSidebarOpen(false)
+        }
       }}
     >
       <NotebookIcon />
@@ -412,6 +434,199 @@ export function SidebarLayer({
             ))
           )}
         </div>
+      </aside>
+    </>
+  )
+}
+
+export interface OutlineSidebarLayerProps {
+  onJumpToHeading: (headingId: string) => void
+}
+
+export function OutlineToggle({ isResizing = false }: { isResizing?: boolean }) {
+  const hasOutline = outlineTree.value.length > 0
+  const open = isOutlineSidebarOpen.value
+  const width = outlineSidebarWidth.value
+
+  if (!hasOutline) return null
+
+  return (
+    <button
+      id="htdr-outline-toggle"
+      type="button"
+      class={`htdr-sticky-toggle htdr-outline-toggle ${open ? "open" : ""} ${isResizing ? "resizing" : ""}`}
+      style={open ? { left: `min(${width + 4}px, calc(92vw + 4px))` } : undefined}
+      title={open ? "Collapse outline sidebar" : "Open outline sidebar"}
+      aria-label="Toggle outline sidebar"
+      aria-expanded={open}
+      aria-controls="htdr-outline-drawer"
+      onClick={() => {
+        setOutlineSidebarOpen(!isOutlineSidebarOpen.value)
+      }}
+    >
+      <ListIcon />
+    </button>
+  )
+}
+
+interface OutlineTreeItemProps {
+  node: OutlineNode
+  depth: number
+  expandedSet: Set<string>
+  onJumpToHeading: (headingId: string) => void
+}
+
+function OutlineTreeItem({ node, depth, expandedSet, onJumpToHeading }: OutlineTreeItemProps) {
+  const hasChildren = node.children.length > 0
+  const isExpanded = hasChildren && expandedSet.has(node.id)
+
+  return (
+    <li class="htdr-outline-item" data-level={node.level}>
+      <div class="htdr-outline-row" style={{ paddingLeft: `${depth * 14 + 4}px` }}>
+        {hasChildren ? (
+          <button
+            type="button"
+            class={`htdr-outline-chevron ${isExpanded ? "expanded" : ""}`}
+            aria-label={isExpanded ? `Collapse ${node.text}` : `Expand ${node.text}`}
+            aria-expanded={isExpanded}
+            title={isExpanded ? "Collapse subsections" : "Expand subsections"}
+            onClick={(e) => {
+              e.stopPropagation()
+              toggleOutlineNodeExpanded(node.id)
+            }}
+          >
+            <ChevronRightIcon size={13} />
+          </button>
+        ) : (
+          <span class="htdr-outline-chevron-spacer" aria-hidden="true" />
+        )}
+        <button
+          type="button"
+          class={`htdr-outline-link htdr-outline-level-${node.level}`}
+          title={node.text}
+          onClick={() => onJumpToHeading(node.id)}
+        >
+          {node.text}
+        </button>
+      </div>
+      {isExpanded && (
+        <ul class="htdr-outline-sublist">
+          {node.children.map((child) => (
+            <OutlineTreeItem
+              key={child.id}
+              node={child}
+              depth={depth + 1}
+              expandedSet={expandedSet}
+              onJumpToHeading={onJumpToHeading}
+            />
+          ))}
+        </ul>
+      )}
+    </li>
+  )
+}
+
+export function OutlineSidebarLayer({ onJumpToHeading }: OutlineSidebarLayerProps) {
+  const open = isOutlineSidebarOpen.value
+  const tree = outlineTree.value
+  const width = outlineSidebarWidth.value
+  const expandedSet = outlineExpandedSet.value
+  const [isResizing, setIsResizing] = useState(false)
+
+  const handleResizeStart = (e: PointerEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setIsResizing(true)
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const maxAllowed = Math.min(MAX_OUTLINE_SIDEBAR_WIDTH, window.innerWidth - 48)
+      const nextWidth = Math.max(MIN_OUTLINE_SIDEBAR_WIDTH, Math.min(maxAllowed, moveEvent.clientX))
+      setOutlineSidebarWidth(nextWidth)
+    }
+
+    const onPointerUp = () => {
+      setIsResizing(false)
+      window.removeEventListener("pointermove", onPointerMove)
+      window.removeEventListener("pointerup", onPointerUp)
+    }
+
+    window.addEventListener("pointermove", onPointerMove)
+    window.addEventListener("pointerup", onPointerUp)
+  }
+
+  const handleResizerKeyDown = (e: KeyboardEvent) => {
+    const step = e.shiftKey ? 40 : 16
+    if (e.key === "ArrowRight") {
+      e.preventDefault()
+      setOutlineSidebarWidth(width + step)
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault()
+      setOutlineSidebarWidth(width - step)
+    }
+  }
+
+  return (
+    <>
+      <OutlineToggle isResizing={isResizing} />
+      <aside
+        id="htdr-outline-drawer"
+        class={`htdr-sidebar-drawer htdr-outline-drawer ${open ? "open" : ""} ${isResizing ? "resizing" : ""}`}
+        style={{ width: `${width}px` }}
+        aria-label="Outline sidebar"
+        aria-hidden={!open}
+        inert={!open}
+      >
+        <div
+          id="htdr-outline-resizer"
+          class={`htdr-sidebar-resizer htdr-outline-resizer ${isResizing ? "active" : ""}`}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize outline sidebar"
+          aria-valuenow={width}
+          aria-valuemin={MIN_OUTLINE_SIDEBAR_WIDTH}
+          aria-valuemax={MAX_OUTLINE_SIDEBAR_WIDTH}
+          tabIndex={open ? 0 : -1}
+          title="Drag or use Left/Right arrows to resize outline sidebar"
+          onPointerDown={handleResizeStart}
+          onKeyDown={handleResizerKeyDown}
+        />
+        <div class="htdr-sidebar-header">
+          <div class="htdr-sidebar-title-row">
+            <span class="htdr-sidebar-title">Outline</span>
+            <div class="htdr-sidebar-header-controls">
+              <button
+                id="htdr-outline-collapse"
+                type="button"
+                class="htdr-icon-btn"
+                title="Collapse outline sidebar"
+                aria-label="Collapse outline sidebar"
+                onClick={() => {
+                  setOutlineSidebarOpen(false)
+                }}
+              >
+                <ChevronLeftIcon />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <nav class="htdr-sidebar-list htdr-outline-nav" aria-label="Document outline">
+          {tree.length === 0 ? (
+            <div class="htdr-sidebar-empty">No headings found in this paper.</div>
+          ) : (
+            <ul class="htdr-outline-tree">
+              {tree.map((node) => (
+                <OutlineTreeItem
+                  key={node.id}
+                  node={node}
+                  depth={0}
+                  expandedSet={expandedSet}
+                  onJumpToHeading={onJumpToHeading}
+                />
+              ))}
+            </ul>
+          )}
+        </nav>
       </aside>
     </>
   )

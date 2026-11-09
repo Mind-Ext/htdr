@@ -211,6 +211,7 @@ export const DESIGN_TOKENS_CSS = `
   --htdr-shadow-sm: 0 2px 8px rgba(36, 32, 30, 0.1), 0 1px 2px rgba(36, 32, 30, 0.06);
   --htdr-shadow-md: 0 8px 24px rgba(36, 32, 30, 0.14), 0 2px 6px rgba(36, 32, 30, 0.08);
   --htdr-shadow-drawer: -2px 0 12px rgba(36, 32, 30, 0.1);
+  --htdr-shadow-drawer-left: 2px 0 12px rgba(36, 32, 30, 0.1);
 
   /* Text Hierarchy (WCAG AA >= 4.5:1 verified against surfaces) */
   --htdr-text-primary: var(--htdr-taupe-900);
@@ -245,6 +246,7 @@ export const DESIGN_TOKENS_CSS = `
     --htdr-shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.32);
     --htdr-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.42);
     --htdr-shadow-drawer: -2px 0 12px rgba(0, 0, 0, 0.28);
+    --htdr-shadow-drawer-left: 2px 0 12px rgba(0, 0, 0, 0.28);
 
     --htdr-text-primary: #f3f0ee;
     --htdr-text-muted: var(--htdr-taupe-450);
@@ -277,6 +279,7 @@ export const DESIGN_TOKENS_CSS = `
   --htdr-shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.32);
   --htdr-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.42);
   --htdr-shadow-drawer: -2px 0 12px rgba(0, 0, 0, 0.28);
+  --htdr-shadow-drawer-left: 2px 0 12px rgba(0, 0, 0, 0.28);
 
   --htdr-text-primary: #f3f0ee;
   --htdr-text-muted: var(--htdr-taupe-450);

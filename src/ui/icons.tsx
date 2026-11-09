@@ -149,6 +149,49 @@ export function ChevronRightIcon({ color = "currentColor", size = 15, class: cls
   )
 }
 
+export function ChevronLeftIcon({ color = "currentColor", size = 15, class: cls }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={color}
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+      class={cls}
+    >
+      <path d="m15 18-6-6 6-6" />
+    </svg>
+  )
+}
+
+export function ListIcon({ color = "currentColor", size = 15, class: cls }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={color}
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+      class={cls}
+    >
+      <path d="M3 12h.01" />
+      <path d="M3 18h.01" />
+      <path d="M3 6h.01" />
+      <path d="M8 12h13" />
+      <path d="M8 18h13" />
+      <path d="M8 6h13" />
+    </svg>
+  )
+}
+
 export function NotebookIcon({ color = "currentColor", size = 15, class: cls }: IconProps) {
   return (
     <svg

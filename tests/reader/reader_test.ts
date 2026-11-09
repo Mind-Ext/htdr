@@ -27,16 +27,29 @@ import {
   highlightStyleConfig,
   isBannerCollapsed,
   isDaemonOnline,
+  isOutlineSidebarOpen,
   isReadOnlyMode,
   isSidebarOpen,
+  loadPersistedOutlineExpandedIds,
+  loadPersistedOutlineSidebarOpen,
+  loadPersistedOutlineSidebarWidth,
   loadPersistedSidebarWidth,
   minimapRightOffset,
   minimapTicks,
+  outlineExpandedIds,
+  outlineSidebarWidth,
+  outlineTotalCount,
+  outlineTree,
   OVERLAY_SCROLLBAR_SAFE_OFFSET,
+  parseDocumentOutline,
   resolveMinimapScrollbarOffset,
   searchQuery,
+  setOutlineExpandedIds,
+  setOutlineSidebarOpen,
+  setOutlineSidebarWidth,
   setSidebarWidth,
   sidebarWidth,
+  toggleOutlineNodeExpanded,
 } from "../../src/reader/state.ts"
 import { initReader, READER_VERSION } from "../../src/reader/index.tsx"
 import { formatBannerDate } from "../../src/reader/banner.tsx"
@@ -68,6 +81,10 @@ beforeEach(() => {
   activeSelection.value = null
   isSidebarOpen.value = false
   sidebarWidth.value = 300
+  isOutlineSidebarOpen.value = false
+  outlineSidebarWidth.value = 200
+  outlineTree.value = []
+  outlineExpandedIds.value = []
   isBannerCollapsed.value = false
   isReadOnlyMode.value = false
   isDaemonOnline.value = null
@@ -653,4 +670,322 @@ test("minimap - resolveMinimapScrollbarOffset returns 0 for classic scrollbars a
       { documentElement: { clientWidth: 0 } } as unknown as Document,
     ),
   ).toStrictEqual(OVERLAY_SCROLLBAR_SAFE_OFFSET)
+})
+
+test("outline - parseDocumentOutline builds h1-h3 hierarchy, assigns fallback ids, and ignores empty/injected headings", () => {
+  document.body.innerHTML = `
+    <article>
+      <div id="htdr-root" data-htdr-injected="true"><h1>Injected Header</h1></div>
+      <h1 id="title-main">Paper Title</h1>
+      <section id="sec-intro">
+        <h2>1. Introduction</h2>
+        <h3>1.1 Background</h3>
+        <h3>   </h3>
+      </section>
+      <h2>2. Methods</h2>
+      <h3>2.1 Architecture</h3>
+      <h1>Appendix</h1>
+      <h3>A.1 Proofs</h3>
+    </article>
+  `
+
+  const article = document.querySelector("article")!
+  const tree = parseDocumentOutline(article)
+
+  expect(tree.length).toStrictEqual(2)
+  expect(tree[0].id).toStrictEqual("title-main")
+  expect(tree[0].level).toStrictEqual(1)
+  expect(tree[0].text).toStrictEqual("Paper Title")
+  expect(tree[0].children.length).toStrictEqual(2)
+
+  // First h2 inherits parent <section id="sec-intro"> when heading itself has no id
+  expect(tree[0].children[0].id).toStrictEqual("sec-intro")
+  expect(tree[0].children[0].level).toStrictEqual(2)
+  expect(tree[0].children[0].text).toStrictEqual("1. Introduction")
+  expect(tree[0].children[0].children.length).toStrictEqual(1)
+  expect(tree[0].children[0].children[0].id).toStrictEqual("htdr-heading-1")
+  expect(tree[0].children[0].children[0].level).toStrictEqual(3)
+  expect(tree[0].children[0].children[0].text).toStrictEqual("1.1 Background")
+
+  // Second h2 gets generated id on the element itself
+  expect(tree[0].children[1].id).toStrictEqual("htdr-heading-2")
+  expect(tree[0].children[1].text).toStrictEqual("2. Methods")
+  expect(tree[0].children[1].children.length).toStrictEqual(1)
+  expect(tree[0].children[1].children[0].id).toStrictEqual("htdr-heading-3")
+  expect(tree[0].children[1].children[0].text).toStrictEqual("2.1 Architecture")
+
+  // Second h1 with direct h3 child
+  expect(tree[1].id).toStrictEqual("htdr-heading-4")
+  expect(tree[1].level).toStrictEqual(1)
+  expect(tree[1].text).toStrictEqual("Appendix")
+  expect(tree[1].children.length).toStrictEqual(1)
+  expect(tree[1].children[0].id).toStrictEqual("htdr-heading-5")
+  expect(tree[1].children[0].level).toStrictEqual(3)
+  expect(tree[1].children[0].text).toStrictEqual("A.1 Proofs")
+})
+
+test("outline - persistence of sidebar open, width, and per-document expanded node IDs", () => {
+  const mockStore = new Map<string, string>()
+  Object.defineProperty(window, "localStorage", {
+    value: {
+      getItem: (k: string) => mockStore.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        mockStore.set(k, v)
+      },
+    },
+    configurable: true,
+    writable: true,
+  })
+
+  expect(loadPersistedOutlineSidebarOpen()).toStrictEqual(false)
+  setOutlineSidebarOpen(true)
+  expect(isOutlineSidebarOpen.value).toStrictEqual(true)
+  expect(loadPersistedOutlineSidebarOpen()).toStrictEqual(true)
+
+  expect(loadPersistedOutlineSidebarWidth()).toStrictEqual(200)
+  setOutlineSidebarWidth(260)
+  expect(outlineSidebarWidth.value).toStrictEqual(260)
+  expect(loadPersistedOutlineSidebarWidth()).toStrictEqual(260)
+  setOutlineSidebarWidth(80)
+  expect(outlineSidebarWidth.value).toStrictEqual(120)
+  setOutlineSidebarWidth(500)
+  expect(outlineSidebarWidth.value).toStrictEqual(320)
+
+  currentDocId.value = "doc_alpha"
+  expect(loadPersistedOutlineExpandedIds("doc_alpha")).toStrictEqual([])
+  toggleOutlineNodeExpanded("h1-main")
+  expect(outlineExpandedIds.value).toStrictEqual(["h1-main"])
+  expect(loadPersistedOutlineExpandedIds("doc_alpha")).toStrictEqual(["h1-main"])
+  expect(loadPersistedOutlineExpandedIds("doc_beta")).toStrictEqual([])
+
+  setOutlineExpandedIds(["h1-main", "h2-methods"], "doc_alpha")
+  expect(loadPersistedOutlineExpandedIds("doc_alpha")).toStrictEqual(["h1-main", "h2-methods"])
+  toggleOutlineNodeExpanded("h1-main", "doc_alpha")
+  expect(loadPersistedOutlineExpandedIds("doc_alpha")).toStrictEqual(["h2-methods"])
+})
+
+test("outline - left sidebar renders h1 by default, expands sub-levels via chevron, and scrolls on heading click", async () => {
+  const mockStore = new Map<string, string>()
+  Object.defineProperty(window, "localStorage", {
+    value: {
+      getItem: (k: string) => mockStore.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        mockStore.set(k, v)
+      },
+    },
+    configurable: true,
+    writable: true,
+  })
+
+  Object.defineProperty(window, "location", {
+    value: {
+      protocol: "file:",
+      pathname: "/archive/documents/arxiv_outline_test/index.html",
+      href: "file:///archive/documents/arxiv_outline_test/index.html",
+      port: "",
+      hostname: "",
+    },
+    configurable: true,
+    writable: true,
+  })
+
+  window.__HTDR_DATA__ = {
+    metadata: {
+      id: "arxiv_outline_test",
+      title: "Outline Test Paper",
+    },
+    annotations: [],
+  }
+
+  document.body.innerHTML = `
+    <article>
+      <h1 id="h1-paper">Attention Is All You Need</h1>
+      <h2 id="h2-intro">1 Introduction</h2>
+      <h3 id="h3-sub">1.1 Background</h3>
+      <h2 id="h2-model">2 Model Architecture</h2>
+    </article>
+  `
+
+  await initReader()
+
+  expect(outlineTotalCount.value).toStrictEqual(4)
+  const shadowRoot = document.getElementById("htdr-root")!.shadowRoot!
+  const outlineToggle = shadowRoot.getElementById("htdr-outline-toggle") as HTMLButtonElement | null
+  const outlineDrawer = shadowRoot.getElementById("htdr-outline-drawer")
+  expect(outlineToggle).not.toBeNull()
+  expect(outlineDrawer).not.toBeNull()
+  expect(outlineToggle?.getAttribute("aria-expanded")).toStrictEqual("false")
+  expect(outlineDrawer?.hasAttribute("inert")).toStrictEqual(true)
+
+  // Only top-level h1 is rendered initially (sub-levels are collapsed by default)
+  let links = shadowRoot.querySelectorAll<HTMLButtonElement>(".htdr-outline-link")
+  expect(links.length).toStrictEqual(1)
+  expect(links[0].textContent).toStrictEqual("Attention Is All You Need")
+
+  // Open the outline sidebar
+  outlineToggle!.click()
+  await new Promise((r) => setTimeout(r, 15))
+  expect(isOutlineSidebarOpen.value).toStrictEqual(true)
+  expect(outlineDrawer?.classList.contains("open")).toStrictEqual(true)
+
+  // Click chevron on h1 to expand h2 children
+  const h1Chevron = shadowRoot.querySelector<HTMLButtonElement>(".htdr-outline-chevron")
+  expect(h1Chevron).not.toBeNull()
+  expect(h1Chevron?.getAttribute("aria-expanded")).toStrictEqual("false")
+  h1Chevron!.click()
+  await new Promise((r) => setTimeout(r, 15))
+
+  expect(outlineExpandedIds.value).toContain("h1-paper")
+  links = shadowRoot.querySelectorAll<HTMLButtonElement>(".htdr-outline-link")
+  expect(links.length).toStrictEqual(3)
+  expect(Array.from(links).map((el) => el.textContent)).toStrictEqual([
+    "Attention Is All You Need",
+    "1 Introduction",
+    "2 Model Architecture",
+  ])
+
+  // Expand "1 Introduction" to reveal h3 "1.1 Background"
+  const chevrons = shadowRoot.querySelectorAll<HTMLButtonElement>(".htdr-outline-chevron")
+  expect(chevrons.length).toStrictEqual(2)
+  chevrons[1].click()
+  await new Promise((r) => setTimeout(r, 15))
+
+  links = shadowRoot.querySelectorAll<HTMLButtonElement>(".htdr-outline-link")
+  expect(links.length).toStrictEqual(4)
+  expect(links[2].textContent).toStrictEqual("1.1 Background")
+
+  // Clicking the heading button scrolls the target heading into view without collapsing
+  const targetH3 = document.getElementById("h3-sub")!
+  const scrollSpy = vi.fn()
+  targetH3.scrollIntoView = scrollSpy
+  links[2].click()
+  expect(scrollSpy).toHaveBeenCalledTimes(1)
+})
+
+test("outline - strips MathML annotation/footnote noise, preserves colliding author IDs, and hides toggle when no headings", async () => {
+  document.body.innerHTML = `
+    <article>
+      <h1 id="dup-id">
+        3 Scaling to <math alttext="N"><semantics><mi>N</mi><annotation encoding="application/x-tex">N</annotation></semantics></math> layers
+        <span class="ltx_note"><sup class="ltx_note_mark">1</sup><span class="ltx_note_content">Footnote text</span></span>
+      </h1>
+      <h2 id="dup-id">3.1 Duplicate Author ID</h2>
+    </article>
+  `
+
+  const article = document.querySelector("article")!
+  const tree = parseDocumentOutline(article)
+
+  expect(tree.length).toStrictEqual(1)
+  expect(tree[0].id).toStrictEqual("dup-id")
+  expect(tree[0].text).toStrictEqual("3 Scaling to N layers")
+  expect(tree[0].children.length).toStrictEqual(1)
+  expect(tree[0].children[0].id).toStrictEqual("htdr-heading-1")
+  expect(tree[0].children[0].text).toStrictEqual("3.1 Duplicate Author ID")
+
+  // Author's colliding ID on the second heading is NOT overwritten in the DOM
+  const h2 = article.querySelector("h2")!
+  expect(h2.id).toStrictEqual("dup-id")
+
+  // When a paper has no headings, OutlineToggle is hidden
+  document.body.innerHTML = "<article><p>Paragraph without headings.</p></article>"
+  await initReader()
+  const shadowRoot = document.getElementById("htdr-root")!.shadowRoot!
+  expect(shadowRoot.getElementById("htdr-outline-toggle")).toBeNull()
+})
+
+test("outline - restores and prunes persisted expanded IDs on init, coordinates narrow drawers, and falls back to window.scrollTo", async () => {
+  const mockStore = new Map<string, string>()
+  Object.defineProperty(window, "localStorage", {
+    value: {
+      getItem: (k: string) => mockStore.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        mockStore.set(k, v)
+      },
+    },
+    configurable: true,
+    writable: true,
+  })
+
+  // Pre-populate expanded IDs with one valid ("h1-root") and one stale ("stale-id")
+  mockStore.set(
+    "htdr_outline_expanded_doc_restore",
+    JSON.stringify(["h1-root", "stale-id", "h2-leaf"]),
+  )
+  mockStore.set("htdr_outline_sidebar_open", "true")
+
+  Object.defineProperty(window, "location", {
+    value: {
+      protocol: "file:",
+      pathname: "/archive/documents/doc_restore/index.html",
+      href: "file:///archive/documents/doc_restore/index.html",
+      port: "",
+      hostname: "",
+    },
+    configurable: true,
+    writable: true,
+  })
+
+  window.__HTDR_DATA__ = {
+    metadata: { id: "doc_restore" },
+    annotations: [],
+  }
+
+  document.body.innerHTML = `
+    <div id="h2-leaf">Outside duplicate ID</div>
+    <article>
+      <h1 id="h1-root">1 Root</h1>
+      <h2 id="h2-leaf">1.1 Leaf</h2>
+    </article>
+  `
+
+  Object.defineProperty(window, "innerWidth", {
+    value: 380,
+    configurable: true,
+    writable: true,
+  })
+
+  await initReader()
+
+  // Stale and non-expandable leaf IDs are pruned on init
+  expect(outlineExpandedIds.value).toStrictEqual(["h1-root"])
+  expect(loadPersistedOutlineExpandedIds("doc_restore")).toStrictEqual(["h1-root"])
+  expect(isOutlineSidebarOpen.value).toStrictEqual(true)
+
+  const shadowRoot = document.getElementById("htdr-root")!.shadowRoot!
+  const links = shadowRoot.querySelectorAll<HTMLButtonElement>(".htdr-outline-link")
+  expect(links.length).toStrictEqual(2)
+
+  // Opening annotations sidebar on a 380px screen (200 + 300 + 48 > 380) auto-closes outline sidebar
+  const annoToggle = shadowRoot.getElementById("htdr-sidebar-toggle") as HTMLButtonElement
+  annoToggle.click()
+  expect(isSidebarOpen.value).toStrictEqual(true)
+  expect(isOutlineSidebarOpen.value).toStrictEqual(false)
+
+  // Re-open outline sidebar -> auto-closes annotations sidebar
+  const outlineToggle = shadowRoot.getElementById("htdr-outline-toggle") as HTMLButtonElement
+  outlineToggle.click()
+  expect(isOutlineSidebarOpen.value).toStrictEqual(true)
+  expect(isSidebarOpen.value).toStrictEqual(false)
+
+  // Test scrollTo fallback when scrollIntoView is unavailable, and auto-close when drawer > 50% viewport
+  const articleH2 = document.querySelector("article h2") as HTMLElement
+  ;(articleH2 as unknown as { scrollIntoView?: unknown }).scrollIntoView = undefined
+  articleH2.getBoundingClientRect = () => ({
+    top: 240,
+    left: 0,
+    width: 100,
+    height: 20,
+    bottom: 260,
+    right: 100,
+    x: 0,
+    y: 240,
+    toJSON: () => {},
+  })
+  const scrollToSpy = vi.fn()
+  window.scrollTo = scrollToSpy
+
+  links[1].click()
+  expect(scrollToSpy).toHaveBeenCalledWith({ top: 216, behavior: "smooth" })
+  expect(isOutlineSidebarOpen.value).toStrictEqual(false)
 })

@@ -21,6 +21,7 @@ import {
   annotations,
   applyAnnotationBodies,
   checkDaemonHealth,
+  collectOutlineExpandableIds,
   computeRecogitoHighlightStyle,
   currentDocId,
   daemonBaseUrl,
@@ -30,25 +31,36 @@ import {
   extractAnnotationColor,
   extractQuoteText,
   fetchInitialAnnotations,
+  getOutlineHeadingElement,
   type HighlightColor,
   highlightStyleConfig,
   initBroadcastChannels,
   isDaemonOnline,
+  isOutlineSidebarOpen,
   isReadOnlyMode,
+  loadPersistedOutlineExpandedIds,
+  loadPersistedOutlineSidebarOpen,
+  loadPersistedOutlineSidebarWidth,
   loadPersistedSidebarWidth,
   loadPersistedTheme,
   type MinimapTick,
   minimapRightOffset,
   minimapTicks,
+  outlineExpandedIds,
+  outlineSidebarWidth,
+  outlineTree,
+  parseDocumentOutline,
   type PopupRect,
   resolveMinimapScrollbarOffset,
   saveAnnotationsToDaemon,
+  setOutlineExpandedIds,
+  setOutlineSidebarOpen,
   sidebarWidth,
   themeMode,
 } from "./state.ts"
 import { A11Y_BASELINE_CSS, applyThemeToElement, DESIGN_TOKENS_CSS } from "../ui/tokens.ts"
 import { AnnotatorPopup } from "./annotator.tsx"
-import { SidebarLayer } from "./sidebar.tsx"
+import { OutlineSidebarLayer, SidebarLayer } from "./sidebar.tsx"
 import { ArchivalBanner } from "./banner.tsx"
 import { updateFaviconBadge } from "./favicon.ts"
 
@@ -351,7 +363,11 @@ ${A11Y_BASELINE_CSS}
   align-items: center;
   gap: 3px;
   box-shadow: var(--htdr-shadow-sm);
-  transition: right 0.2s ease, background 0.15s ease;
+  transition: right 0.2s ease, left 0.2s ease, background 0.15s ease;
+}
+.htdr-outline-toggle {
+  right: auto;
+  left: 12px;
 }
 .htdr-sticky-toggle.resizing {
   transition: none;
@@ -579,6 +595,107 @@ ${A11Y_BASELINE_CSS}
   justify-content: flex-end;
   gap: 6px;
 }
+
+/* Left Outline Sidebar Drawer & Tree */
+.htdr-outline-drawer {
+  right: auto;
+  left: 0;
+  width: 200px;
+  border-left: none;
+  border-right: 1px solid var(--htdr-border);
+  transform: translateX(-100%);
+}
+.htdr-outline-drawer.open {
+  transform: translateX(0);
+  box-shadow: var(--htdr-shadow-drawer-left);
+}
+.htdr-outline-resizer {
+  left: auto;
+  right: -3px;
+}
+.htdr-outline-nav {
+  padding: 8px 6px;
+  gap: 0;
+}
+.htdr-outline-tree,
+.htdr-outline-sublist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.htdr-outline-sublist {
+  margin-top: 2px;
+}
+.htdr-outline-item {
+  margin: 0;
+  padding: 0;
+}
+.htdr-outline-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  border-radius: var(--htdr-radius-sm);
+}
+.htdr-outline-chevron {
+  background: transparent;
+  border: none;
+  padding: 0;
+  width: 20px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: var(--htdr-radius-sm);
+  color: var(--htdr-text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.15s ease, color 0.12s ease, background 0.12s ease;
+}
+.htdr-outline-chevron:hover {
+  color: var(--htdr-text-primary);
+  background: var(--htdr-bg-surface-hover);
+}
+.htdr-outline-chevron.expanded svg {
+  transform: rotate(90deg);
+}
+.htdr-outline-chevron-spacer {
+  width: 20px;
+  height: 22px;
+  flex-shrink: 0;
+}
+.htdr-outline-link {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--htdr-radius-sm);
+  padding: 3px 6px;
+  text-align: left;
+  font-family: var(--htdr-font-sans);
+  font-size: 13px;
+  line-height: 1.38;
+  color: var(--htdr-text-primary);
+  cursor: pointer;
+  word-break: break-word;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.htdr-outline-link:hover {
+  background: var(--htdr-bg-surface-hover);
+}
+.htdr-outline-level-1 {
+  font-weight: 600;
+}
+.htdr-outline-level-2 {
+  font-weight: 500;
+}
+.htdr-outline-level-3 {
+  font-weight: 400;
+  font-size: 12.5px;
+  color: var(--htdr-text-muted);
+}
 `
 
 interface ReaderWorkspaceProps {
@@ -587,6 +704,7 @@ interface ReaderWorkspaceProps {
   onDeleteAnnotation: (annotationId: string) => void
   onCancelSelection: () => void
   onJumpToAnnotation: (annotationId: string) => void
+  onJumpToHeading: (headingId: string) => void
 }
 
 function ReaderWorkspace({
@@ -595,6 +713,7 @@ function ReaderWorkspace({
   onDeleteAnnotation,
   onCancelSelection,
   onJumpToAnnotation,
+  onJumpToHeading,
 }: ReaderWorkspaceProps) {
   return (
     <div id="htdr-workspace">
@@ -621,6 +740,7 @@ function ReaderWorkspace({
         onDeleteAnnotation={onDeleteAnnotation}
         onCancelSelection={onCancelSelection}
       />
+      <OutlineSidebarLayer onJumpToHeading={onJumpToHeading} />
       <SidebarLayer
         onJumpToAnnotation={onJumpToAnnotation}
         onSaveNote={onSaveNote}
@@ -766,6 +886,9 @@ export async function initReader(): Promise<void> {
     checkDaemonHealth().catch(() => {})
   }
   sidebarWidth.value = loadPersistedSidebarWidth()
+  outlineSidebarWidth.value = loadPersistedOutlineSidebarWidth()
+  isOutlineSidebarOpen.value = loadPersistedOutlineSidebarOpen()
+  const persistedExpanded = loadPersistedOutlineExpandedIds(docId)
   themeMode.value = loadPersistedTheme()
 
   if (window.__HTDR_DATA__?.metadata) {
@@ -782,6 +905,16 @@ export async function initReader(): Promise<void> {
     document.querySelector<HTMLElement>(".arxiv-article") ||
     document.querySelector<HTMLElement>("main") ||
     document.body
+
+  const parsedOutline = parseDocumentOutline(container)
+  outlineTree.value = parsedOutline
+  const validExpandableIds = collectOutlineExpandableIds(parsedOutline)
+  const prunedExpanded = persistedExpanded.filter((id) => validExpandableIds.has(id))
+  if (prunedExpanded.length !== persistedExpanded.length) {
+    setOutlineExpandedIds(prunedExpanded, docId)
+  } else {
+    outlineExpandedIds.value = prunedExpanded
+  }
 
   // 4. Create isolated Shadow DOM host
   let hostEl = document.getElementById("htdr-root")
@@ -1203,6 +1336,17 @@ export async function initReader(): Promise<void> {
     })
   }
 
+  const getScrollBehavior = (): ScrollBehavior => {
+    if (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return "auto"
+    }
+    return "smooth"
+  }
+
   const handleJumpToAnnotation = (annotationId: string) => {
     let scrolled = false
     if (anno && typeof anno.scrollIntoView === "function") {
@@ -1218,12 +1362,44 @@ export async function initReader(): Promise<void> {
       if (range && "range" in range && range.range instanceof Range) {
         const rect = range.range.getBoundingClientRect()
         const targetY = rect.top + window.scrollY - window.innerHeight * 0.3
-        window.scrollTo({ top: Math.max(0, targetY), behavior: "smooth" })
+        window.scrollTo({ top: Math.max(0, targetY), behavior: getScrollBehavior() })
       }
     }
 
     triggerAnnotationPulse(annotationId)
     setTimeout(() => triggerAnnotationPulse(annotationId), 150)
+  }
+
+  const handleJumpToHeading = (headingId: string) => {
+    if (!headingId || typeof document === "undefined") return
+    const targetEl =
+      getOutlineHeadingElement(headingId) ??
+      container.querySelector<HTMLElement>(`#${CSS.escape(headingId)}`) ??
+      document.getElementById(headingId)
+    if (!targetEl) return
+    const behavior = getScrollBehavior()
+    let didScroll = false
+    if (typeof targetEl.scrollIntoView === "function") {
+      try {
+        targetEl.scrollIntoView({ behavior, block: "start" })
+        didScroll = true
+      } catch {
+        didScroll = false
+      }
+    }
+    if (!didScroll && typeof targetEl.getBoundingClientRect === "function") {
+      const rect = targetEl.getBoundingClientRect()
+      const targetY = rect.top + (window.scrollY || 0) - 24
+      window.scrollTo({ top: Math.max(0, targetY), behavior })
+    }
+    if (
+      isOutlineSidebarOpen.value &&
+      typeof window !== "undefined" &&
+      window.innerWidth > 0 &&
+      outlineSidebarWidth.value > window.innerWidth * 0.5
+    ) {
+      setOutlineSidebarOpen(false)
+    }
   }
 
   // 8. Mount Preact UI inside Shadow DOM
@@ -1234,6 +1410,7 @@ export async function initReader(): Promise<void> {
       onDeleteAnnotation={handleDeleteAnnotation}
       onCancelSelection={handleCancelSelection}
       onJumpToAnnotation={handleJumpToAnnotation}
+      onJumpToHeading={handleJumpToHeading}
     />,
     mountNode,
   )
