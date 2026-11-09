@@ -299,6 +299,14 @@ ${A11Y_BASELINE_CSS}
 .htdr-save-btn:hover {
   background: var(--htdr-accent-hover);
 }
+.htdr-card-actions .htdr-icon-btn,
+.htdr-card-actions .htdr-save-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
 .htdr-text-btn {
   background: transparent;
   color: var(--htdr-text-muted);

@@ -436,7 +436,12 @@ test("reader - live mode selection -> toolbar -> Highlight commits annotation, s
   const highlightBtn = shadowRoot.getElementById("htdr-btn-highlight") as HTMLButtonElement | null
   expect(highlightBtn).not.toBeNull()
   const activeSwatch = shadowRoot.querySelector(".htdr-swatch.active")
-  expect(activeSwatch?.getAttribute("aria-pressed")).toStrictEqual("true")
+  expect(activeSwatch).toBeNull()
+  const swatches = shadowRoot.querySelectorAll(".htdr-swatch")
+  expect(swatches.length).toStrictEqual(5)
+  for (const swatch of swatches) {
+    expect(swatch.getAttribute("aria-pressed")).toStrictEqual("false")
+  }
 
   // Clicking Highlight commits the annotation
   highlightBtn!.click()

@@ -56,10 +56,12 @@ export function AnnotatorPopup({
 
   const currentAnno = sel ? annotations.value.find((a) => a.id === sel.annotationId) : undefined
 
-  const defaultColor =
-    sel?.mode === "editor"
-      ? (readerSettings.value?.defaultAnnotationStyle ?? highlightStyleConfig.value.color)
-      : (readerSettings.value?.defaultHighlightStyle ?? highlightStyleConfig.value.color)
+  const defaultHighlightColor =
+    readerSettings.value?.defaultHighlightStyle ?? highlightStyleConfig.value.color
+  const defaultAnnotationColor =
+    readerSettings.value?.defaultAnnotationStyle ?? highlightStyleConfig.value.color
+
+  const defaultColor = sel?.mode === "editor" ? defaultAnnotationColor : defaultHighlightColor
   const initialColor = currentAnno
     ? extractAnnotationColor(currentAnno, highlightStyleConfig.value.color)
     : defaultColor
@@ -86,7 +88,7 @@ export function AnnotatorPopup({
         textareaRef.current?.focus()
       }, 20)
     }
-  }, [sel?.annotationId, sel?.mode, currentAnno])
+  }, [sel?.annotationId, sel?.mode, currentAnno, defaultColor])
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
@@ -198,11 +200,11 @@ export function AnnotatorPopup({
             title="Highlight"
             aria-label="Highlight"
             onClick={() => {
-              onConfirmHighlight(sel.annotationId, selectedColor)
+              onConfirmHighlight(sel.annotationId, defaultHighlightColor)
               activeSelection.value = null
             }}
           >
-            <HighlighterIcon color={readerPalette.value[selectedColor].hex} />
+            <HighlighterIcon color={readerPalette.value[defaultHighlightColor].hex} />
           </button>
           <div class="htdr-divider" aria-hidden="true" />
           <button
@@ -212,6 +214,7 @@ export function AnnotatorPopup({
             title="Annotate"
             aria-label="Annotate"
             onClick={() => {
+              setSelectedColor(defaultAnnotationColor)
               activeSelection.value = {
                 ...sel,
                 mode: "editor",
@@ -219,7 +222,7 @@ export function AnnotatorPopup({
               }
             }}
           >
-            <MessageSquareIcon />
+            <MessageSquareIcon color={readerPalette.value[defaultAnnotationColor].hex} />
           </button>
           <div class="htdr-divider" aria-hidden="true" />
           <div class="htdr-color-swatches" role="group" aria-label="Highlight color">
@@ -227,11 +230,11 @@ export function AnnotatorPopup({
               <button
                 key={c}
                 type="button"
-                class={`htdr-swatch ${selectedColor === c ? "active" : ""}`}
+                class="htdr-swatch"
                 style={{ backgroundColor: readerPalette.value[c].hex }}
                 title={readerPalette.value[c].label}
                 aria-label={readerPalette.value[c].label}
-                aria-pressed={selectedColor === c}
+                aria-pressed={false}
                 onClick={() => handleColorPick(c)}
               />
             ))}

@@ -113,3 +113,61 @@ test("minimap applies right offset when overlay scrollbar offset is active", () 
   expect(strip).not.toBeNull()
   expect(strip?.style.right).toStrictEqual("10px")
 })
+
+test("selection toolbar reflects set highlight and annotation colors and unselected swatches", async () => {
+  const settings = structuredClone(DEFAULT_SETTINGS)
+  settings.defaultHighlightStyle = "blue"
+  settings.defaultAnnotationStyle = "purple"
+  applyReaderSettings(settings)
+  isReadOnlyMode.value = false
+  activeSelection.value = {
+    annotationId: "candidate-1",
+    mode: "toolbar",
+    rect: { top: 50, left: 50, width: 200, height: 20, bottom: 70 },
+  }
+  const container = (root = document.createElement("div"))
+  document.body.append(container)
+  const callbacks = props()
+  render(h(AnnotatorPopup, callbacks), container)
+
+  await vi.waitFor(() => expect(container.querySelector("#htdr-btn-highlight")).not.toBeNull())
+
+  // Highlighter icon follows defaultHighlightStyle (blue)
+  const highlightSvg = container.querySelector("#htdr-btn-highlight svg")
+  expect(highlightSvg?.getAttribute("stroke")).toBe(DEFAULT_SETTINGS.styles.blue.color)
+
+  // Annotation icon follows defaultAnnotationStyle (purple)
+  const annotateSvg = container.querySelector("#htdr-btn-annotate svg")
+  expect(annotateSvg?.getAttribute("stroke")).toBe(DEFAULT_SETTINGS.styles.purple.color)
+
+  // All 5 color swatches show up unselected
+  const swatches = container.querySelectorAll(".htdr-swatch")
+  expect(swatches.length).toBe(5)
+  for (const swatch of swatches) {
+    expect(swatch.classList.contains("active")).toBe(false)
+    expect(swatch.getAttribute("aria-pressed")).toBe("false")
+  }
+})
+
+test("note editor renders cancel and save buttons in card actions", async () => {
+  const settings = structuredClone(DEFAULT_SETTINGS)
+  applyReaderSettings(settings)
+  isReadOnlyMode.value = false
+  activeSelection.value = {
+    annotationId: "candidate-2",
+    mode: "editor",
+    rect: { top: 50, left: 50, width: 200, height: 20, bottom: 70 },
+  }
+  const container = (root = document.createElement("div"))
+  document.body.append(container)
+  const callbacks = props()
+  render(h(AnnotatorPopup, callbacks), container)
+
+  await vi.waitFor(() => expect(container.querySelector("#htdr-btn-save")).not.toBeNull())
+  const cancelBtn = container.querySelector("#htdr-btn-cancel")
+  const saveBtn = container.querySelector("#htdr-btn-save")
+  expect(cancelBtn).not.toBeNull()
+  expect(saveBtn).not.toBeNull()
+  expect(cancelBtn?.parentElement?.classList.contains("htdr-card-actions")).toBe(true)
+  expect(saveBtn?.parentElement?.classList.contains("htdr-card-actions")).toBe(true)
+})
