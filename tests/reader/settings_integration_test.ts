@@ -96,6 +96,44 @@ test("configured shortcut applies style from the selection toolbar", async () =>
   expect(activeSelection.value).toBeNull()
 })
 
+test("configured shortcut updates existing annotation style in viewer mode", async () => {
+  const settings = structuredClone(DEFAULT_SETTINGS)
+  settings.styles.blue.shortcut = "4"
+  applyReaderSettings(settings)
+  isReadOnlyMode.value = false
+  annotations.value = [
+    {
+      "@context": "http://www.w3.org/ns/anno.jsonld",
+      id: "anno-1",
+      type: "Annotation",
+      body: [
+        { type: "TextualBody", purpose: "highlighting", value: "yellow" },
+        { type: "TextualBody", purpose: "commenting", value: "Existing note" },
+      ],
+      target: { source: "https://example.com" },
+    },
+  ]
+  activeSelection.value = {
+    annotationId: "anno-1",
+    mode: "viewer",
+    rect: { top: 50, left: 50, width: 200, height: 20, bottom: 70 },
+  }
+  root = document.createElement("div")
+  document.body.append(root)
+  const callbacks = props()
+  render(h(AnnotatorPopup, callbacks), root)
+  await vi.waitFor(() => expect(root!.querySelector(".htdr-viewer-note")).not.toBeNull())
+  await vi.waitFor(() => {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "4", bubbles: true }))
+    expect(callbacks.onSaveNote).toHaveBeenCalledWith("anno-1", "Existing note", "blue")
+  })
+  await vi.waitFor(() =>
+    expect(root!.querySelector('[aria-label="Cyan / Sky"]')?.getAttribute("aria-pressed")).toBe(
+      "true",
+    ),
+  )
+})
+
 test("minimap preference hides existing ticks", () => {
   minimapTicks.value = [{ id: "one", topPercent: 25, color: "yellow", quote: "test" }]
   applyReaderSettings({ ...structuredClone(DEFAULT_SETTINGS), minimapVisible: false })

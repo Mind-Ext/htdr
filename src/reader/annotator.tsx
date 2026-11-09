@@ -95,8 +95,9 @@ export function AnnotatorPopup({
       const selection = activeSelection.value
       const target = event.composedPath()[0]
       if (
+        isReadOnlyMode.value ||
         !selection ||
-        selection.mode !== "toolbar" ||
+        (selection.mode !== "toolbar" && selection.mode !== "viewer") ||
         event.ctrlKey ||
         event.metaKey ||
         event.altKey ||
@@ -106,16 +107,28 @@ export function AnnotatorPopup({
       )
         return
       const settings = readerSettings.value
-      const color =
-        settings && HIGHLIGHT_COLORS.find((key) => settings.styles[key].shortcut === event.key)
+      const color = HIGHLIGHT_COLORS.find((key, i) =>
+        settings ? settings.styles[key].shortcut === event.key : String(i + 1) === event.key,
+      )
       if (!color) return
       event.preventDefault()
-      onConfirmHighlight(selection.annotationId, color)
-      activeSelection.value = null
+      setSelectedColor(color)
+      if (selection.mode === "toolbar") {
+        highlightStyleConfig.value = {
+          ...highlightStyleConfig.value,
+          color,
+        }
+        onConfirmHighlight(selection.annotationId, color)
+        activeSelection.value = null
+      } else {
+        const anno = annotations.value.find((a) => a.id === selection.annotationId)
+        const noteText = anno ? extractNoteText(anno) : ""
+        onSaveNote(selection.annotationId, noteText, color)
+      }
     }
     document.addEventListener("keydown", handleKey)
     return () => document.removeEventListener("keydown", handleKey)
-  }, [onConfirmHighlight])
+  }, [onConfirmHighlight, onSaveNote])
 
   if (!sel || isReadOnlyMode.value) {
     return null
