@@ -10,13 +10,12 @@ import {
   PencilIcon,
   TrashIcon,
 } from "../ui/icons.tsx"
-import { getOrderedStyleKeys } from "../shared/settings.ts"
+import { DEFAULT_SETTINGS, getOrderedStyleKeys } from "../shared/settings.ts"
 import {
   activeSelection,
   annotations,
   extractAnnotationColor,
   extractNoteText,
-  HIGHLIGHT_COLORS,
   readerPalette,
   readerSettings,
   type HighlightColor,
@@ -96,7 +95,7 @@ export function AnnotatorPopup({
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
       const selection = activeSelection.value
-      const target = event.composedPath()[0]
+      const target = event.composedPath?.()[0] ?? event.target
       if (
         isReadOnlyMode.value ||
         !selection ||
@@ -110,10 +109,21 @@ export function AnnotatorPopup({
       )
         return
       const settings = readerSettings.value
-      const color = HIGHLIGHT_COLORS.find((key, i) =>
-        settings ? settings.styles[key].shortcut === event.key : String(i + 1) === event.key,
+      const orderedKeys = getOrderedStyleKeys(settings)
+      const shortcuts = settings?.shortcuts ?? DEFAULT_SETTINGS.shortcuts
+      const styleShortcuts = [
+        shortcuts.highlightStyle1,
+        shortcuts.highlightStyle2,
+        shortcuts.highlightStyle3,
+        shortcuts.highlightStyle4,
+        shortcuts.highlightStyle5,
+      ]
+      const pressedKey = event.key.toLowerCase()
+      const matchIndex = styleShortcuts.findIndex(
+        (shortcut) => shortcut !== "" && shortcut.toLowerCase() === pressedKey,
       )
-      if (!color) return
+      if (matchIndex === -1 || matchIndex >= orderedKeys.length) return
+      const color = orderedKeys[matchIndex]
       event.preventDefault()
       setSelectedColor(color)
       if (selection.mode === "toolbar") {

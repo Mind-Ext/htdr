@@ -39,12 +39,30 @@ export interface AnnotationStyle {
   color: string
   opacity: number
   mode: HighlightMode
-  shortcut: string
 }
+export interface ReaderShortcuts {
+  highlightStyle1: string
+  highlightStyle2: string
+  highlightStyle3: string
+  highlightStyle4: string
+  highlightStyle5: string
+  toggleOutlineSidebar: string
+  toggleAnnotationSidebar: string
+}
+export const SHORTCUT_KEYS = [
+  "highlightStyle1",
+  "highlightStyle2",
+  "highlightStyle3",
+  "highlightStyle4",
+  "highlightStyle5",
+  "toggleOutlineSidebar",
+  "toggleAnnotationSidebar",
+] as const
 export interface Settings {
   settingsVersion: 1
   theme: ThemeMode
   styles: Record<HighlightColor, AnnotationStyle>
+  shortcuts: ReaderShortcuts
   defaultHighlightStyle: HighlightColor
   defaultAnnotationStyle: HighlightColor
   minimapVisible: boolean
@@ -58,17 +76,25 @@ export const DEFAULT_SETTINGS: Settings = {
   settingsVersion: 1,
   theme: "system",
   styles: Object.fromEntries(
-    HIGHLIGHT_COLORS.map((key, i) => [
+    HIGHLIGHT_COLORS.map((key) => [
       key,
       {
         label: HIGHLIGHT_PALETTE[key].label,
         color: HIGHLIGHT_PALETTE[key].fill,
         opacity: HIGHLIGHT_PALETTE[key].fillOpacity,
         mode: "fill-and-underline",
-        shortcut: String(i + 1),
       },
     ]),
   ) as Settings["styles"],
+  shortcuts: {
+    highlightStyle1: "1",
+    highlightStyle2: "2",
+    highlightStyle3: "3",
+    highlightStyle4: "4",
+    highlightStyle5: "5",
+    toggleOutlineSidebar: "o",
+    toggleAnnotationSidebar: "a",
+  },
   defaultHighlightStyle: "yellow",
   defaultAnnotationStyle: "yellow",
   minimapVisible: true,
@@ -163,13 +189,14 @@ export function parseSettings(value: unknown): Settings {
   ]
   const mergedStyles = {} as Settings["styles"]
   for (const key of orderedKeys) {
-    mergedStyles[key] = {
+    const merged = {
       ...structuredClone(DEFAULT_SETTINGS.styles[key]),
       ...(record(result.styles) && record(result.styles[key]) ? result.styles[key] : {}),
     }
+    delete (merged as Record<string, unknown>).shortcut
+    mergedStyles[key] = merged
   }
   result.styles = mergedStyles
-  const shortcuts = new Set<string>()
   for (const key of HIGHLIGHT_COLORS) {
     const style = result.styles[key]
     if (
@@ -189,14 +216,37 @@ export function parseSettings(value: unknown): Settings {
     )
       throw new Error(`Opacity for ${key} must be between 0 and 1.`)
     if (!STYLE_MODES.includes(style.mode)) throw new Error(`Invalid rendering mode for ${key}.`)
-    if (
-      typeof style.shortcut !== "string" ||
-      !/^[1-7]?$/.test(style.shortcut) ||
-      (style.shortcut && shortcuts.has(style.shortcut))
-    )
-      throw new Error("Shortcuts must be unique digits from 1 to 7, or empty.")
-    if (style.shortcut) shortcuts.add(style.shortcut)
   }
+  if (value.shortcuts !== undefined) {
+    if (!record(value.shortcuts)) {
+      throw new Error("Shortcuts must be unique single keys without modifiers, or empty.")
+    }
+    for (const key of Object.keys(value.shortcuts)) {
+      if (!SHORTCUT_KEYS.includes(key as (typeof SHORTCUT_KEYS)[number])) {
+        throw new Error("Shortcuts must be unique single keys without modifiers, or empty.")
+      }
+    }
+  }
+  const mergedShortcuts = {
+    ...structuredClone(DEFAULT_SETTINGS.shortcuts),
+    ...(record(value.shortcuts) ? value.shortcuts : {}),
+  }
+  const shortcutSet = new Set<string>()
+  for (const key of SHORTCUT_KEYS) {
+    const val = mergedShortcuts[key]
+    if (typeof val !== "string" || (val !== "" && !/^\S$/.test(val))) {
+      throw new Error("Shortcuts must be unique single keys without modifiers, or empty.")
+    }
+    const normalized = val.toLowerCase()
+    mergedShortcuts[key] = normalized
+    if (normalized !== "") {
+      if (shortcutSet.has(normalized)) {
+        throw new Error("Shortcuts must be unique single keys without modifiers, or empty.")
+      }
+      shortcutSet.add(normalized)
+    }
+  }
+  result.shortcuts = mergedShortcuts
   if (
     !Array.isArray(result.scriptWhitelist) ||
     result.scriptWhitelist.some((p) => typeof p !== "string" || !p.trim() || p.length > 1000)

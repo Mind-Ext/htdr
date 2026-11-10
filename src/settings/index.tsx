@@ -137,7 +137,8 @@ section:not(.settings-group) h2 {
   display: grid;
   gap: 5px;
 }
-.defaults {
+.defaults,
+.shortcuts-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
@@ -350,7 +351,8 @@ button:disabled {
   .style-fields .field:nth-last-child(-n + 2) {
     grid-column: auto;
   }
-  .defaults {
+  .defaults,
+  .shortcuts-grid {
     grid-template-columns: 1fr;
   }
   main {
@@ -661,10 +663,7 @@ export function SettingsApp() {
               </div>
               <div class="card" id="styles">
                 <h3>Highlight styles</h3>
-                <p>
-                  Five reusable styles for highlights and notes. Shortcuts work while the selection
-                  toolbar is open.
-                </p>
+                <p>Five reusable highlight styles for passages and notes.</p>
                 <div class="defaults">
                   {styleSelect("defaultHighlightStyle", "Default highlight style")}
                   {styleSelect("defaultAnnotationStyle", "Default annotation style")}
@@ -812,6 +811,60 @@ export function SettingsApp() {
                     </div>
                   )
                 })}
+              </div>
+              <div class="card" id="shortcuts">
+                <h3>Keyboard shortcuts</h3>
+                <p>
+                  Single-key shortcuts without modifiers. Highlight style shortcuts apply while the
+                  selection toolbar or annotation viewer is open.
+                </p>
+                <div class="shortcuts-grid">
+                  {(
+                    [
+                      { key: "highlightStyle1", label: "Apply highlight style 1" },
+                      { key: "highlightStyle2", label: "Apply highlight style 2" },
+                      { key: "highlightStyle3", label: "Apply highlight style 3" },
+                      { key: "highlightStyle4", label: "Apply highlight style 4" },
+                      { key: "highlightStyle5", label: "Apply highlight style 5" },
+                      { key: "toggleOutlineSidebar", label: "Toggle outline sidebar" },
+                      { key: "toggleAnnotationSidebar", label: "Toggle annotation sidebar" },
+                    ] as const
+                  ).map(({ key, label }) => (
+                    <label class="field" key={key}>
+                      {label}
+                      <input
+                        type="text"
+                        value={draft.shortcuts?.[key] ?? ""}
+                        aria-label={label}
+                        onKeyDown={(e) => {
+                          if (e.ctrlKey || e.metaKey || e.altKey || e.key === "Tab") return
+                          if (e.key === "Backspace" || e.key === "Delete") {
+                            e.preventDefault()
+                            change("shortcuts", {
+                              ...draft.shortcuts,
+                              [key]: "",
+                            })
+                            return
+                          }
+                          if (e.key.length === 1 && !/\s/.test(e.key)) {
+                            e.preventDefault()
+                            change("shortcuts", {
+                              ...draft.shortcuts,
+                              [key]: e.key.toLowerCase(),
+                            })
+                          }
+                        }}
+                        onInput={(e) => {
+                          const val = e.currentTarget.value.trim().slice(-1).toLowerCase()
+                          change("shortcuts", {
+                            ...draft.shortcuts,
+                            [key]: val,
+                          })
+                        }}
+                      />
+                    </label>
+                  ))}
+                </div>
               </div>
             </section>
             <section id="library" class="settings-group">

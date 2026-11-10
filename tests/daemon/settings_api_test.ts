@@ -36,7 +36,7 @@ async function setup(initialize = true) {
 test("settings API round trips custom styles and preserves unknown fields", async () => {
   const { app, path } = await setup()
   const initial = (await (await app.request("/")).json()) as SettingsSnapshot
-  expect(initial.settings.styles.yellow.shortcut).toBe("1")
+  expect(initial.settings.shortcuts.highlightStyle1).toBe("1")
   expect(JSON.parse(await readFile(join(path, "settings.json"), "utf8"))).toEqual(initial.settings)
   const settings = structuredClone(initial.settings)
   settings.theme = "dark"
@@ -44,9 +44,9 @@ test("settings API round trips custom styles and preserves unknown fields", asyn
     label: "Evidence",
     color: "#123456",
     opacity: 0.45,
-    shortcut: "6",
     mode: "underline",
   }
+  settings.shortcuts.highlightStyle2 = "6"
   settings.defaultAnnotationStyle = "green"
   settings.futureOption = { enabled: true }
   const saved = await app.request("/", {
@@ -71,10 +71,22 @@ test("settings rejects malformed schemas, colors, regexes, shortcuts and selecto
     { scriptWhitelist: [42] },
     { pruneSelectors: { "bad/host": [] } },
     { pruneSelectors: { "*": ["div["] } },
+    { shortcuts: "not-an-object" },
   ]
-  for (const patch of [{ color: "red" }, { shortcut: "2" }, { mode: "dashed" }, { opacity: 2 }]) {
+  for (const patch of [{ color: "red" }, { mode: "dashed" }, { opacity: 2 }]) {
     const settings = structuredClone(DEFAULT_SETTINGS)
     Object.assign(settings.styles.yellow, patch)
+    badSettings.push(settings)
+  }
+  for (const shortcutPatch of [
+    { highlightStyle1: "Ctrl+1" },
+    { highlightStyle1: "12" },
+    { highlightStyle1: " " },
+    { highlightStyle1: "2" },
+    { unknownKey: "x" },
+  ]) {
+    const settings = structuredClone(DEFAULT_SETTINGS) as Record<string, unknown>
+    settings.shortcuts = { ...DEFAULT_SETTINGS.shortcuts, ...shortcutPatch }
     badSettings.push(settings)
   }
   for (const settings of badSettings) {
@@ -83,6 +95,37 @@ test("settings rejects malformed schemas, colors, regexes, shortcuts and selecto
     )
     expect(await readFile(join(path, "settings.json"), "utf8")).toBe(original)
   }
+})
+
+test("shortcuts validation accepts single keys, strips legacy style shortcuts, and rejects duplicates and invalid values", async () => {
+  const { app } = await setup()
+  const initial = (await (await app.request("/")).json()) as SettingsSnapshot
+
+  const validSettings = structuredClone(initial.settings)
+  validSettings.shortcuts = {
+    highlightStyle1: "X",
+    highlightStyle2: "",
+    highlightStyle3: "",
+    highlightStyle4: "",
+    highlightStyle5: "",
+    toggleOutlineSidebar: "Y",
+    toggleAnnotationSidebar: "Z",
+  }
+  ;(validSettings.styles.yellow as unknown as Record<string, unknown>).shortcut = "1"
+
+  const saved = await app.request("/", {
+    method: "PUT",
+    headers: { "If-Match": initial.revision, "Content-Type": "application/json" },
+    body: JSON.stringify(validSettings),
+  })
+  expect(saved.status).toBe(200)
+  const savedData = (await saved.json()) as SettingsSnapshot
+  expect(savedData.settings.shortcuts.highlightStyle1).toBe("x")
+  expect(savedData.settings.shortcuts.toggleOutlineSidebar).toBe("y")
+  expect(savedData.settings.shortcuts.toggleAnnotationSidebar).toBe("z")
+  expect(
+    (savedData.settings.styles.yellow as unknown as Record<string, unknown>).shortcut,
+  ).toBeUndefined()
 })
 
 test("settings serializes concurrent saves and rejects stale revisions", async () => {

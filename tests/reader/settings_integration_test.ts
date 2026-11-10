@@ -2,17 +2,23 @@
 import { h, render } from "preact"
 import { afterEach, expect, test, vi } from "vitest"
 import { AnnotatorPopup } from "../../src/reader/annotator.tsx"
-import { SideStripMinimap } from "../../src/reader/sidebar.tsx"
+import { SidebarLayer, SideStripMinimap } from "../../src/reader/sidebar.tsx"
 import {
   activeSelection,
   annotations,
   applyReaderSettings,
   computeRecogitoHighlightStyle,
   highlightStyleConfig,
+  isOutlineSidebarOpen,
   isReadOnlyMode,
+  isSidebarOpen,
   minimapRightOffset,
   minimapTicks,
+  outlineSidebarWidth,
+  outlineTree,
   readerSettings,
+  setOutlineSidebarOpen,
+  sidebarWidth,
 } from "../../src/reader/state.ts"
 import { DEFAULT_SETTINGS } from "../../src/shared/settings.ts"
 let root: HTMLDivElement | undefined
@@ -20,6 +26,7 @@ const props = () => ({
   onConfirmHighlight: vi.fn(),
   onSaveNote: vi.fn(),
   onDeleteAnnotation: vi.fn(),
+  onJumpToAnnotation: vi.fn(),
 })
 afterEach(() => {
   if (root) {
@@ -33,6 +40,9 @@ afterEach(() => {
   minimapTicks.value = []
   minimapRightOffset.value = 0
   highlightStyleConfig.value = { color: "yellow", mode: "fill-and-underline" }
+  isSidebarOpen.value = false
+  setOutlineSidebarOpen(false)
+  outlineTree.value = []
 })
 
 test("custom styles repaint existing annotations using their persisted style key", () => {
@@ -77,7 +87,7 @@ test("new note editor selects annotation default separately from highlight defau
 
 test("configured shortcut applies style from the selection toolbar", async () => {
   const settings = structuredClone(DEFAULT_SETTINGS)
-  settings.styles.green.shortcut = "7"
+  settings.shortcuts.highlightStyle2 = "7"
   applyReaderSettings(settings)
   isReadOnlyMode.value = false
   activeSelection.value = {
@@ -100,7 +110,7 @@ test("configured shortcut applies style from the selection toolbar", async () =>
 
 test("configured shortcut updates existing annotation style in viewer mode", async () => {
   const settings = structuredClone(DEFAULT_SETTINGS)
-  settings.styles.blue.shortcut = "4"
+  settings.shortcuts.highlightStyle3 = "4"
   applyReaderSettings(settings)
   isReadOnlyMode.value = false
   annotations.value = [
@@ -132,6 +142,98 @@ test("configured shortcut updates existing annotation style in viewer mode", asy
   await vi.waitFor(() =>
     expect(root!.querySelector('[aria-label="Blue"]')?.getAttribute("aria-pressed")).toBe("true"),
   )
+})
+
+test("positional highlight style 1~5 shortcuts apply the style at that position in getOrderedStyleKeys", async () => {
+  const settings = structuredClone(DEFAULT_SETTINGS)
+  // Reorder styles so purple is at position 1 and blue is at position 2
+  settings.styles = {
+    purple: settings.styles.purple,
+    blue: settings.styles.blue,
+    yellow: settings.styles.yellow,
+    green: settings.styles.green,
+    orange: settings.styles.orange,
+  }
+  applyReaderSettings(settings)
+  isReadOnlyMode.value = false
+  activeSelection.value = {
+    annotationId: "anno-pos",
+    mode: "toolbar",
+    rect: { top: 50, left: 50, width: 200, height: 20, bottom: 70 },
+  }
+  root = document.createElement("div")
+  document.body.append(root)
+  const callbacks = props()
+  render(h(AnnotatorPopup, callbacks), root)
+  await vi.waitFor(() => expect(root!.querySelector('[aria-label="Highlight"]')).not.toBeNull())
+  // Pressing "1" (highlightStyle1) applies purple (orderedKeys[0])
+  await vi.waitFor(() => {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "1", bubbles: true }))
+    expect(callbacks.onConfirmHighlight).toHaveBeenCalledWith("anno-pos", "purple")
+  })
+  expect(activeSelection.value).toBeNull()
+})
+
+test("toggleOutlineSidebar and toggleAnnotationSidebar single-key shortcuts toggle respective sidebars in the reader", async () => {
+  const settings = structuredClone(DEFAULT_SETTINGS)
+  settings.shortcuts.toggleOutlineSidebar = "o"
+  settings.shortcuts.toggleAnnotationSidebar = "a"
+  applyReaderSettings(settings)
+
+  outlineTree.value = [{ id: "h1", level: 1, text: "Section 1", children: [] }]
+  isSidebarOpen.value = false
+  setOutlineSidebarOpen(false)
+
+  root = document.createElement("div")
+  document.body.append(root)
+  const callbacks = props()
+  render(h(SidebarLayer, callbacks), root)
+
+  // Toggle outline sidebar with "o"
+  await vi.waitFor(() => {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "o", bubbles: true }))
+    expect(isOutlineSidebarOpen.value).toBe(true)
+  })
+  // Toggle off with "o"
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "o", bubbles: true }))
+  expect(isOutlineSidebarOpen.value).toBe(false)
+
+  // When outlineTree is empty, "o" does not open outline sidebar
+  outlineTree.value = []
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "o", bubbles: true }))
+  expect(isOutlineSidebarOpen.value).toBe(false)
+  outlineTree.value = [{ id: "h1", level: 1, text: "Section 1", children: [] }]
+
+  // Toggle annotation sidebar with "a"
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }))
+  expect(isSidebarOpen.value).toBe(true)
+  // Toggle off with "a"
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }))
+  expect(isSidebarOpen.value).toBe(false)
+
+  // Auto-close outline sidebar on narrow viewport when opening annotations sidebar
+  setOutlineSidebarOpen(true)
+  window.innerWidth = outlineSidebarWidth.value + sidebarWidth.value + 40 // narrow
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }))
+  expect(isSidebarOpen.value).toBe(true)
+  expect(isOutlineSidebarOpen.value).toBe(false)
+  isSidebarOpen.value = false
+
+  // Does not trigger when typing inside an editable element
+  const input = document.createElement("input")
+  root.append(input)
+  input.focus()
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }))
+  expect(isSidebarOpen.value).toBe(false)
+
+  // Does not trigger when activeSelection is in editor mode
+  activeSelection.value = {
+    annotationId: "anno-edit",
+    mode: "editor",
+    rect: { top: 0, left: 0, width: 10, height: 10, bottom: 10 },
+  }
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }))
+  expect(isSidebarOpen.value).toBe(false)
 })
 
 test("minimap preference hides existing ticks", () => {

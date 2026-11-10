@@ -1,5 +1,6 @@
-import { useState } from "preact/hooks"
+import { useEffect, useState } from "preact/hooks"
 import type { W3CAnnotation } from "../shared/types.ts"
+import { DEFAULT_SETTINGS } from "../shared/settings.ts"
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -11,6 +12,7 @@ import {
   TrashIcon,
 } from "../ui/icons.tsx"
 import {
+  activeSelection,
   annotations,
   extractAnnotationColor,
   extractNoteText,
@@ -304,6 +306,54 @@ export function SidebarLayer({
   const readOnly = isReadOnlyMode.value
   const width = sidebarWidth.value
   const [isResizing, setIsResizing] = useState(false)
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.repeat ||
+        activeSelection.value?.mode === "editor"
+      ) {
+        return
+      }
+      const target = event.composedPath?.()[0] ?? event.target
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+      ) {
+        return
+      }
+      const shortcuts = readerSettings.value?.shortcuts ?? DEFAULT_SETTINGS.shortcuts
+      const key = event.key.toLowerCase()
+
+      if (shortcuts.toggleOutlineSidebar && key === shortcuts.toggleOutlineSidebar.toLowerCase()) {
+        if (outlineTree.value.length > 0) {
+          event.preventDefault()
+          setOutlineSidebarOpen(!isOutlineSidebarOpen.value)
+        }
+      } else if (
+        shortcuts.toggleAnnotationSidebar &&
+        key === shortcuts.toggleAnnotationSidebar.toLowerCase()
+      ) {
+        event.preventDefault()
+        const nextOpen = !isSidebarOpen.value
+        isSidebarOpen.value = nextOpen
+        if (
+          nextOpen &&
+          isOutlineSidebarOpen.value &&
+          typeof window !== "undefined" &&
+          window.innerWidth > 0 &&
+          outlineSidebarWidth.value + sidebarWidth.value + 48 > window.innerWidth
+        ) {
+          setOutlineSidebarOpen(false)
+        }
+      }
+    }
+    document.addEventListener("keydown", handleKeyDown)
+    return () => document.removeEventListener("keydown", handleKeyDown)
+  }, [])
 
   const handleResizeStart = (e: PointerEvent) => {
     e.preventDefault()

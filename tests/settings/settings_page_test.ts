@@ -254,3 +254,64 @@ test("light and dark mode highlight previews render and switching between modes 
     expect(darkText.style.backgroundColor).not.toBe("transparent")
   })
 })
+
+test("Keyboard shortcuts card renders, accepts single keys without modifiers, and saves shortcuts", async () => {
+  const fetch = vi.fn(
+    async (_url: string, options: { body: string; headers: Record<string, string> }) =>
+      new Response(
+        JSON.stringify({
+          ...initial(),
+          revision: "saved-shortcuts",
+          settings: JSON.parse(options.body) as SettingsSnapshot["settings"],
+        }),
+      ),
+  )
+  vi.stubGlobal("fetch", fetch)
+  await mount()
+
+  const shortcutsCard = root.querySelector("#shortcuts")!
+  expect(shortcutsCard).not.toBeNull()
+  expect(shortcutsCard.querySelector("h3")?.textContent).toBe("Keyboard shortcuts")
+
+  // Check inputs exist with initial default shortcuts
+  const style1Input = root.querySelector<HTMLInputElement>(
+    'input[aria-label="Apply highlight style 1"]',
+  )!
+  const outlineInput = root.querySelector<HTMLInputElement>(
+    'input[aria-label="Toggle outline sidebar"]',
+  )!
+  const annotationInput = root.querySelector<HTMLInputElement>(
+    'input[aria-label="Toggle annotation sidebar"]',
+  )!
+  expect(style1Input.value).toBe("1")
+  expect(outlineInput.value).toBe("o")
+  expect(annotationInput.value).toBe("a")
+
+  // Test onKeyDown: pressing backspace clears the shortcut
+  style1Input.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true }))
+  await vi.waitFor(() => expect(style1Input.value).toBe(""))
+
+  // Test onKeyDown: typing a key sets the shortcut in lowercase
+  style1Input.dispatchEvent(new KeyboardEvent("keydown", { key: "H", bubbles: true }))
+  await vi.waitFor(() => expect(style1Input.value).toBe("h"))
+
+  // Test onKeyDown: modifier keys are ignored
+  style1Input.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }),
+  )
+  expect(style1Input.value).toBe("h")
+
+  // Test onInput: updates value from input event
+  outlineInput.value = "p"
+  outlineInput.dispatchEvent(new Event("input", { bubbles: true }))
+  await vi.waitFor(() => expect(outlineInput.value).toBe("p"))
+
+  // Save changes
+  expect(button("Save changes").disabled).toBe(false)
+  button("Save changes").click()
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+  const saved = JSON.parse(fetch.mock.calls[0][1].body) as SettingsSnapshot["settings"]
+  expect(saved.shortcuts.highlightStyle1).toBe("h")
+  expect(saved.shortcuts.toggleOutlineSidebar).toBe("p")
+  expect(saved.shortcuts.toggleAnnotationSidebar).toBe("a")
+})
