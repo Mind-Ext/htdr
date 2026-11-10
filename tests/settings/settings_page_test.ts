@@ -71,25 +71,27 @@ afterEach(() => {
   document.documentElement.removeAttribute("data-theme")
 })
 
-test("theme previews remain local until Save; Discard restores the saved theme", async () => {
-  const fetch = vi.fn(async (url: string) => {
-    if (url.includes("/api/prune")) {
-      return new Response(JSON.stringify({ ok: true, stats: null }))
-    }
-    return new Response(JSON.stringify({ ok: true }))
-  })
+test("theme changes auto-save without manual save controls", async () => {
+  const fetch = createSaveFetch()
   vi.stubGlobal("fetch", fetch)
   await mount()
   root.querySelector<HTMLButtonElement>('[aria-label="Dark theme"]')!.click()
   await vi.waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"))
-  expect(fetch.mock.calls.some(([url]) => url === "/api/settings")).toBe(false)
-  expect(button("Save changes").disabled).toBe(false)
-  button("Discard changes").click()
-  await vi.waitFor(() => expect(document.documentElement.hasAttribute("data-theme")).toBe(false))
-  expect(button("Save changes").disabled).toBe(true)
+  await vi.waitFor(() =>
+    expect(fetch.mock.calls.some(([url]) => url === "/api/settings")).toBe(true),
+  )
+  expect(
+    (
+      JSON.parse(
+        fetch.mock.calls.find(([url]) => url === "/api/settings")![1]!.body!,
+      ) as SettingsSnapshot["settings"]
+    ).theme,
+  ).toBe("dark")
+  expect(button("Save changes")).toBeUndefined()
+  expect(button("Discard changes")).toBeUndefined()
 })
 
-test("Save sends a revision and separate annotation default, then clears the draft", async () => {
+test("Auto-save sends a revision and separate annotation default, then clears the draft", async () => {
   let savedSettings: SettingsSnapshot["settings"] | undefined
   const fetch = createSaveFetch((s) => {
     savedSettings = s
@@ -99,8 +101,7 @@ test("Save sends a revision and separate annotation default, then clears the dra
   const select = root.querySelector<HTMLSelectElement>(".defaults label:nth-child(2) select")!
   select.value = "green"
   select.dispatchEvent(new Event("change", { bubbles: true }))
-  await vi.waitFor(() => expect(button("Save changes").disabled).toBe(false))
-  button("Save changes").click()
+  await vi.waitFor(() => expect(root.textContent).toContain("Waiting to save"))
   await vi.waitFor(() =>
     expect(fetch.mock.calls.some(([url]) => url === "/api/settings")).toBe(true),
   )
@@ -111,7 +112,7 @@ test("Save sends a revision and separate annotation default, then clears the dra
     defaultHighlightStyle: "yellow",
     defaultAnnotationStyle: "green",
   })
-  await vi.waitFor(() => expect(button("Save changes").disabled).toBe(true))
+  await vi.waitFor(() => expect(root.textContent).toContain("Changes saved."))
 })
 
 test("external edits preserve a dirty draft and disable saving until reload", async () => {
@@ -119,11 +120,11 @@ test("external edits preserve a dirty draft and disable saving until reload", as
   const input = root.querySelector<HTMLInputElement>('[aria-label="Style 1 name"]')!
   input.value = "My draft"
   input.dispatchEvent(new Event("input", { bubbles: true }))
-  await vi.waitFor(() => expect(button("Save changes").disabled).toBe(false))
+  await vi.waitFor(() => expect(root.textContent).toContain("Waiting to save"))
   listener({ ...initial(), revision: "external" })
   await vi.waitFor(() => expect(root.textContent).toContain("Your draft is preserved"))
   expect(input.value).toBe("My draft")
-  expect(button("Save changes").disabled).toBe(true)
+  expect(root.textContent).toContain("Auto-save paused")
 })
 
 test("Media archival card updates maxVideoSizeMb and maxAudioSizeMb", async () => {
@@ -143,8 +144,7 @@ test("Media archival card updates maxVideoSizeMb and maxAudioSizeMb", async () =
   audioInput.value = "10"
   audioInput.dispatchEvent(new Event("input", { bubbles: true }))
 
-  await vi.waitFor(() => expect(button("Save changes").disabled).toBe(false))
-  button("Save changes").click()
+  await vi.waitFor(() => expect(root.textContent).toContain("Waiting to save"))
   await vi.waitFor(() =>
     expect(fetch.mock.calls.some(([url]) => url === "/api/settings")).toBe(true),
   )
@@ -203,7 +203,7 @@ test("reordering highlight styles via switch-order handle persists the new key o
     ),
   )
   expect(root.querySelector<HTMLInputElement>('[aria-label="Style 2 name"]')!.value).toBe("Yellow")
-  expect(button("Save changes").disabled).toBe(false)
+  expect(root.textContent).toContain("Waiting to save")
 
   // Test keyboard ArrowDown on Style 1 (Green -> moves down to index 1)
   const newHandle1 = root.querySelector<HTMLButtonElement>('[aria-label="Reorder style 1"]')!
@@ -226,7 +226,6 @@ test("reordering highlight styles via switch-order handle persists the new key o
   )
 
   // Save changes and check payload styles key order
-  button("Save changes").click()
   await vi.waitFor(() =>
     expect(fetch.mock.calls.some(([url]) => url === "/api/settings")).toBe(true),
   )
@@ -338,12 +337,11 @@ test("Keyboard shortcuts card renders, accepts single keys without modifiers, an
   await vi.waitFor(() => expect(outlineInput.value).toBe("p"))
 
   // Save changes
-  expect(button("Save changes").disabled).toBe(false)
-  button("Save changes").click()
+  expect(root.textContent).toContain("Waiting to save")
   await vi.waitFor(() =>
     expect(fetch.mock.calls.some(([url]) => url === "/api/settings")).toBe(true),
   )
-  expect(savedSettings?.shortcuts.highlightStyle1).toBe("h")
+  await vi.waitFor(() => expect(savedSettings?.shortcuts.highlightStyle1).toBe("h"))
   expect(savedSettings?.shortcuts.toggleOutlineSidebar).toBe("p")
   expect(savedSettings?.shortcuts.toggleAnnotationSidebar).toBe("a")
 })
@@ -507,7 +505,7 @@ test("DOM pruning card renders default rules with summary toggle, allows disabli
   // 1. Disable Global (default) rule
   globalToggle.click()
   await vi.waitFor(() => expect(globalToggle.checked).toBe(false))
-  expect(button("Save changes").disabled).toBe(false)
+  expect(root.textContent).toContain("Unapplied changes")
 
   // 2. Add custom rule
   const addBtn = button("Add rule")
@@ -568,8 +566,8 @@ test("DOM pruning card renders default rules with summary toggle, allows disabli
     ).toBe(".cookie\n.ads"),
   )
 
-  // Save changes
-  button("Save changes").click()
+  // Apply the entire pruning card.
+  button("Apply pruning rules").click()
   await vi.waitFor(() =>
     expect(fetch.mock.calls.some(([url]) => url === "/api/settings")).toBe(true),
   )
@@ -604,5 +602,203 @@ test("DOM pruning card renders default rules with summary toggle, allows disabli
   await vi.waitFor(() => {
     expect(root.querySelectorAll("#pruning details.prune-rule")).toHaveLength(2)
   })
-  expect(button("Save changes").disabled).toBe(false)
+  expect(root.textContent).toContain("Unapplied changes")
+  button("Apply pruning rules").click()
+  await vi.waitFor(() => expect(savedSettings?.pruneRules).toHaveLength(2))
+})
+
+test("auto-save serializes requests, preserves newer edits, and recognizes its disk notification", async () => {
+  let finish!: (response: Response) => void
+  const requests: { settings: SettingsSnapshot["settings"]; revision: string }[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, options?: RequestInit) => {
+      if (url !== "/api/settings") return new Response(JSON.stringify({ ok: true, stats: null }))
+      const settings = JSON.parse(options!.body as string) as SettingsSnapshot["settings"]
+      requests.push({
+        settings,
+        revision: (options!.headers as Record<string, string>)["If-Match"],
+      })
+      if (requests.length === 1)
+        return new Promise<Response>((resolve) => {
+          finish = resolve
+        })
+      return new Response(JSON.stringify({ ...initial(), revision: "second", settings }))
+    }),
+  )
+  await mount()
+  const input = root.querySelector<HTMLInputElement>('[aria-label="Style 1 name"]')!
+  input.value = "First"
+  input.dispatchEvent(new Event("input", { bubbles: true }))
+  await vi.waitFor(() => expect(requests).toHaveLength(1))
+  expect(root.querySelector("fieldset")!.disabled).toBe(false)
+  input.value = "Second"
+  input.dispatchEvent(new Event("input", { bubbles: true }))
+  await vi.waitFor(() => expect(input.value).toBe("Second"))
+  const saved = { ...initial(), revision: "first", settings: requests[0].settings }
+  listener(saved)
+  finish(new Response(JSON.stringify(saved)))
+  await vi.waitFor(() => expect(requests).toHaveLength(2))
+  expect(requests[1].revision).toBe("first")
+  expect(requests[1].settings.styles.yellow.label).toBe("Second")
+  expect(input.value).toBe("Second")
+  expect(root.textContent).not.toContain("Your draft is preserved")
+})
+
+test("failed auto-save retains edits and allows retry without looping requests", async () => {
+  const fetch = createSaveFetch()
+  fetch.mockImplementationOnce(async () => new Response(JSON.stringify({ ok: true, stats: null })))
+  fetch.mockImplementationOnce(
+    async () => new Response(JSON.stringify({ error: "Disk unavailable" }), { status: 500 }),
+  )
+  vi.stubGlobal("fetch", fetch)
+  await mount()
+  root.querySelector<HTMLButtonElement>('[aria-label="Dark theme"]')!.click()
+  await vi.waitFor(() => expect(root.textContent).toContain("Disk unavailable"))
+  expect(document.documentElement.dataset.theme).toBe("dark")
+  const calls = fetch.mock.calls.length
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  expect(fetch.mock.calls).toHaveLength(calls)
+  button("Retry save").click()
+  await vi.waitFor(() => expect(root.textContent).toContain("Changes saved."))
+})
+
+test("script regex validation runs on Apply and retains invalid drafts", async () => {
+  const fetch = createSaveFetch()
+  vi.stubGlobal("fetch", fetch)
+  await mount()
+  const input = root.querySelector<HTMLTextAreaElement>("#scripts textarea")!
+  input.value = "["
+  input.dispatchEvent(new Event("input", { bubbles: true }))
+  await vi.waitFor(() => expect(button("Apply script rules").disabled).toBe(false))
+  button("Apply script rules").click()
+  await vi.waitFor(() => expect(root.querySelector("#scripts [role=alert]")).not.toBeNull())
+  expect(fetch.mock.calls.some(([url]) => url === "/api/settings")).toBe(false)
+  expect(input.value).toBe("[")
+  input.value = "example\\.org"
+  input.dispatchEvent(new Event("input", { bubbles: true }))
+  await vi.waitFor(() => expect(button("Apply script rules").disabled).toBe(false))
+  button("Apply script rules").click()
+  await vi.waitFor(() => expect(button("Apply script rules").disabled).toBe(true))
+  expect(fetch.mock.calls.filter(([url]) => url === "/api/settings")).toHaveLength(1)
+})
+
+test("Apply preserves textarea whitespace and avoids redundant normalized writes", async () => {
+  const fetch = createSaveFetch()
+  vi.stubGlobal("fetch", fetch)
+  await mount()
+  const input = root.querySelector<HTMLTextAreaElement>("#scripts textarea")!
+  input.value = "example\\.org\n"
+  input.dispatchEvent(new Event("input", { bubbles: true }))
+  await vi.waitFor(() => expect(button("Apply script rules").disabled).toBe(false))
+  button("Apply script rules").click()
+  await vi.waitFor(() => expect(button("Apply script rules").disabled).toBe(true))
+  expect(input.value).toBe("example\\.org\n")
+  input.value += "\n"
+  input.dispatchEvent(new Event("input", { bubbles: true }))
+  await vi.waitFor(() => expect(root.textContent).toContain("Unapplied changes"))
+  await vi.waitFor(() => expect(button("Apply script rules").disabled).toBe(false))
+  button("Apply script rules").click()
+  await vi.waitFor(() => expect(button("Apply script rules").disabled).toBe(true))
+  expect(input.value).toBe("example\\.org\n\n")
+  expect(fetch.mock.calls.filter(([url]) => url === "/api/settings")).toHaveLength(1)
+})
+
+test("script rules stay local after blur and require explicit Apply", async () => {
+  const fetch = createSaveFetch()
+  vi.stubGlobal("fetch", fetch)
+  await mount()
+  const input = root.querySelector<HTMLTextAreaElement>("#scripts textarea")!
+  input.focus()
+  input.value = "^h"
+  input.dispatchEvent(new Event("input", { bubbles: true }))
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  expect(fetch.mock.calls.some(([url]) => url === "/api/settings")).toBe(false)
+  input.value = "^https://example\\.org/"
+  input.dispatchEvent(new Event("input", { bubbles: true }))
+  input.blur()
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  expect(fetch.mock.calls.some(([url]) => url === "/api/settings")).toBe(false)
+  await vi.waitFor(() => expect(button("Apply script rules").disabled).toBe(false))
+  button("Apply script rules").click()
+  await vi.waitFor(() => expect(button("Apply script rules").disabled).toBe(true))
+  const payload = JSON.parse(
+    fetch.mock.calls.find(([url]) => url === "/api/settings")![1]!.body!,
+  ) as SettingsSnapshot["settings"]
+  expect(payload.scriptWhitelist).toEqual(["^https://example\\.org/"])
+})
+
+test("an incomplete new pruning rule stays local while other options auto-save", async () => {
+  let savedSettings: SettingsSnapshot["settings"] | undefined
+  vi.stubGlobal(
+    "fetch",
+    createSaveFetch((settings) => {
+      savedSettings = settings
+    }),
+  )
+  await mount()
+  button("Add rule").click()
+  await vi.waitFor(() => expect(root.querySelectorAll("details.prune-rule")).toHaveLength(3))
+  root.querySelector<HTMLButtonElement>('[aria-label="Dark theme"]')!.click()
+  await vi.waitFor(() => expect(savedSettings?.theme).toBe("dark"))
+  expect(savedSettings!.pruneRules).toHaveLength(2)
+  expect(root.querySelectorAll("details.prune-rule")).toHaveLength(3)
+  expect(root.textContent).toContain("Complete the host and selectors before applying this rule.")
+  expect(button("Retry save")).toBeUndefined()
+})
+
+test("Apply isolates rule cards from auto-save and validates CSS before writing", async () => {
+  const writes: SettingsSnapshot["settings"][] = []
+  vi.stubGlobal(
+    "fetch",
+    createSaveFetch((settings) => writes.push(settings)),
+  )
+  await mount()
+  button("Add rule").click()
+  await vi.waitFor(() => expect(root.querySelectorAll("details.prune-rule")).toHaveLength(3))
+  const name = root.querySelector<HTMLInputElement>('[aria-label="Pruning name 3"]')!
+  const host = root.querySelector<HTMLInputElement>('[aria-label="Pruning host 3"]')!
+  const css = root.querySelector<HTMLTextAreaElement>('[aria-label="Pruning selectors 3"]')!
+  const regex = root.querySelector<HTMLTextAreaElement>("#scripts textarea")!
+  name.value = "Custom"
+  name.dispatchEvent(new Event("input", { bubbles: true }))
+  host.value = "example.org"
+  host.dispatchEvent(new Event("input", { bubbles: true }))
+  css.value = "["
+  css.dispatchEvent(new Event("input", { bubbles: true }))
+  regex.value = "["
+  regex.dispatchEvent(new Event("input", { bubbles: true }))
+  root.querySelector<HTMLButtonElement>('[aria-label="Dark theme"]')!.click()
+  await vi.waitFor(() => expect(writes).toHaveLength(1))
+  expect(writes[0].theme).toBe("dark")
+  expect(writes[0].pruneRules).toEqual(initial().settings.pruneRules)
+  expect(writes[0].scriptWhitelist).toEqual(initial().settings.scriptWhitelist)
+  await vi.waitFor(() => expect(button("Apply pruning rules").disabled).toBe(false))
+  button("Apply pruning rules").click()
+  await vi.waitFor(() =>
+    expect(root.querySelector("#pruning [role=alert]")?.textContent).toContain(
+      "Invalid CSS selector",
+    ),
+  )
+  expect(writes).toHaveLength(1)
+  css.value = ".ads\n"
+  css.dispatchEvent(new Event("input", { bubbles: true }))
+  await vi.waitFor(() => expect(css.value).toBe(".ads\n"))
+  button("Apply pruning rules").click()
+  await vi.waitFor(() => expect(writes).toHaveLength(2))
+  expect(writes[1].pruneRules.at(-1)?.selectors).toEqual([".ads"])
+  expect(writes[1].scriptWhitelist).toEqual(initial().settings.scriptWhitelist)
+  expect(writes[1].theme).toBe("dark")
+  await vi.waitFor(() => expect(button("Apply script rules").disabled).toBe(false))
+  button("Apply script rules").click()
+  await vi.waitFor(() => expect(root.querySelector("#scripts [role=alert]")).not.toBeNull())
+  expect(writes).toHaveLength(2)
+  regex.value = "example\\.org"
+  regex.dispatchEvent(new Event("input", { bubbles: true }))
+  await vi.waitFor(() => expect(regex.value).toBe("example\\.org"))
+  button("Apply script rules").click()
+  await vi.waitFor(() => expect(writes).toHaveLength(3))
+  expect(writes[2].scriptWhitelist).toEqual(["example\\.org"])
+  expect(writes[2].pruneRules).toEqual(writes[1].pruneRules)
+  expect(css.value).toBe(".ads\n")
 })

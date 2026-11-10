@@ -14,7 +14,6 @@ import { connectSettings } from "../shared/settings_client.ts"
 import { applyThemeToElement, resolveHighlightColors, type HighlightColor } from "../ui/tokens.ts"
 import { Button, ThemeToggle } from "../ui/primitives.tsx"
 import {
-  CheckIcon,
   ChevronRightIcon,
   PlusIcon,
   GripHorizontalIcon,
@@ -49,21 +48,34 @@ export function SettingsApp() {
   const [draft, setDraft] = useState<Settings>(structuredClone(DEFAULT_SETTINGS))
   const [rows, setRows] = useState<PruneRow[]>([])
   const [patterns, setPatterns] = useState("")
+  const [savedEdits, setSavedEdits] = useState("")
+  const [savedRows, setSavedRows] = useState("")
+  const [savedPatterns, setSavedPatterns] = useState("")
+  const [ruleErrors, setRuleErrors] = useState({ pruning: "", scripts: "" })
+  const [retryable, setRetryable] = useState(false)
   const [conflict, setConflict] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const pending = useRef<Settings | null>(null)
+  const attempted = useRef("")
   const [error, setError] = useState("")
   const [status, setStatus] = useState("")
   const [url, setUrl] = useState("")
   const [testResult, setTestResult] = useState("")
-  const dirty =
-    snapshot !== null &&
-    (JSON.stringify(draft) !== JSON.stringify(snapshot.settings) ||
-      JSON.stringify(rows) !== JSON.stringify(rowsFor(snapshot.settings)) ||
-      patterns !== snapshot.settings.scriptWhitelist.join("\n"))
+  const edits = JSON.stringify(draft)
+  const autoDirty = snapshot !== null && edits !== savedEdits
+  const pruningDirty = snapshot !== null && JSON.stringify(rows) !== savedRows
+  const scriptsDirty = snapshot !== null && patterns !== savedPatterns
+  const dirty = autoDirty || pruningDirty || scriptsDirty
   const latest = useRef({ dirty, revision: snapshot?.revision })
   latest.current = { dirty, revision: snapshot?.revision }
 
   function accept(next: SettingsSnapshot) {
+    attempted.current = ""
+    setSavedEdits(JSON.stringify(next.settings))
+    setSavedRows(JSON.stringify(rowsFor(next.settings)))
+    setSavedPatterns(next.settings.scriptWhitelist.join("\n"))
+    setRuleErrors({ pruning: "", scripts: "" })
     setSnapshot(next)
     setDraft(structuredClone(next.settings))
     setRows(rowsFor(next.settings))
@@ -82,6 +94,13 @@ export function SettingsApp() {
           }
           if (next.revision === latest.current.revision) {
             setSnapshot(next)
+            return
+          }
+          // The disk watcher can deliver our own write before the PUT response.
+          if (
+            pending.current &&
+            JSON.stringify(next.settings) === JSON.stringify(pending.current)
+          ) {
             return
           }
           if (latest.current.dirty) {
@@ -134,23 +153,50 @@ export function SettingsApp() {
     }
   }
 
-  async function save() {
-    setBusy(true)
-    setError("")
+  useEffect(() => {
+    if (attempted.current !== edits) attempted.current = ""
+    if (!autoDirty || busy || saving || conflict || attempted.current === edits) return
+    const timer = window.setTimeout(() => {
+      void save()
+    }, 350)
+    return () => window.clearTimeout(timer)
+  }, [edits, autoDirty, busy, saving, conflict, snapshot])
+
+  async function save(section: "options" | "pruning" | "scripts" = "options") {
+    if (pending.current || saving || busy || !snapshot || conflict) return
+    if (section === "options") attempted.current = edits
+    setSaving(true)
+    if (section === "options") {
+      setError("")
+      setRetryable(false)
+    } else {
+      setRuleErrors((previous) => ({ ...previous, [section]: "" }))
+    }
+    let validated = false
     try {
-      const pruneRules = rows.map((r) => ({
-        name: r.name.trim(),
-        host: r.host.trim().toLowerCase(),
-        selectors: lines(r.selectors),
-        enabled: r.enabled,
-        ...(r.isDefault ? { isDefault: true } : {}),
-      }))
-      const { pruneSelectors: _ignored, ...restDraft } = draft
+      const pruneRules =
+        section === "pruning"
+          ? rows.map((r) => ({
+              name: r.name.trim(),
+              host: r.host.trim().toLowerCase(),
+              selectors: lines(r.selectors),
+              enabled: r.enabled,
+              ...(r.isDefault ? { isDefault: true } : {}),
+            }))
+          : snapshot.settings.pruneRules
+      const { pruneSelectors: _ignored, ...restDraft } =
+        section === "options" ? draft : snapshot.settings
       const settings = parseSettings({
         ...restDraft,
-        scriptWhitelist: lines(patterns),
+        scriptWhitelist:
+          section === "scripts" ? lines(patterns) : snapshot.settings.scriptWhitelist,
         pruneRules,
       })
+      const markSaved = () => {
+        if (section === "options") setSavedEdits(edits)
+        else if (section === "pruning") setSavedRows(JSON.stringify(rows))
+        else setSavedPatterns(patterns)
+      }
       for (const rule of settings.pruneRules) {
         for (const selector of rule.selectors) {
           try {
@@ -160,9 +206,15 @@ export function SettingsApp() {
           }
         }
       }
+      validated = true
+      if (JSON.stringify(settings) === JSON.stringify(snapshot.settings)) {
+        markSaved()
+        return
+      }
+      pending.current = settings
       const response = await fetch("/api/settings", {
         method: "PUT",
-        headers: { "Content-Type": "application/json", "If-Match": snapshot!.revision },
+        headers: { "Content-Type": "application/json", "If-Match": snapshot.revision },
         body: JSON.stringify(settings),
       })
       const result = (await response.json()) as SettingsSnapshot & { error?: string }
@@ -170,12 +222,23 @@ export function SettingsApp() {
         if (response.status === 409) setConflict(true)
         throw new Error(result.error ?? "Could not save settings.")
       }
-      accept(result)
+      latest.current.revision = result.revision
+      // Keep raw text (including newlines and spaces) and any newer edits intact.
+      setSnapshot(result)
+      markSaved()
+      if (section === "options") attempted.current = ""
       setStatus("Changes saved. Open readers have been updated.")
     } catch (error) {
-      setError(error instanceof Error ? error.message : String(error))
+      const message = error instanceof Error ? error.message : String(error)
+      if (section === "options") {
+        setError(message)
+        setRetryable(validated)
+      } else {
+        setRuleErrors((previous) => ({ ...previous, [section]: message }))
+      }
     } finally {
-      setBusy(false)
+      pending.current = null
+      setSaving(false)
     }
   }
 
@@ -275,7 +338,7 @@ export function SettingsApp() {
               <SettingsIcon size={21} />
               Settings
             </h1>
-            <p>Changes apply when you save.</p>
+            <p>Preferences save automatically. Apply script and pruning rule changes explicitly.</p>
           </div>
         </div>
         {snapshot.warning && (
@@ -642,7 +705,9 @@ export function SettingsApp() {
                       <span class="hint">
                         {row.isDefault
                           ? "Default rules cannot be edited, but can be disabled."
-                          : "One selector per line."}
+                          : !row.host.trim() || !lines(row.selectors).length
+                            ? "Complete the host and selectors before applying this rule."
+                            : "One selector per line."}
                       </span>
                       {!row.isDefault && (
                         <Button
@@ -669,6 +734,25 @@ export function SettingsApp() {
                     Add rule
                   </Button>
                 </div>
+
+                <div class="row">
+                  <span class="hint">
+                    {pruningDirty ? "Unapplied changes" : "All changes applied"}
+                  </span>
+                  <Button
+                    disabled={!pruningDirty || busy || saving || conflict}
+                    onClick={() => {
+                      void save("pruning")
+                    }}
+                  >
+                    Apply pruning rules
+                  </Button>
+                </div>
+                {ruleErrors.pruning && (
+                  <div class="notice error" role="alert">
+                    {ruleErrors.pruning}
+                  </div>
+                )}
               </div>
               <div class="card" id="scripts">
                 <h3>Third-party script rules</h3>
@@ -687,7 +771,9 @@ export function SettingsApp() {
                     }}
                   />
                 </label>
-                <div class="hint">One regular expression per line.</div>
+                <div class="hint">
+                  One regular expression per line. Use Apply script rules to activate changes.
+                </div>
                 <div class="test-row">
                   <input
                     aria-label="Script URL to test"
@@ -711,6 +797,25 @@ export function SettingsApp() {
                 <div role="status" class="hint">
                   {testResult}
                 </div>
+
+                <div class="row">
+                  <span class="hint">
+                    {scriptsDirty ? "Unapplied changes" : "All changes applied"}
+                  </span>
+                  <Button
+                    disabled={!scriptsDirty || busy || saving || conflict}
+                    onClick={() => {
+                      void save("scripts")
+                    }}
+                  >
+                    Apply script rules
+                  </Button>
+                </div>
+                {ruleErrors.scripts && (
+                  <div class="notice error" role="alert">
+                    {ruleErrors.scripts}
+                  </div>
+                )}
               </div>
               <div class="card" id="media">
                 <h3>Media archival</h3>
@@ -760,28 +865,30 @@ export function SettingsApp() {
       <div class="savebar">
         <div class="save-inner">
           <span role="status" aria-live="polite">
-            {busy ? "Working…" : dirty ? "Unsaved changes" : status || "All changes saved"}
+            {busy
+              ? "Loading…"
+              : saving
+                ? "Saving…"
+                : conflict
+                  ? "Auto-save paused: reload settings to continue"
+                  : autoDirty
+                    ? error
+                      ? "Changes not saved"
+                      : "Waiting to save…"
+                    : pruningDirty || scriptsDirty
+                      ? "Unapplied rule changes"
+                      : status || "All changes saved"}
           </span>
-          <Button
-            onClick={() => {
-              accept(snapshot)
-              setError("")
-              setStatus("")
-            }}
-            disabled={!dirty || busy || conflict}
-          >
-            Discard changes
-          </Button>
-          <Button
-            variant="primary"
-            onClick={() => {
-              void save()
-            }}
-            disabled={!dirty || busy || conflict}
-          >
-            <CheckIcon />
-            Save changes
-          </Button>
+          {autoDirty && error && retryable && !conflict && (
+            <Button
+              disabled={busy || saving}
+              onClick={() => {
+                void save()
+              }}
+            >
+              Retry save
+            </Button>
+          )}
         </div>
       </div>
     </>
