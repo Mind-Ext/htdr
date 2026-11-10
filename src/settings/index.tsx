@@ -258,18 +258,60 @@ input[type="color"] {
 }
 .prune-rule {
   border-top: 1px solid var(--htdr-border);
-  padding-top: 14px;
-  margin-top: 14px;
+  padding-top: 12px;
+  margin-top: 12px;
+}
+.prune-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  cursor: pointer;
+  user-select: none;
+  padding: 4px 0;
+  gap: 12px;
+}
+.prune-summary:focus-visible {
+  outline: 2px solid var(--htdr-focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.prune-title {
+  font-weight: 500;
+  color: var(--htdr-text-primary);
+}
+.prune-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.prune-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--htdr-text-muted);
+  cursor: pointer;
+  user-select: none;
+}
+.prune-toggle input[type="checkbox"] {
+  cursor: pointer;
+  margin: 0;
+}
+.prune-body {
   display: grid;
-  gap: 8px;
+  gap: 10px;
+  padding: 10px 0 4px;
 }
 .prune-head {
-  display: flex;
-  gap: 8px;
-  align-items: end;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
 }
-.prune-head label {
-  flex: 1;
+input:disabled,
+textarea:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+  background: var(--htdr-bg-subtle);
 }
 .notice {
   padding: 10px 12px;
@@ -415,11 +457,20 @@ dd {
 }
 `
 
-type PruneRow = { host: string; selectors: string }
+type PruneRow = {
+  name: string
+  host: string
+  selectors: string
+  enabled: boolean
+  isDefault?: boolean
+}
 const rowsFor = (settings: Settings): PruneRow[] =>
-  Object.entries(settings.pruneSelectors).map(([host, selectors]) => ({
-    host,
-    selectors: selectors.join("\n"),
+  (settings.pruneRules ?? []).map((rule) => ({
+    name: rule.name,
+    host: rule.host,
+    selectors: rule.selectors.join("\n"),
+    enabled: rule.enabled,
+    ...(rule.isDefault ? { isDefault: true } : {}),
   }))
 const lines = (text: string) =>
   text
@@ -521,22 +572,28 @@ export function SettingsApp() {
     setBusy(true)
     setError("")
     try {
-      const hosts = rows.map((r) => r.host.trim().toLowerCase())
-      if (new Set(hosts).size !== hosts.length)
-        throw new Error("Each pruning host can appear only once.")
+      const pruneRules = rows.map((r) => ({
+        name: r.name.trim(),
+        host: r.host.trim().toLowerCase(),
+        selectors: lines(r.selectors),
+        enabled: r.enabled,
+        ...(r.isDefault ? { isDefault: true } : {}),
+      }))
+      const { pruneSelectors: _ignored, ...restDraft } = draft
       const settings = parseSettings({
-        ...draft,
+        ...restDraft,
         scriptWhitelist: lines(patterns),
-        pruneSelectors: Object.fromEntries(rows.map((r, i) => [hosts[i], lines(r.selectors)])),
+        pruneRules,
       })
-      for (const selectors of Object.values(settings.pruneSelectors))
-        for (const selector of selectors) {
+      for (const rule of settings.pruneRules) {
+        for (const selector of rule.selectors) {
           try {
             document.createDocumentFragment().querySelector(selector)
           } catch {
             throw new Error(`Invalid CSS selector: ${selector}`)
           }
         }
+      }
       const response = await fetch("/api/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json", "If-Match": snapshot!.revision },
@@ -1014,50 +1071,100 @@ export function SettingsApp() {
                   sites; host rules also apply to subdomains.
                 </p>
                 {rows.map((row, i) => (
-                  <div class="prune-rule">
-                    <div class="prune-head">
+                  <details
+                    class="prune-rule"
+                    key={row.isDefault ? `default-${row.name}` : `custom-${i}`}
+                  >
+                    <summary class="prune-summary">
+                      <span class="prune-title">{row.name.trim() || "Untitled rule"}</span>
+                      <div class="prune-controls" onClick={(e) => e.stopPropagation()}>
+                        <label class="prune-toggle">
+                          <input
+                            type="checkbox"
+                            aria-label={`Enable ${row.name || `pruning rule ${i + 1}`}`}
+                            checked={row.enabled}
+                            onChange={(e) => {
+                              const checked = e.currentTarget.checked
+                              setRows((prev) =>
+                                prev.map((r, j) => (j === i ? { ...r, enabled: checked } : r)),
+                              )
+                            }}
+                          />
+                          <span>{row.enabled ? "Enabled" : "Disabled"}</span>
+                        </label>
+                        {!row.isDefault && (
+                          <Button
+                            aria-label={`Remove pruning rule ${i + 1}`}
+                            onClick={() => setRows((prev) => prev.filter((_, j) => j !== i))}
+                          >
+                            <TrashIcon />
+                          </Button>
+                        )}
+                      </div>
+                    </summary>
+                    <div class="prune-body">
+                      <div class="prune-head">
+                        <label class="field">
+                          Name
+                          <input
+                            aria-label={`Pruning name ${i + 1}`}
+                            value={row.name}
+                            placeholder="Global"
+                            disabled={Boolean(row.isDefault)}
+                            onInput={(e) => {
+                              const value = e.currentTarget.value
+                              setRows((prev) =>
+                                prev.map((r, j) => (j === i ? { ...r, name: value } : r)),
+                              )
+                            }}
+                          />
+                        </label>
+                        <label class="field">
+                          Host
+                          <input
+                            aria-label={`Pruning host ${i + 1}`}
+                            value={row.host}
+                            placeholder="example.org"
+                            disabled={Boolean(row.isDefault)}
+                            onInput={(e) => {
+                              const value = e.currentTarget.value
+                              setRows((prev) =>
+                                prev.map((r, j) => (j === i ? { ...r, host: value } : r)),
+                              )
+                            }}
+                          />
+                        </label>
+                      </div>
                       <label class="field">
-                        Host
-                        <input
-                          aria-label={`Pruning host ${i + 1}`}
-                          value={row.host}
-                          placeholder="example.org"
-                          onInput={(e) =>
-                            setRows(
-                              rows.map((r, j) =>
-                                j === i ? { ...r, host: e.currentTarget.value } : r,
-                              ),
+                        CSS selectors
+                        <textarea
+                          aria-label={`Pruning selectors ${i + 1}`}
+                          spellcheck={false}
+                          value={row.selectors}
+                          disabled={Boolean(row.isDefault)}
+                          onInput={(e) => {
+                            const value = e.currentTarget.value
+                            setRows((prev) =>
+                              prev.map((r, j) => (j === i ? { ...r, selectors: value } : r)),
                             )
-                          }
+                          }}
                         />
                       </label>
-                      <Button
-                        aria-label={`Remove pruning rule ${i + 1}`}
-                        onClick={() => setRows(rows.filter((_, j) => j !== i))}
-                      >
-                        <TrashIcon />
-                      </Button>
+                      <span class="hint">
+                        {row.isDefault
+                          ? "Default rules cannot be edited, but can be disabled."
+                          : "One selector per line."}
+                      </span>
                     </div>
-                    <label class="field">
-                      CSS selectors
-                      <textarea
-                        spellcheck={false}
-                        value={row.selectors}
-                        onInput={(e) =>
-                          setRows(
-                            rows.map((r, j) =>
-                              j === i ? { ...r, selectors: e.currentTarget.value } : r,
-                            ),
-                          )
-                        }
-                      />
-                    </label>
-                    <span class="hint">One selector per line.</span>
-                  </div>
+                  </details>
                 ))}
                 <div class="row">
-                  <Button onClick={() => setRows([...rows, { host: "", selectors: "" }])}>
-                    Add host rule
+                  <Button
+                    onClick={() =>
+                      setRows([...rows, { name: "", host: "", selectors: "", enabled: true }])
+                    }
+                  >
+                    Add rule
                   </Button>
                 </div>
               </div>

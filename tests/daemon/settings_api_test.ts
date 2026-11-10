@@ -71,6 +71,14 @@ test("settings rejects malformed schemas, colors, regexes, shortcuts and selecto
     { scriptWhitelist: [42] },
     { pruneSelectors: { "bad/host": [] } },
     { pruneSelectors: { "*": ["div["] } },
+    { pruneRules: "not-an-array" },
+    { pruneRules: [null] },
+    { pruneRules: [{ name: "" }] },
+    { pruneRules: [{ name: "Rule", host: "bad host", selectors: [".a"], enabled: true }] },
+    { pruneRules: [{ name: "Rule", host: "*", selectors: [], enabled: true }] },
+    { pruneRules: [{ name: "Rule", host: "*", selectors: [""], enabled: true }] },
+    { pruneRules: [{ name: "Rule", host: "*", selectors: [".a"], enabled: "not-a-boolean" }] },
+    { pruneRules: [{ name: "Rule", host: "*", selectors: ["div["], enabled: false }] },
     { shortcuts: "not-an-object" },
   ]
   for (const patch of [{ color: "red" }, { mode: "dashed" }, { opacity: 2 }]) {
@@ -327,4 +335,117 @@ test("setup redirects uninitialized settings pages and preserves invalid editor 
   expect(await readFile(join(path, "settings.json"), "utf8")).toBe(broken)
   await initializeLibrary(path, { theme: "light", seedSample: false, saveGlobalPointer: false })
   expect(await readFile(join(path, "settings.json"), "utf8")).toBe(broken)
+})
+
+test("settings API manages pruning rules, locks default rules, derives active selectors, and validates custom rules", async () => {
+  const { app } = await setup()
+  const initial = (await (await app.request("/")).json()) as SettingsSnapshot
+
+  // 1. Initial snapshot has both default rules enabled
+  expect(initial.settings.pruneRules).toHaveLength(2)
+  expect(initial.settings.pruneRules[0]).toMatchObject({
+    name: "Global (default)",
+    host: "*",
+    enabled: true,
+    isDefault: true,
+  })
+  expect(initial.settings.pruneRules[1]).toMatchObject({
+    name: "arXiv (default)",
+    host: "arxiv.org",
+    enabled: true,
+    isDefault: true,
+  })
+  expect(initial.settings.pruneSelectors["*"]).toBeDefined()
+  expect(initial.settings.pruneSelectors["arxiv.org"]).toBeDefined()
+
+  // 2. Disabling Global (default) removes '*' from pruneSelectors
+  const disabledGlobal = structuredClone(initial.settings)
+  disabledGlobal.pruneRules[0].enabled = false
+  const savedDisabled = await app.request("/", {
+    method: "PUT",
+    headers: { "If-Match": initial.revision, "Content-Type": "application/json" },
+    body: JSON.stringify(disabledGlobal),
+  })
+  expect(savedDisabled.status).toBe(200)
+  const disabledData = (await savedDisabled.json()) as SettingsSnapshot
+  expect(disabledData.settings.pruneRules[0].enabled).toBe(false)
+  expect(disabledData.settings.pruneSelectors["*"]).toBeUndefined()
+  expect(disabledData.settings.pruneSelectors["arxiv.org"]).toBeDefined()
+
+  // 3. Default rules are locked: host, name, selectors, and isDefault cannot be changed
+  const tamperDefaults = structuredClone(disabledData.settings)
+  tamperDefaults.pruneRules[0] = {
+    name: "Global (default)",
+    host: "tampered.com",
+    selectors: [".tampered"],
+    enabled: true,
+    isDefault: false,
+  }
+  const savedTamper = await app.request("/", {
+    method: "PUT",
+    headers: { "If-Match": disabledData.revision, "Content-Type": "application/json" },
+    body: JSON.stringify(tamperDefaults),
+  })
+  expect(savedTamper.status).toBe(200)
+  const tamperData = (await savedTamper.json()) as SettingsSnapshot
+  expect(tamperData.settings.pruneRules[0]).toMatchObject({
+    name: "Global (default)",
+    host: "*",
+    enabled: true,
+    isDefault: true,
+  })
+  expect(tamperData.settings.pruneSelectors["*"]).toBeDefined()
+  expect(tamperData.settings.pruneSelectors["tampered.com"]).toBeUndefined()
+
+  // 4. Custom rules can be added, combined per host, toggled, and removed
+  const withCustom = structuredClone(tamperData.settings)
+  withCustom.pruneRules.push(
+    {
+      name: "Custom Global",
+      host: "*",
+      selectors: [".my-global-ad"],
+      enabled: true,
+    },
+    {
+      name: "Example Blog",
+      host: "example.org",
+      selectors: [".sidebar", "#comments"],
+      enabled: true,
+    },
+    {
+      name: "Disabled Rule",
+      host: "example.org",
+      selectors: [".ignored"],
+      enabled: false,
+    },
+  )
+  const savedCustom = await app.request("/", {
+    method: "PUT",
+    headers: { "If-Match": tamperData.revision, "Content-Type": "application/json" },
+    body: JSON.stringify(withCustom),
+  })
+  expect(savedCustom.status).toBe(200)
+  const customData = (await savedCustom.json()) as SettingsSnapshot
+  expect(customData.settings.pruneRules).toHaveLength(5)
+  // '*' combines default selectors + custom selectors
+  expect(customData.settings.pruneSelectors["*"]).toContain(".my-global-ad")
+  // 'example.org' contains enabled selectors, excludes disabled rule selectors
+  expect(customData.settings.pruneSelectors["example.org"]).toEqual([".sidebar", "#comments"])
+
+  // 5. CSS selector syntax is validated on all rules, even disabled ones
+  const invalidCssRule = structuredClone(customData.settings)
+  invalidCssRule.pruneRules.push({
+    name: "Broken Selector",
+    host: "test.org",
+    selectors: ["div["],
+    enabled: false,
+  })
+  const savedInvalidCss = await app.request("/", {
+    method: "PUT",
+    headers: { "If-Match": customData.revision, "Content-Type": "application/json" },
+    body: JSON.stringify(invalidCssRule),
+  })
+  expect(savedInvalidCss.status).toBe(400)
+  const invalidBody = (await savedInvalidCss.json()) as { error?: string }
+  expect(invalidBody.error).toContain("Invalid CSS selector")
 })

@@ -58,6 +58,119 @@ export const SHORTCUT_KEYS = [
   "toggleOutlineSidebar",
   "toggleAnnotationSidebar",
 ] as const
+export interface PruneRule {
+  name: string
+  host: string
+  selectors: string[]
+  enabled: boolean
+  isDefault?: boolean
+}
+
+export const DEFAULT_PRUNE_RULES: PruneRule[] = [
+  {
+    name: "Global (default)",
+    host: "*",
+    selectors: [
+      ".cookie-banner",
+      ".cookie-consent",
+      "#onetrust-banner-sdk",
+      "#onetrust-consent-sdk",
+      ".modal-backdrop",
+      ".feedback-modal",
+      "[id*='cookie-consent']",
+      "[class*='cookie-banner']",
+      "link[rel='manifest']",
+      "script[src*='__vite-plugin-monkey']",
+    ],
+    enabled: true,
+    isDefault: true,
+  },
+  {
+    name: "arXiv (default)",
+    host: "arxiv.org",
+    selectors: [
+      ".ds-funder-logo",
+      ".ds-announcement",
+      "footer.arxiv-footer",
+      ".modal-header",
+      ".modal-footer",
+    ],
+    enabled: true,
+    isDefault: true,
+  },
+]
+
+export function derivePruneSelectors(rules: PruneRule[]): Record<string, string[]> {
+  const result: Record<string, string[]> = {}
+  for (const rule of rules) {
+    if (!rule.enabled) continue
+    const host = rule.host.toLowerCase()
+    if (!result[host]) {
+      result[host] = []
+    }
+    for (const selector of rule.selectors) {
+      if (!result[host].includes(selector)) {
+        result[host].push(selector)
+      }
+    }
+  }
+  return result
+}
+
+export function synthesizePruneRules(pruneSelectors: Record<string, string[]>): PruneRule[] {
+  const defaultRules = structuredClone(DEFAULT_PRUNE_RULES)
+  const customRules: PruneRule[] = []
+  const handledHosts = new Set<string>()
+
+  const normalizedSelectors: Record<string, string[]> = {}
+  for (const [key, selectors] of Object.entries(pruneSelectors)) {
+    normalizedSelectors[key.toLowerCase()] = selectors
+  }
+
+  for (const defaultRule of defaultRules) {
+    handledHosts.add(defaultRule.host.toLowerCase())
+    const hostSelectors = normalizedSelectors[defaultRule.host.toLowerCase()]
+    const hasAll =
+      Array.isArray(hostSelectors) && defaultRule.selectors.every((s) => hostSelectors.includes(s))
+
+    if (hasAll) {
+      defaultRule.enabled = true
+      const remaining = hostSelectors.filter((s) => !defaultRule.selectors.includes(s))
+      if (remaining.length > 0) {
+        customRules.push({
+          name: defaultRule.host === "*" ? "Global" : defaultRule.host,
+          host: defaultRule.host,
+          selectors: remaining,
+          enabled: true,
+        })
+      }
+    } else {
+      defaultRule.enabled = false
+      if (Array.isArray(hostSelectors) && hostSelectors.length > 0) {
+        customRules.push({
+          name: defaultRule.host === "*" ? "Global" : defaultRule.host,
+          host: defaultRule.host,
+          selectors: [...hostSelectors],
+          enabled: true,
+        })
+      }
+    }
+  }
+
+  for (const [host, selectors] of Object.entries(normalizedSelectors)) {
+    if (!handledHosts.has(host)) {
+      customRules.push({
+        name: host,
+        host,
+        selectors: [...selectors],
+        enabled: true,
+      })
+    }
+  }
+
+  return [...defaultRules, ...customRules]
+}
+
 export interface Settings {
   settingsVersion: 1
   theme: ThemeMode
@@ -69,6 +182,7 @@ export interface Settings {
   maxVideoSizeMb: number
   maxAudioSizeMb: number
   scriptWhitelist: string[]
+  pruneRules: PruneRule[]
   pruneSelectors: Record<string, string[]>
   [key: string]: unknown
 }
@@ -101,27 +215,8 @@ export const DEFAULT_SETTINGS: Settings = {
   maxVideoSizeMb: 0,
   maxAudioSizeMb: 0,
   scriptWhitelist: ["^https?://([^/]+\\.)?arxiv\\.org/.*\\.js"],
-  pruneSelectors: {
-    "*": [
-      ".cookie-banner",
-      ".cookie-consent",
-      "#onetrust-banner-sdk",
-      "#onetrust-consent-sdk",
-      ".modal-backdrop",
-      ".feedback-modal",
-      "[id*='cookie-consent']",
-      "[class*='cookie-banner']",
-      "link[rel='manifest']",
-      "script[src*='__vite-plugin-monkey']",
-    ],
-    "arxiv.org": [
-      ".ds-funder-logo",
-      ".ds-announcement",
-      "footer.arxiv-footer",
-      ".modal-header",
-      ".modal-footer",
-    ],
-  },
+  pruneRules: structuredClone(DEFAULT_PRUNE_RULES),
+  pruneSelectors: derivePruneSelectors(DEFAULT_PRUNE_RULES),
 }
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -259,26 +354,115 @@ export function parseSettings(value: unknown): Settings {
       throw new Error(`Invalid script regex: ${pattern}`)
     }
   }
-  if (!record(result.pruneSelectors))
-    throw new Error("Pruning rules must map hosts to selector lists.")
-  for (const [host, selectors] of Object.entries(result.pruneSelectors)) {
-    if (
-      host !== "*" &&
-      !/^(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)*[a-z\d](?:[a-z\d-]*[a-z\d])?$/i.test(host)
+  const rawPruneRules = Array.isArray(value.pruneRules)
+    ? (value.pruneRules as Record<string, unknown>[])
+    : undefined
+  const hasPruneRules = value.pruneRules !== undefined
+  const hasPruneSelectors = value.pruneSelectors !== undefined
+  const pruneSelectorsOverridden =
+    hasPruneRules &&
+    hasPruneSelectors &&
+    rawPruneRules !== undefined &&
+    JSON.stringify(rawPruneRules) === JSON.stringify(DEFAULT_SETTINGS.pruneRules) &&
+    JSON.stringify(value.pruneSelectors) !==
+      JSON.stringify(derivePruneSelectors(rawPruneRules as unknown as PruneRule[]))
+
+  if (hasPruneRules && !pruneSelectorsOverridden) {
+    if (rawPruneRules === undefined) {
+      throw new Error("Pruning rules must be an array.")
+    }
+    for (const rule of rawPruneRules) {
+      if (!record(rule)) {
+        throw new Error("Each pruning rule must be an object.")
+      }
+    }
+
+    const defaultNames = new Set(DEFAULT_PRUNE_RULES.map((r) => r.name))
+
+    const lockedDefaults = DEFAULT_PRUNE_RULES.map((defaultRule) => {
+      const match = rawPruneRules.find(
+        (r) =>
+          (typeof r.isDefault === "boolean" && r.isDefault && r.name === defaultRule.name) ||
+          r.name === defaultRule.name,
+      )
+      let enabled = true
+      if (match) {
+        if (typeof match.enabled === "boolean") {
+          enabled = match.enabled
+        } else if (match.enabled !== undefined) {
+          throw new Error("Pruning rule enabled flag must be a boolean.")
+        }
+      }
+      return {
+        ...structuredClone(defaultRule),
+        enabled,
+      }
+    })
+
+    const customEntries = rawPruneRules.filter(
+      (r) =>
+        !(
+          (typeof r.isDefault === "boolean" && r.isDefault && defaultNames.has(String(r.name))) ||
+          defaultNames.has(String(r.name))
+        ),
     )
-      throw new Error(`Invalid pruning host: ${host}`)
-    if (!Array.isArray(selectors) || selectors.some((s) => typeof s !== "string" || !s.trim()))
-      throw new Error(`Enter nonempty CSS selectors for ${host}.`)
+
+    const validatedCustomRules: PruneRule[] = []
+    for (const rule of customEntries) {
+      if (typeof rule.name !== "string" || !rule.name.trim() || rule.name.length > 80) {
+        throw new Error("Enter a name for each pruning rule (up to 80 characters).")
+      }
+      if (
+        typeof rule.host !== "string" ||
+        (rule.host !== "*" &&
+          !/^(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)*[a-z\d](?:[a-z\d-]*[a-z\d])?$/i.test(rule.host))
+      ) {
+        throw new Error(`Invalid pruning host: ${String(rule.host)}`)
+      }
+      if (
+        !Array.isArray(rule.selectors) ||
+        rule.selectors.length === 0 ||
+        rule.selectors.some((s: unknown) => typeof s !== "string" || !s.trim())
+      ) {
+        throw new Error(`Enter nonempty CSS selectors for ${rule.host}.`)
+      }
+      if (typeof rule.enabled !== "boolean") {
+        throw new Error("Pruning rule enabled flag must be a boolean.")
+      }
+      const selectors = rule.selectors as string[]
+      validatedCustomRules.push({
+        name: rule.name.trim(),
+        host: rule.host.toLowerCase(),
+        selectors: selectors.map((s) => s.trim()),
+        enabled: rule.enabled,
+      })
+    }
+
+    result.pruneRules = [...lockedDefaults, ...validatedCustomRules]
+    result.pruneSelectors = derivePruneSelectors(result.pruneRules)
+  } else if (hasPruneSelectors || pruneSelectorsOverridden) {
+    if (!record(result.pruneSelectors))
+      throw new Error("Pruning rules must map hosts to selector lists.")
+    for (const [host, selectors] of Object.entries(result.pruneSelectors)) {
+      if (
+        host !== "*" &&
+        !/^(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)*[a-z\d](?:[a-z\d-]*[a-z\d])?$/i.test(host)
+      )
+        throw new Error(`Invalid pruning host: ${host}`)
+      if (!Array.isArray(selectors) || selectors.some((s) => typeof s !== "string" || !s.trim()))
+        throw new Error(`Enter nonempty CSS selectors for ${host}.`)
+    }
+    const hosts = Object.keys(result.pruneSelectors).map((host) => host.toLowerCase())
+    if (new Set(hosts).size !== hosts.length)
+      throw new Error("Pruning hosts must be unique regardless of case.")
+    result.pruneSelectors = Object.fromEntries(
+      Object.entries(result.pruneSelectors).map(([host, selectors]) => [
+        host.toLowerCase(),
+        selectors,
+      ]),
+    )
+    result.pruneRules = synthesizePruneRules(result.pruneSelectors)
   }
-  const hosts = Object.keys(result.pruneSelectors).map((host) => host.toLowerCase())
-  if (new Set(hosts).size !== hosts.length)
-    throw new Error("Pruning hosts must be unique regardless of case.")
-  result.pruneSelectors = Object.fromEntries(
-    Object.entries(result.pruneSelectors).map(([host, selectors]) => [
-      host.toLowerCase(),
-      selectors,
-    ]),
-  )
   return result
 }
 export interface SettingsSnapshot {

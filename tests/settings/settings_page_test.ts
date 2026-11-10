@@ -451,3 +451,145 @@ test("Library section renders Library folder card with Browse, Confirm, Open Fol
   expect(sweepIcon).not.toBeNull()
   expect(sweepIcon?.innerHTML).toContain("m16 22-1-4")
 })
+
+test("DOM pruning card renders default rules with summary toggle, allows disabling default rules, and adding/removing custom rules", async () => {
+  let savedSettings: SettingsSnapshot["settings"] | undefined
+  const fetch = createSaveFetch((s) => {
+    savedSettings = s
+  })
+  vi.stubGlobal("fetch", fetch)
+  await mount()
+
+  const pruningCard = root.querySelector("#pruning")!
+  expect(pruningCard).not.toBeNull()
+  expect(pruningCard.querySelector("h3")?.textContent).toBe("DOM pruning")
+
+  // Check default rules render inside <details class="prune-rule">
+  const rules = Array.from(pruningCard.querySelectorAll("details.prune-rule"))
+  expect(rules).toHaveLength(2)
+
+  // Summary titles
+  const summaries = rules.map((r) => r.querySelector(".prune-title")?.textContent)
+  expect(summaries).toEqual(["Global (default)", "arXiv (default)"])
+
+  // Enable toggles: both are checked by default
+  const globalToggle = rules[0].querySelector<HTMLInputElement>('input[type="checkbox"]')!
+  const arxivToggle = rules[1].querySelector<HTMLInputElement>('input[type="checkbox"]')!
+  expect(globalToggle.checked).toBe(true)
+  expect(arxivToggle.checked).toBe(true)
+
+  // Default rules cannot be edited: inputs and textareas have disabled attribute
+  const name1 = rules[0].querySelector<HTMLInputElement>('input[aria-label="Pruning name 1"]')!
+  const host1 = rules[0].querySelector<HTMLInputElement>('input[aria-label="Pruning host 1"]')!
+  const selectors1 = rules[0].querySelector<HTMLTextAreaElement>(
+    'textarea[aria-label="Pruning selectors 1"]',
+  )!
+  expect(name1.disabled).toBe(true)
+  expect(host1.disabled).toBe(true)
+  expect(selectors1.disabled).toBe(true)
+  expect(rules[0].querySelector(".hint")?.textContent).toContain(
+    "Default rules cannot be edited, but can be disabled.",
+  )
+
+  // Default rules do not have a Trash button
+  expect(rules[0].querySelector('button[aria-label="Remove pruning rule 1"]')).toBeNull()
+
+  // 1. Disable Global (default) rule
+  globalToggle.click()
+  await vi.waitFor(() => expect(globalToggle.checked).toBe(false))
+  expect(button("Save changes").disabled).toBe(false)
+
+  // 2. Add custom rule
+  const addBtn = button("Add rule")
+  expect(addBtn).toBeDefined()
+  addBtn.click()
+
+  await vi.waitFor(() => {
+    expect(pruningCard.querySelectorAll("details.prune-rule")).toHaveLength(3)
+  })
+
+  const newRule = pruningCard.querySelectorAll("details.prune-rule")[2]
+  const newName = newRule.querySelector<HTMLInputElement>('input[aria-label="Pruning name 3"]')!
+  const newHost = newRule.querySelector<HTMLInputElement>('input[aria-label="Pruning host 3"]')!
+  const newSelectors = newRule.querySelector<HTMLTextAreaElement>(
+    'textarea[aria-label="Pruning selectors 3"]',
+  )!
+  const removeBtn = newRule.querySelector<HTMLButtonElement>(
+    'button[aria-label="Remove pruning rule 3"]',
+  )!
+
+  expect(newName.disabled).toBe(false)
+  expect(newHost.disabled).toBe(false)
+  expect(newSelectors.disabled).toBe(false)
+  expect(removeBtn).not.toBeNull()
+
+  // Fill in custom rule
+  newName.value = "Custom Blog"
+  newName.dispatchEvent(new Event("input", { bubbles: true }))
+  await vi.waitFor(() =>
+    expect(
+      pruningCard.querySelector<HTMLInputElement>('input[aria-label="Pruning name 3"]')!.value,
+    ).toBe("Custom Blog"),
+  )
+
+  const currentHost = pruningCard.querySelector<HTMLInputElement>(
+    'input[aria-label="Pruning host 3"]',
+  )!
+  currentHost.value = "myblog.example"
+  currentHost.dispatchEvent(new Event("input", { bubbles: true }))
+  await vi.waitFor(() =>
+    expect(
+      pruningCard.querySelector<HTMLInputElement>('input[aria-label="Pruning host 3"]')!.value,
+    ).toBe("myblog.example"),
+  )
+
+  const currentSelectors = pruningCard.querySelector<HTMLTextAreaElement>(
+    'textarea[aria-label="Pruning selectors 3"]',
+  )!
+  currentSelectors.value = ".cookie\n.ads"
+  currentSelectors.dispatchEvent(new Event("input", { bubbles: true }))
+  await vi.waitFor(() =>
+    expect(
+      pruningCard.querySelector<HTMLTextAreaElement>('textarea[aria-label="Pruning selectors 3"]')!
+        .value,
+    ).toBe(".cookie\n.ads"),
+  )
+
+  // Save changes
+  button("Save changes").click()
+  await vi.waitFor(() =>
+    expect(fetch.mock.calls.some(([url]) => url === "/api/settings")).toBe(true),
+  )
+  await vi.waitFor(() => expect(root.textContent).toContain("Changes saved."))
+
+  expect(savedSettings?.pruneRules).toHaveLength(3)
+  expect(savedSettings?.pruneRules[0]).toMatchObject({
+    name: "Global (default)",
+    enabled: false,
+    isDefault: true,
+  })
+  expect(savedSettings?.pruneRules[1]).toMatchObject({
+    name: "arXiv (default)",
+    enabled: true,
+    isDefault: true,
+  })
+  expect(savedSettings?.pruneRules[2]).toMatchObject({
+    name: "Custom Blog",
+    host: "myblog.example",
+    selectors: [".cookie", ".ads"],
+    enabled: true,
+  })
+  // Global was disabled, so '*' is not in pruneSelectors
+  expect(savedSettings?.pruneSelectors["*"]).toBeUndefined()
+  expect(savedSettings?.pruneSelectors["arxiv.org"]).toBeDefined()
+  expect(savedSettings?.pruneSelectors["myblog.example"]).toEqual([".cookie", ".ads"])
+
+  // 3. Remove custom rule
+  root
+    .querySelector<HTMLButtonElement>('#pruning button[aria-label="Remove pruning rule 3"]')!
+    .click()
+  await vi.waitFor(() => {
+    expect(root.querySelectorAll("#pruning details.prune-rule")).toHaveLength(2)
+  })
+  expect(button("Save changes").disabled).toBe(false)
+})

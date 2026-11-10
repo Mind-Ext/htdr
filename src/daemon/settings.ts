@@ -20,14 +20,24 @@ const writes = new Map<string, Promise<unknown>>()
 export class SettingsConflictError extends Error {}
 function validateSettings(value: unknown): Settings {
   const settings = parseSettings(value)
-  for (const selectors of Object.values(settings.pruneSelectors))
-    for (const selector of selectors) {
-      try {
-        parseCss(selector, { context: "selectorList" })
-      } catch {
-        throw new Error(`Invalid CSS selector: ${selector}`)
-      }
+  const allSelectors = new Set<string>()
+  for (const rule of settings.pruneRules ?? []) {
+    for (const selector of rule.selectors) {
+      allSelectors.add(selector)
     }
+  }
+  for (const selectors of Object.values(settings.pruneSelectors ?? {})) {
+    for (const selector of selectors) {
+      allSelectors.add(selector)
+    }
+  }
+  for (const selector of allSelectors) {
+    try {
+      parseCss(selector, { context: "selectorList" })
+    } catch {
+      throw new Error(`Invalid CSS selector: ${selector}`)
+    }
+  }
 
   return settings
 }
