@@ -1,3 +1,4 @@
+import { SETTINGS_CSS } from "./styles.ts"
 import { LibraryFolderCard, StorageSection } from "./storage.tsx"
 import { render } from "preact"
 import { useEffect, useRef, useState } from "preact/hooks"
@@ -10,452 +11,17 @@ import {
   type SettingsSnapshot,
 } from "../shared/settings.ts"
 import { connectSettings } from "../shared/settings_client.ts"
-import {
-  DESIGN_TOKENS_CSS,
-  A11Y_BASELINE_CSS,
-  applyThemeToElement,
-  resolveHighlightColors,
-  type HighlightColor,
-} from "../ui/tokens.ts"
+import { applyThemeToElement, resolveHighlightColors, type HighlightColor } from "../ui/tokens.ts"
 import { Button, ThemeToggle } from "../ui/primitives.tsx"
 import {
   CheckIcon,
-  GripVerticalIcon,
+  ChevronRightIcon,
+  PlusIcon,
+  GripHorizontalIcon,
   RefreshCwIcon,
   SettingsIcon,
   TrashIcon,
 } from "../ui/icons.tsx"
-
-const CSS = `${DESIGN_TOKENS_CSS}\n${A11Y_BASELINE_CSS}
-* {
-  box-sizing: border-box;
-}
-body {
-  margin: 0;
-  background: var(--htdr-bg-canvas);
-  color: var(--htdr-text-primary);
-  font:
-    13px/1.5 system-ui,
-    sans-serif;
-}
-a {
-  color: var(--htdr-link);
-}
-button,
-input,
-select,
-textarea {
-  font: inherit;
-}
-fieldset {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-}
-main {
-  max-width: 1000px;
-  margin: auto;
-  padding: 28px 24px 100px;
-}
-h1 {
-  font-size: 23px;
-  margin: 0;
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  font-weight: 600;
-}
-p {
-  margin: 4px 0 16px;
-  color: var(--htdr-text-muted);
-}
-.heading {
-  margin-bottom: 22px;
-}
-.heading p {
-  margin-bottom: 0;
-}
-.layout {
-  display: grid;
-  grid-template-columns: 145px minmax(0, 1fr);
-  gap: 28px;
-}
-.sections {
-  position: sticky;
-  top: 20px;
-  align-self: start;
-  display: grid;
-  gap: 6px;
-}
-.sections a {
-  color: var(--htdr-text-muted);
-  text-decoration: none;
-  padding: 6px 8px;
-  border-radius: 4px;
-}
-.sections a:hover {
-  background: var(--htdr-bg-subtle);
-}
-.settings-group {
-  margin-bottom: 24px;
-  scroll-margin-top: 20px;
-}
-.group-title {
-  font-size: 16px;
-  font-weight: 650;
-  margin: 0 0 12px;
-  color: var(--htdr-text-primary);
-}
-.card,
-section:not(.settings-group) {
-  background: var(--htdr-bg-surface);
-  border: 1px solid var(--htdr-border);
-  border-radius: 6px;
-  margin-bottom: 16px;
-  padding: 20px;
-  scroll-margin-top: 20px;
-}
-.card h3,
-section:not(.settings-group) h2 {
-  font-size: 14px;
-  margin: 0 0 4px;
-  font-weight: 600;
-}
-.row {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  align-items: center;
-  margin-top: 14px;
-}
-.row p {
-  margin: 2px 0 0;
-  font-size: 12px;
-}
-.field {
-  display: grid;
-  gap: 5px;
-}
-.defaults,
-.shortcuts-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  margin-top: 16px;
-}
-input:not([type="checkbox"]):not([type="color"]),
-select,
-textarea {
-  width: 100%;
-  padding: 7px 8px;
-  background: var(--htdr-bg-canvas);
-  color: var(--htdr-text-primary);
-  border: 1px solid var(--htdr-border);
-  border-radius: 4px;
-}
-textarea {
-  resize: vertical;
-  min-height: 90px;
-  font-family: ui-monospace, monospace;
-  font-size: 12px;
-}
-input[type="color"] {
-  width: 36px;
-  height: 30px;
-  padding: 2px;
-  background: var(--htdr-bg-canvas);
-  border: 1px solid var(--htdr-border);
-  border-radius: 4px;
-}
-.style {
-  border-top: 1px solid var(--htdr-border);
-  margin-top: 16px;
-  padding-top: 14px;
-}
-.style-fields {
-  display: grid;
-  grid-template-columns: 36px minmax(90px, 1fr) minmax(90px, 1fr) 70px 36px;
-  gap: 8px;
-  align-items: end;
-}
-.style-handle {
-  width: 36px;
-  height: 30px;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: 1px solid var(--htdr-border);
-  border-radius: 4px;
-  color: var(--htdr-text-muted);
-  cursor: grab;
-  transition:
-    background 0.12s ease,
-    color 0.12s ease,
-    border-color 0.12s ease;
-}
-.style-handle:hover {
-  background: var(--htdr-bg-subtle);
-  color: var(--htdr-text-primary);
-}
-.style-handle:active {
-  cursor: grabbing;
-}
-.field-label {
-  font-size: 11px;
-  color: var(--htdr-text-muted);
-}
-.preview {
-  margin-top: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.preview-sample {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 10px;
-  border-radius: 4px;
-  font-size: 13px;
-  line-height: 1.5;
-}
-.preview-light {
-  background: #faf9f8;
-  color: #24201e;
-  border: 1px solid var(--htdr-border);
-}
-.preview-light .preview-text {
-  color: #24201e;
-}
-.preview-dark {
-  background: #161413;
-  color: #f3f0ee;
-  border: 1px solid rgba(232, 227, 223, 0.14);
-}
-.preview-dark .preview-text {
-  color: #f3f0ee;
-}
-.preview-badge {
-  font-size: 10px;
-  font-family: ui-monospace, monospace;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  opacity: 0.65;
-  width: 38px;
-  flex-shrink: 0;
-  user-select: none;
-}
-.preview-text {
-  padding: 1px 3px;
-  border-radius: 2px;
-}
-.hint {
-  font-size: 12px;
-  color: var(--htdr-text-muted);
-}
-.prune-rule {
-  border-top: 1px solid var(--htdr-border);
-  padding-top: 12px;
-  margin-top: 12px;
-}
-.prune-summary {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  cursor: pointer;
-  user-select: none;
-  padding: 4px 0;
-  gap: 12px;
-}
-.prune-summary:focus-visible {
-  outline: 2px solid var(--htdr-focus);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-.prune-title {
-  font-weight: 500;
-  color: var(--htdr-text-primary);
-}
-.prune-controls {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.prune-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--htdr-text-muted);
-  cursor: pointer;
-  user-select: none;
-}
-.prune-toggle input[type="checkbox"] {
-  cursor: pointer;
-  margin: 0;
-}
-.prune-body {
-  display: grid;
-  gap: 10px;
-  padding: 10px 0 4px;
-}
-.prune-head {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-input:disabled,
-textarea:disabled {
-  opacity: 0.7;
-  cursor: not-allowed;
-  background: var(--htdr-bg-subtle);
-}
-.notice {
-  padding: 10px 12px;
-  border: 1px solid var(--htdr-border);
-  border-left: 3px solid var(--htdr-status-warning);
-  background: var(--htdr-bg-subtle);
-  margin-bottom: 16px;
-  border-radius: 4px;
-}
-.error {
-  border-left-color: var(--htdr-status-danger);
-}
-.savebar {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  background: var(--htdr-bg-surface);
-  border-top: 1px solid var(--htdr-border);
-  z-index: 2;
-}
-.save-inner {
-  max-width: 1000px;
-  margin: auto;
-  padding: 12px 24px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.save-inner [role="status"] {
-  flex: 1;
-  color: var(--htdr-text-muted);
-}
-.path {
-  overflow-wrap: anywhere;
-  font-family: ui-monospace, monospace;
-  font-size: 12px;
-}
-.test-row {
-  display: flex;
-  gap: 8px;
-  margin-top: 12px;
-}
-.test-row input {
-  flex: 1;
-}
-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
-button:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-.check {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-.loading {
-  padding: 40px;
-}
-.folder-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.folder-row input {
-  flex: 1 1 240px;
-}
-.status-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  margin-top: 12px;
-  font-size: 12px;
-  flex-wrap: wrap;
-}
-.status-success {
-  color: var(--htdr-status-success);
-}
-.status-error {
-  color: var(--htdr-status-danger);
-}
-.actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 14px;
-  flex-wrap: wrap;
-}
-dl {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 6px 16px;
-  margin: 14px 0;
-  font-size: 13px;
-}
-dt {
-  color: var(--htdr-text-muted);
-}
-dd {
-  margin: 0;
-  font-family: ui-monospace, monospace;
-}
-@media (max-width: 760px) {
-  .layout {
-    grid-template-columns: 1fr;
-    gap: 12px;
-  }
-  .sections {
-    position: static;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px;
-  }
-  .style-fields {
-    grid-template-columns: 36px 1fr 1fr;
-  }
-  .style-fields .field:nth-last-child(-n + 2) {
-    grid-column: auto;
-  }
-  .defaults,
-  .shortcuts-grid {
-    grid-template-columns: 1fr;
-  }
-  main {
-    padding: 20px 14px 110px;
-  }
-  .card,
-  section:not(.settings-group) {
-    padding: 16px;
-  }
-  .save-inner {
-    padding: 10px 14px;
-  }
-  .save-inner [role="status"] {
-    font-size: 12px;
-  }
-}
-`
 
 type PruneRow = {
   name: string
@@ -642,16 +208,26 @@ export function SettingsApp() {
 
   if (!snapshot)
     return (
-      <div class="loading" role="status">
-        {error || status || "Loading settings…"}
-        <Button
-          onClick={() => {
-            void reload()
-          }}
-        >
-          Retry
-        </Button>
-      </div>
+      <main>
+        <div class="heading">
+          <div>
+            <h1>
+              <SettingsIcon size={21} />
+              Settings
+            </h1>
+            <p role="status">{error || status || "Loading…"}</p>
+          </div>
+        </div>
+        {error && (
+          <Button
+            onClick={() => {
+              void reload()
+            }}
+          >
+            Retry
+          </Button>
+        )}
+      </main>
     )
 
   const orderedKeys = getOrderedStyleKeys(draft)
@@ -699,7 +275,7 @@ export function SettingsApp() {
               <SettingsIcon size={21} />
               Settings
             </h1>
-            <p>Make this workspace yours. Changes apply when you save.</p>
+            <p>Changes apply when you save.</p>
           </div>
         </div>
         {snapshot.warning && (
@@ -741,30 +317,26 @@ export function SettingsApp() {
               <h2 class="group-title">Reader</h2>
               <div class="card" id="appearance">
                 <h3>Appearance</h3>
-                <p>Theme previews here before saving.</p>
                 <div class="row">
-                  <div>
-                    Color theme<p>Match your system, or choose light or dark.</p>
-                  </div>
+                  <span>Color theme</span>
                   <ThemeToggle
                     currentTheme={draft.theme}
                     onChange={(theme) => change("theme", theme)}
                   />
                 </div>
-                <div class="row">
-                  <label class="check">
-                    <input
-                      type="checkbox"
-                      checked={draft.minimapVisible}
-                      onChange={(e) => change("minimapVisible", e.currentTarget.checked)}
-                    />
-                    Show the reader minimap
-                  </label>
-                </div>
+                <label class="row">
+                  Show the reader minimap
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    class="settings-switch"
+                    checked={draft.minimapVisible}
+                    onChange={(e) => change("minimapVisible", e.currentTarget.checked)}
+                  />
+                </label>
               </div>
               <div class="card" id="styles">
                 <h3>Highlight styles</h3>
-                <p>Five reusable highlight styles for passages and notes.</p>
                 <div class="defaults">
                   {styleSelect("defaultHighlightStyle", "Default highlight style")}
                   {styleSelect("defaultAnnotationStyle", "Default annotation style")}
@@ -810,11 +382,11 @@ export function SettingsApp() {
                           />
                         </label>
                         <label class="field">
-                          <span class="field-label">Label</span>
+                          <span class="field-label">Name</span>
                           <input
                             value={style.label}
                             maxLength={80}
-                            aria-label={`Style ${index + 1} label`}
+                            aria-label={`Style ${index + 1} name`}
                             onInput={(e) => edit({ label: e.currentTarget.value })}
                           />
                         </label>
@@ -828,7 +400,11 @@ export function SettingsApp() {
                             }
                           >
                             {STYLE_MODES.map((mode) => (
-                              <option value={mode}>{mode.replaceAll("-", " ")}</option>
+                              <option value={mode}>
+                                {mode
+                                  .replaceAll("-", " ")
+                                  .replace(/\b\w/g, (letter) => letter.toUpperCase())}
+                              </option>
                             ))}
                           </select>
                         </label>
@@ -870,7 +446,7 @@ export function SettingsApp() {
                             }
                           }}
                         >
-                          <GripVerticalIcon />
+                          <GripHorizontalIcon />
                         </button>
                       </div>
                       <div class="preview">
@@ -931,7 +507,7 @@ export function SettingsApp() {
                       { key: "toggleAnnotationSidebar", label: "Toggle annotation sidebar" },
                     ] as const
                   ).map(({ key, label }) => (
-                    <label class="field" key={key}>
+                    <label class="shortcut-field" key={key}>
                       {label}
                       <input
                         type="text"
@@ -981,89 +557,6 @@ export function SettingsApp() {
             </section>
             <section id="ingestion" class="settings-group">
               <h2 class="group-title">Ingestion</h2>
-              <div class="card" id="media">
-                <h3>Media archival</h3>
-                <p>
-                  Maximum file size for video and audio assets downloaded during capture. Set to 0
-                  to disable downloading and keep external links.
-                </p>
-                <div class="defaults">
-                  <label class="field">
-                    Video limit (MB)
-                    <input
-                      type="number"
-                      min="0"
-                      max="1024"
-                      step="1"
-                      value={draft.maxVideoSizeMb}
-                      aria-label="Video limit (MB)"
-                      onInput={(e) => {
-                        const val = e.currentTarget.valueAsNumber
-                        change("maxVideoSizeMb", Number.isFinite(val) ? Math.max(0, val) : 0)
-                      }}
-                    />
-                    <span class="hint">0 to disable video download</span>
-                  </label>
-                  <label class="field">
-                    Audio limit (MB)
-                    <input
-                      type="number"
-                      min="0"
-                      max="1024"
-                      step="1"
-                      value={draft.maxAudioSizeMb}
-                      aria-label="Audio limit (MB)"
-                      onInput={(e) => {
-                        const val = e.currentTarget.valueAsNumber
-                        change("maxAudioSizeMb", Number.isFinite(val) ? Math.max(0, val) : 0)
-                      }}
-                    />
-                    <span class="hint">0 to disable audio download</span>
-                  </label>
-                </div>
-              </div>
-              <div class="card" id="scripts">
-                <h3>Third-party script rules</h3>
-                <p>
-                  Allow matching external scripts in future captures. All other external scripts are
-                  blocked. Patterns are case insensitive.
-                </p>
-                <label class="field">
-                  Allowed URL patterns
-                  <textarea
-                    spellcheck={false}
-                    value={patterns}
-                    onInput={(e) => {
-                      setPatterns(e.currentTarget.value)
-                      setTestResult("")
-                    }}
-                  />
-                </label>
-                <div class="hint">One regular expression per line.</div>
-                <div class="test-row">
-                  <input
-                    aria-label="Script URL to test"
-                    type="url"
-                    placeholder="https://arxiv.org/static/example.js"
-                    value={url}
-                    onInput={(e) => {
-                      setUrl(e.currentTarget.value)
-                      setTestResult("")
-                    }}
-                  />
-                  <Button
-                    onClick={() => {
-                      void testRegex()
-                    }}
-                    disabled={!url.trim()}
-                  >
-                    Test URL
-                  </Button>
-                </div>
-                <div role="status" class="hint">
-                  {testResult}
-                </div>
-              </div>
               <div class="card" id="pruning">
                 <h3>DOM pruning</h3>
                 <p>
@@ -1076,11 +569,16 @@ export function SettingsApp() {
                     key={row.isDefault ? `default-${row.name}` : `custom-${i}`}
                   >
                     <summary class="prune-summary">
-                      <span class="prune-title">{row.name.trim() || "Untitled rule"}</span>
+                      <span class="prune-title">
+                        <ChevronRightIcon class="prune-chevron" />
+                        {row.name.trim() || "Untitled rule"}
+                      </span>
                       <div class="prune-controls" onClick={(e) => e.stopPropagation()}>
                         <label class="prune-toggle">
                           <input
                             type="checkbox"
+                            role="switch"
+                            class="settings-switch"
                             aria-label={`Enable ${row.name || `pruning rule ${i + 1}`}`}
                             checked={row.enabled}
                             onChange={(e) => {
@@ -1090,16 +588,7 @@ export function SettingsApp() {
                               )
                             }}
                           />
-                          <span>{row.enabled ? "Enabled" : "Disabled"}</span>
                         </label>
-                        {!row.isDefault && (
-                          <Button
-                            aria-label={`Remove pruning rule ${i + 1}`}
-                            onClick={() => setRows((prev) => prev.filter((_, j) => j !== i))}
-                          >
-                            <TrashIcon />
-                          </Button>
-                        )}
                       </div>
                     </summary>
                     <div class="prune-body">
@@ -1109,7 +598,7 @@ export function SettingsApp() {
                           <input
                             aria-label={`Pruning name ${i + 1}`}
                             value={row.name}
-                            placeholder="Global"
+                            placeholder="Untitled rule"
                             disabled={Boolean(row.isDefault)}
                             onInput={(e) => {
                               const value = e.currentTarget.value
@@ -1155,17 +644,113 @@ export function SettingsApp() {
                           ? "Default rules cannot be edited, but can be disabled."
                           : "One selector per line."}
                       </span>
+                      {!row.isDefault && (
+                        <Button
+                          aria-label={`Remove pruning rule ${i + 1}`}
+                          onClick={() => setRows((prev) => prev.filter((_, j) => j !== i))}
+                        >
+                          <TrashIcon />
+                          Remove rule
+                        </Button>
+                      )}
                     </div>
                   </details>
                 ))}
-                <div class="row">
+                <div class="row prune-add-rule">
                   <Button
                     onClick={() =>
-                      setRows([...rows, { name: "", host: "", selectors: "", enabled: true }])
+                      setRows([
+                        ...rows,
+                        { name: "Untitled rule", host: "", selectors: "", enabled: true },
+                      ])
                     }
                   >
+                    <PlusIcon />
                     Add rule
                   </Button>
+                </div>
+              </div>
+              <div class="card" id="scripts">
+                <h3>Third-party script rules</h3>
+                <p>
+                  Allow matching external scripts in future captures. All other external scripts are
+                  blocked. Patterns are case insensitive.
+                </p>
+                <label class="field">
+                  Allowed URL patterns
+                  <textarea
+                    spellcheck={false}
+                    value={patterns}
+                    onInput={(e) => {
+                      setPatterns(e.currentTarget.value)
+                      setTestResult("")
+                    }}
+                  />
+                </label>
+                <div class="hint">One regular expression per line.</div>
+                <div class="test-row">
+                  <input
+                    aria-label="Script URL to test"
+                    type="url"
+                    placeholder="https://arxiv.org/static/example.js"
+                    value={url}
+                    onInput={(e) => {
+                      setUrl(e.currentTarget.value)
+                      setTestResult("")
+                    }}
+                  />
+                  <Button
+                    onClick={() => {
+                      void testRegex()
+                    }}
+                    disabled={!url.trim()}
+                  >
+                    Test URL
+                  </Button>
+                </div>
+                <div role="status" class="hint">
+                  {testResult}
+                </div>
+              </div>
+              <div class="card" id="media">
+                <h3>Media archival</h3>
+                <p>
+                  Maximum file size for video and audio assets downloaded during capture. Set to 0
+                  to disable downloading and keep external links.
+                </p>
+                <div class="defaults">
+                  <label class="field">
+                    Video limit (MB)
+                    <input
+                      type="number"
+                      min="0"
+                      max="1024"
+                      step="1"
+                      value={draft.maxVideoSizeMb}
+                      aria-label="Video limit (MB)"
+                      onInput={(e) => {
+                        const val = e.currentTarget.valueAsNumber
+                        change("maxVideoSizeMb", Number.isFinite(val) ? Math.max(0, val) : 0)
+                      }}
+                    />
+                    <span class="hint">0 to disable video download</span>
+                  </label>
+                  <label class="field">
+                    Audio limit (MB)
+                    <input
+                      type="number"
+                      min="0"
+                      max="1024"
+                      step="1"
+                      value={draft.maxAudioSizeMb}
+                      aria-label="Audio limit (MB)"
+                      onInput={(e) => {
+                        const val = e.currentTarget.valueAsNumber
+                        change("maxAudioSizeMb", Number.isFinite(val) ? Math.max(0, val) : 0)
+                      }}
+                    />
+                    <span class="hint">0 to disable audio download</span>
+                  </label>
                 </div>
               </div>
             </section>
@@ -1203,8 +788,11 @@ export function SettingsApp() {
   )
 }
 
-const style = document.createElement("style")
-style.textContent = CSS
-document.head.appendChild(style)
+if (!document.getElementById("settings-styles")) {
+  const style = document.createElement("style")
+  style.id = "settings-styles"
+  style.textContent = SETTINGS_CSS
+  document.head.appendChild(style)
+}
 const root = document.getElementById("settings-root")
 if (root) render(<SettingsApp />, root)

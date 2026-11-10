@@ -116,7 +116,7 @@ test("Save sends a revision and separate annotation default, then clears the dra
 
 test("external edits preserve a dirty draft and disable saving until reload", async () => {
   await mount()
-  const input = root.querySelector<HTMLInputElement>('[aria-label="Style 1 label"]')!
+  const input = root.querySelector<HTMLInputElement>('[aria-label="Style 1 name"]')!
   input.value = "My draft"
   input.dispatchEvent(new Event("input", { bubbles: true }))
   await vi.waitFor(() => expect(button("Save changes").disabled).toBe(false))
@@ -170,6 +170,14 @@ test("settings layout includes Reader, Library, Ingestion sections and nav, with
   )
   expect(sectionHeadings).toEqual(["Reader", "Library", "Ingestion"])
   expect(root.querySelector("#styles h3")?.textContent).toBe("Highlight styles")
+  expect(Array.from(root.querySelectorAll("#ingestion .card"), (card) => card.id)).toEqual([
+    "pruning",
+    "scripts",
+    "media",
+  ])
+  expect(root.querySelectorAll<HTMLSelectElement>("#styles .defaults select")[1]?.value).toBe(
+    "blue",
+  )
 })
 
 test("reordering highlight styles via switch-order handle persists the new key order in styles", async () => {
@@ -181,8 +189,8 @@ test("reordering highlight styles via switch-order handle persists the new key o
   await mount()
 
   // Initially: Style 1 is Yellow, Style 2 is Green
-  expect(root.querySelector<HTMLInputElement>('[aria-label="Style 1 label"]')!.value).toBe("Yellow")
-  expect(root.querySelector<HTMLInputElement>('[aria-label="Style 2 label"]')!.value).toBe("Green")
+  expect(root.querySelector<HTMLInputElement>('[aria-label="Style 1 name"]')!.value).toBe("Yellow")
+  expect(root.querySelector<HTMLInputElement>('[aria-label="Style 2 name"]')!.value).toBe("Green")
 
   // Click switch-order handle on Style 1 (moves it down to index 1)
   const handle1 = root.querySelector<HTMLButtonElement>('[aria-label="Reorder style 1"]')!
@@ -190,11 +198,11 @@ test("reordering highlight styles via switch-order handle persists the new key o
 
   // Now Style 1 is Green, Style 2 is Yellow
   await vi.waitFor(() =>
-    expect(root.querySelector<HTMLInputElement>('[aria-label="Style 1 label"]')!.value).toBe(
+    expect(root.querySelector<HTMLInputElement>('[aria-label="Style 1 name"]')!.value).toBe(
       "Green",
     ),
   )
-  expect(root.querySelector<HTMLInputElement>('[aria-label="Style 2 label"]')!.value).toBe("Yellow")
+  expect(root.querySelector<HTMLInputElement>('[aria-label="Style 2 name"]')!.value).toBe("Yellow")
   expect(button("Save changes").disabled).toBe(false)
 
   // Test keyboard ArrowDown on Style 1 (Green -> moves down to index 1)
@@ -203,7 +211,7 @@ test("reordering highlight styles via switch-order handle persists the new key o
 
   // Yellow is back on top
   await vi.waitFor(() =>
-    expect(root.querySelector<HTMLInputElement>('[aria-label="Style 1 label"]')!.value).toBe(
+    expect(root.querySelector<HTMLInputElement>('[aria-label="Style 1 name"]')!.value).toBe(
       "Yellow",
     ),
   )
@@ -212,7 +220,7 @@ test("reordering highlight styles via switch-order handle persists the new key o
   const handle2 = root.querySelector<HTMLButtonElement>('[aria-label="Reorder style 2"]')!
   handle2.click()
   await vi.waitFor(() =>
-    expect(root.querySelector<HTMLInputElement>('[aria-label="Style 1 label"]')!.value).toBe(
+    expect(root.querySelector<HTMLInputElement>('[aria-label="Style 1 name"]')!.value).toBe(
       "Green",
     ),
   )
@@ -240,7 +248,12 @@ test("light and dark mode highlight previews render and switching between modes 
   expect(lightText.textContent).toBe("A passage worth remembering.")
   expect(darkText.textContent).toBe("A passage worth remembering.")
 
-  // Initial mode is fill-and-underline: both have background and borderBottom
+  // Inspect combined mode before verifying all preview modes.
+  const initialMode = firstStyle.querySelector<HTMLSelectElement>('[aria-label="Style 1 mode"]')!
+  expect(initialMode.value).toBe("fill")
+  initialMode.value = "fill-and-underline"
+  initialMode.dispatchEvent(new Event("change", { bubbles: true }))
+  await vi.waitFor(() => expect(lightText.style.borderBottom).toContain("2px solid"))
   expect(lightText.style.borderBottom).toContain("2px solid")
   expect(darkText.style.borderBottom).toContain("2px solid")
   const initialLightUnderline = lightText.style.borderBottom
@@ -302,7 +315,7 @@ test("Keyboard shortcuts card renders, accepts single keys without modifiers, an
     'input[aria-label="Toggle annotation sidebar"]',
   )!
   expect(style1Input.value).toBe("1")
-  expect(outlineInput.value).toBe("o")
+  expect(outlineInput.value).toBe("q")
   expect(annotationInput.value).toBe("a")
 
   // Test onKeyDown: pressing backspace clears the shortcut
@@ -335,7 +348,7 @@ test("Keyboard shortcuts card renders, accepts single keys without modifiers, an
   expect(savedSettings?.shortcuts.toggleAnnotationSidebar).toBe("a")
 })
 
-test("Library section renders Library folder card with Browse, Confirm, Open Folder, and Storage section with breakdown and SweepIcon", async () => {
+test("Library section renders Library folder card with Browse, Confirm, Open Folder, and Storage section with breakdown and BroomIcon", async () => {
   const stats = {
     archiveDir: "/library",
     documentsCount: 4,
@@ -390,9 +403,6 @@ test("Library section renders Library folder card with Browse, Confirm, Open Fol
   const folderCard = root.querySelector("#library-folder")!
   expect(folderCard).not.toBeNull()
   expect(folderCard.querySelector("h3")?.textContent).toBe("Library folder")
-  expect(folderCard.querySelector("p")?.textContent).toBe(
-    "Select where to store your papers and annotations.",
-  )
 
   const dirInput = folderCard.querySelector<HTMLInputElement>(
     'input[aria-label="Library folder path"]',
@@ -444,12 +454,12 @@ test("Library section renders Library folder card with Browse, Confirm, Open Fol
   expect(storageCard.textContent).toContain("Metadata & Annotations")
   expect(storageCard.textContent).toContain("Unreferenced assets eligible for pruning (2)")
 
-  // SweepIcon in prune button
+  // BroomIcon in prune button
   const pruneButton = buttonIn(storageCard, "Prune unreferenced assets")
   expect(pruneButton).toBeDefined()
-  const sweepIcon = pruneButton.querySelector("svg")
-  expect(sweepIcon).not.toBeNull()
-  expect(sweepIcon?.innerHTML).toContain("m16 22-1-4")
+  const broomIcon = pruneButton.querySelector("svg")
+  expect(broomIcon).not.toBeNull()
+  expect(broomIcon?.innerHTML).toContain("M13.5 10.5 22 2")
 })
 
 test("DOM pruning card renders default rules with summary toggle, allows disabling default rules, and adding/removing custom rules", async () => {
@@ -518,6 +528,9 @@ test("DOM pruning card renders default rules with summary toggle, allows disabli
     'button[aria-label="Remove pruning rule 3"]',
   )!
 
+  expect(newName.value).toBe("Untitled rule")
+  expect(newRule.querySelector("summary button")).toBeNull()
+  expect(newRule.querySelector("summary")?.textContent).not.toContain("Enabled")
   expect(newName.disabled).toBe(false)
   expect(newHost.disabled).toBe(false)
   expect(newSelectors.disabled).toBe(false)

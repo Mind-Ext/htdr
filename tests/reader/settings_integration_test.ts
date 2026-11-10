@@ -140,7 +140,7 @@ test("configured shortcut updates existing annotation style in viewer mode", asy
     expect(callbacks.onSaveNote).toHaveBeenCalledWith("anno-1", "Existing note", "blue")
   })
   await vi.waitFor(() =>
-    expect(root!.querySelector('[aria-label="Blue"]')?.getAttribute("aria-pressed")).toBe("true"),
+    expect(root!.querySelector('[aria-label="Cyan"]')?.getAttribute("aria-pressed")).toBe("true"),
   )
 })
 

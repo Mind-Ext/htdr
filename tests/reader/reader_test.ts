@@ -217,15 +217,15 @@ test("state - computeRecogitoHighlightStyle supports fill, underline, and fill-a
   expect(bothStyle.fill).toStrictEqual("#ff922b")
   expect(bothStyle.underlineStyle).toStrictEqual("solid")
 
-  // Dark mode transforms colors
+  // Dark mode preserves fill and opacity while brightening underlines
   themeMode.value = "dark"
   const darkStyle = computeRecogitoHighlightStyle(anno, {
     color: "yellow",
     mode: "fill-and-underline",
   })
-  expect(darkStyle.fill).not.toStrictEqual("#ff922b")
+  expect(darkStyle.fill).toStrictEqual("#ff922b")
   expect(darkStyle.underlineColor).not.toStrictEqual("#fd7e14")
-  expect(darkStyle.fillOpacity).toBeGreaterThanOrEqual(0.28)
+  expect(darkStyle.fillOpacity).toStrictEqual(fillStyle.fillOpacity)
   themeMode.value = "system"
 })
 

@@ -51,7 +51,7 @@ export const HIGHLIGHT_PALETTE: Record<HighlightColor, PaletteEntry> = {
     fillOpacity: 0.25,
     rgba: "rgba(34, 184, 207, 0.25)",
     hex: "#15aabf", // oc-cyan-6
-    label: "Blue",
+    label: "Cyan",
   },
   orange: {
     fill: "#ff922b", // oc-orange-5
@@ -142,7 +142,7 @@ function hslToHex(h: number, s: number, l: number): string {
 /**
  * Resolves highlight colors for light or dark surfaces.
  * In light mode: preserves the user color fill, calculates rgba, and provides a crisp underline.
- * In dark mode: transforms the color so text remains readable and underline/swatches pop.
+ * In dark mode: preserves the user color fill and opacity, and brightens the underline.
  */
 export function resolveHighlightColors(
   color: string,
@@ -171,25 +171,15 @@ export function resolveHighlightColors(
     }
   }
 
-  // Dark mode:
-  // - For fill: reduce lightness in HSL into [0.25, 0.42], keep hue H, slightly moderate saturation S,
-  //   and adjust fillOpacity (opacity === 0 ? 0 : Math.min(0.5, Math.max(opacity, 0.28)))
-  const darkL = 0.25 + Math.min(1, Math.max(0, l)) * (0.42 - 0.25)
-  const darkS = Math.min(s, 0.8)
-  const darkFillHex = hslToHex(h, darkS, darkL)
-  const darkFillRgb = hexToRgbHsl(darkFillHex)
-  const darkFillOpacity = opacity === 0 ? 0 : Math.min(0.5, Math.max(opacity, 0.28))
-  const darkRgba = `rgba(${darkFillRgb.r}, ${darkFillRgb.g}, ${darkFillRgb.b}, ${darkFillOpacity})`
-
-  // - For underline: boost lightness in HSL into [0.62, 0.78]
-  const darkUnderlineL = 0.62 + Math.min(1, Math.max(0, l)) * (0.78 - 0.62)
-  const darkUnderlineS = Math.min(1, Math.max(s, 0.7))
+  // Dark mode: preserve fill and opacity; gently boost underline lightness into [0.54, 0.68].
+  const darkUnderlineL = 0.54 + Math.min(1, Math.max(0, l)) * (0.68 - 0.54)
+  const darkUnderlineS = s
   const darkUnderlineHex = hslToHex(h, darkUnderlineS, darkUnderlineL)
 
   return {
-    fill: darkFillHex,
-    fillOpacity: darkFillOpacity,
-    rgba: darkRgba,
+    fill: cleanHex,
+    fillOpacity: opacity,
+    rgba: `rgba(${r}, ${g}, ${b}, ${opacity})`,
     underline: darkUnderlineHex,
   }
 }
@@ -351,6 +341,8 @@ export const DESIGN_TOKENS_CSS = `
   --htdr-focus-ring: var(--htdr-taupe-650);
 
   --htdr-status-success: var(--oc-green-8);
+  --htdr-switch-on: #438653;
+  --htdr-switch-on-border: #356c43;
   --htdr-status-warning: var(--oc-orange-8);
   --htdr-status-danger: var(--oc-red-8);
   --htdr-danger-subtle: rgba(224, 49, 49, 0.12);
@@ -384,6 +376,8 @@ export const DESIGN_TOKENS_CSS = `
     --htdr-focus-ring: var(--htdr-taupe-450);
 
     --htdr-status-success: var(--oc-green-5);
+    --htdr-switch-on: #39764a;
+    --htdr-switch-on-border: #2b5d39;
     --htdr-status-warning: var(--oc-yellow-5);
     --htdr-status-danger: var(--oc-red-5);
     --htdr-danger-subtle: rgba(255, 107, 107, 0.16);
@@ -417,6 +411,8 @@ export const DESIGN_TOKENS_CSS = `
   --htdr-focus-ring: var(--htdr-taupe-450);
 
   --htdr-status-success: var(--oc-green-5);
+  --htdr-switch-on: #39764a;
+  --htdr-switch-on-border: #2b5d39;
   --htdr-status-warning: var(--oc-yellow-5);
   --htdr-status-danger: var(--oc-red-5);
   --htdr-danger-subtle: rgba(255, 107, 107, 0.16);

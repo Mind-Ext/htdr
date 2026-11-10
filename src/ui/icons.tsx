@@ -91,7 +91,7 @@ export function TrashIcon({ color = "currentColor", size = 14, class: cls }: Ico
   )
 }
 
-export function SweepIcon({ color = "currentColor", size = 14, class: cls }: IconProps) {
+export function BroomIcon({ color = "currentColor", size = 14, class: cls }: IconProps) {
   return (
     <svg
       width={size}
@@ -105,10 +105,10 @@ export function SweepIcon({ color = "currentColor", size = 14, class: cls }: Ico
       aria-hidden="true"
       class={cls}
     >
-      <path d="m16 22-1-4" />
-      <path d="M19 13.99a1 1 0 0 0 1-1V12a2 2 0 0 0-2-2h-3a1 1 0 0 1-1-1V4a2 2 0 0 0-4 0v5a1 1 0 0 1-1 1H6a2 2 0 0 0-2 2v.99a1 1 0 0 0 1 1" />
-      <path d="M5 14h14l1.973 6.767A1 1 0 0 1 20 22H4a1 1 0 0 1-.973-1.233z" />
-      <path d="m8 22 1-4" />
+      <path d="M13.5 10.5 22 2" />
+      <path d="M14.734 13.841a2 2 0 00-.314-2.42L12.58 9.58a2 2 0 00-2.421-.314l-7.657 4.461A1 1 0 002.3 15.3l6.403 6.403a1 1 0 001.571-.204z" />
+      <path d="m5 18 2-2" />
+      <path d="m7.699 10.7 5.602 5.601" />
     </svg>
   )
 }
@@ -152,7 +152,7 @@ export function CloseIcon({ color = "currentColor", size = 14, class: cls }: Ico
   )
 }
 
-export function GripVerticalIcon({ color = "currentColor", size = 15, class: cls }: IconProps) {
+export function GripHorizontalIcon({ color = "currentColor", size = 15, class: cls }: IconProps) {
   return (
     <svg
       width={size}
@@ -166,12 +166,12 @@ export function GripVerticalIcon({ color = "currentColor", size = 15, class: cls
       aria-hidden="true"
       class={cls}
     >
-      <circle cx="9" cy="12" r="1" />
-      <circle cx="9" cy="5" r="1" />
-      <circle cx="9" cy="19" r="1" />
-      <circle cx="15" cy="12" r="1" />
-      <circle cx="15" cy="5" r="1" />
-      <circle cx="15" cy="19" r="1" />
+      <circle cx="12" cy="9" r="1" />
+      <circle cx="5" cy="9" r="1" />
+      <circle cx="19" cy="9" r="1" />
+      <circle cx="12" cy="15" r="1" />
+      <circle cx="5" cy="15" r="1" />
+      <circle cx="19" cy="15" r="1" />
     </svg>
   )
 }
@@ -643,6 +643,26 @@ export function HtdrLogoIcon({
         stroke-linecap="round"
         stroke-linejoin="round"
       />
+    </svg>
+  )
+}
+
+export function PlusIcon({ color = "currentColor", size = 14, class: cls }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={color}
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+      class={cls}
+    >
+      <path d="M5 12h14" />
+      <path d="M12 5v14" />
     </svg>
   )
 }

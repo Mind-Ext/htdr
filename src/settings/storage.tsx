@@ -5,7 +5,7 @@ import {
   FolderOpenIcon,
   FolderSearchIcon,
   RefreshCwIcon,
-  SweepIcon,
+  BroomIcon,
 } from "../ui/icons.tsx"
 import type { StorageStats } from "../daemon/storage_maintenance.ts"
 import type { ThemeMode } from "../ui/tokens.ts"
@@ -117,7 +117,6 @@ export function LibraryFolderCard({ archiveDir, theme, onLibraryChange }: Librar
   return (
     <div class="card" id="library-folder">
       <h3>Library folder</h3>
-      <p>Select where to store your papers and annotations.</p>
       <div class="folder-row">
         <input
           type="text"
@@ -254,7 +253,6 @@ export function StorageSection({ archiveDir }: { archiveDir: string }) {
   return (
     <div class="card" id="storage">
       <h3>Storage</h3>
-      <p>Inspect library disk usage by category and prune unreferenced shared assets.</p>
       {stats && (
         <dl>
           <dt>Total</dt>
@@ -289,7 +287,7 @@ export function StorageSection({ archiveDir }: { archiveDir: string }) {
               void run("prune")
             }}
           >
-            <SweepIcon />
+            <BroomIcon />
             Prune unreferenced assets
           </Button>
         )}

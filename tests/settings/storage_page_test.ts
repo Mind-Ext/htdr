@@ -14,7 +14,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-test("storage inspection shows metrics breakdown, uses SweepIcon, and pruning requires confirmation then refreshes stats", async () => {
+test("storage inspection shows metrics breakdown, uses BroomIcon, and pruning requires confirmation then refreshes stats", async () => {
   const stats = {
     archiveDir: "/library",
     documentsCount: 2,
@@ -57,12 +57,12 @@ test("storage inspection shows metrics breakdown, uses SweepIcon, and pruning re
   const button = (text: string) =>
     [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text)!
 
-  // Verify prune button exists and has SweepIcon
+  // Verify prune button exists and has BroomIcon
   const pruneBtn = button("Prune unreferenced assets")
   expect(pruneBtn).toBeDefined()
-  const sweepSvg = pruneBtn.querySelector("svg")
-  expect(sweepSvg).not.toBeNull()
-  expect(sweepSvg?.innerHTML).toContain("m16 22-1-4")
+  const broomSvg = pruneBtn.querySelector("svg")
+  expect(broomSvg).not.toBeNull()
+  expect(broomSvg?.innerHTML).toContain("M13.5 10.5 22 2")
 
   // Click Refresh storage stats
   button("Refresh storage stats").click()
