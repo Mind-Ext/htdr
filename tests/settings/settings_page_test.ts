@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { h, render } from "preact"
-import { afterEach, expect, test, vi } from "vitest"
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { SettingsApp } from "../../src/settings/index.tsx"
 import { DEFAULT_SETTINGS, type SettingsSnapshot } from "../../src/shared/settings.ts"
 
@@ -32,6 +32,38 @@ async function mount() {
 }
 const button = (text: string) =>
   Array.from(root.querySelectorAll("button")).find((b) => b.textContent?.trim() === text)!
+
+const createSaveFetch = (settingsCallback?: (saved: SettingsSnapshot["settings"]) => void) =>
+  vi.fn(async (url: string, options?: { body?: string; headers?: Record<string, string> }) => {
+    if (url.includes("/api/prune")) {
+      return new Response(JSON.stringify({ ok: true, stats: null }))
+    }
+    if (url === "/api/settings" && options?.body) {
+      const parsed = JSON.parse(options.body) as SettingsSnapshot["settings"]
+      settingsCallback?.(parsed)
+      return new Response(
+        JSON.stringify({
+          ...initial(),
+          revision: "saved",
+          settings: parsed,
+        }),
+      )
+    }
+    return new Response(JSON.stringify({ ok: true }))
+  })
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      if (url.includes("/api/prune")) {
+        return new Response(JSON.stringify({ ok: true, stats: null }))
+      }
+      return new Response(JSON.stringify({ ok: true }))
+    }),
+  )
+})
+
 afterEach(() => {
   render(null, root)
   root.remove()
@@ -40,12 +72,17 @@ afterEach(() => {
 })
 
 test("theme previews remain local until Save; Discard restores the saved theme", async () => {
-  const fetch = vi.fn()
+  const fetch = vi.fn(async (url: string) => {
+    if (url.includes("/api/prune")) {
+      return new Response(JSON.stringify({ ok: true, stats: null }))
+    }
+    return new Response(JSON.stringify({ ok: true }))
+  })
   vi.stubGlobal("fetch", fetch)
   await mount()
   root.querySelector<HTMLButtonElement>('[aria-label="Dark theme"]')!.click()
   await vi.waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"))
-  expect(fetch).not.toHaveBeenCalled()
+  expect(fetch.mock.calls.some(([url]) => url === "/api/settings")).toBe(false)
   expect(button("Save changes").disabled).toBe(false)
   button("Discard changes").click()
   await vi.waitFor(() => expect(document.documentElement.hasAttribute("data-theme")).toBe(false))
@@ -53,16 +90,10 @@ test("theme previews remain local until Save; Discard restores the saved theme",
 })
 
 test("Save sends a revision and separate annotation default, then clears the draft", async () => {
-  const fetch = vi.fn(
-    async (_url: string, options: { body: string; headers: Record<string, string> }) =>
-      new Response(
-        JSON.stringify({
-          ...initial(),
-          revision: "saved",
-          settings: JSON.parse(options.body) as SettingsSnapshot["settings"],
-        }),
-      ),
-  )
+  let savedSettings: SettingsSnapshot["settings"] | undefined
+  const fetch = createSaveFetch((s) => {
+    savedSettings = s
+  })
   vi.stubGlobal("fetch", fetch)
   await mount()
   const select = root.querySelector<HTMLSelectElement>(".defaults label:nth-child(2) select")!
@@ -70,10 +101,13 @@ test("Save sends a revision and separate annotation default, then clears the dra
   select.dispatchEvent(new Event("change", { bubbles: true }))
   await vi.waitFor(() => expect(button("Save changes").disabled).toBe(false))
   button("Save changes").click()
-  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
-  const options = fetch.mock.calls[0][1]
+  await vi.waitFor(() =>
+    expect(fetch.mock.calls.some(([url]) => url === "/api/settings")).toBe(true),
+  )
+  const saveCall = fetch.mock.calls.find(([url]) => url === "/api/settings")!
+  const options = saveCall[1] as { body: string; headers: Record<string, string> }
   expect(options.headers).toMatchObject({ "If-Match": "original" })
-  expect(JSON.parse(options.body) as SettingsSnapshot["settings"]).toMatchObject({
+  expect(savedSettings).toMatchObject({
     defaultHighlightStyle: "yellow",
     defaultAnnotationStyle: "green",
   })
@@ -93,16 +127,10 @@ test("external edits preserve a dirty draft and disable saving until reload", as
 })
 
 test("Media archival card updates maxVideoSizeMb and maxAudioSizeMb", async () => {
-  const fetch = vi.fn(
-    async (_url: string, options: { body: string; headers: Record<string, string> }) =>
-      new Response(
-        JSON.stringify({
-          ...initial(),
-          revision: "saved",
-          settings: JSON.parse(options.body) as SettingsSnapshot["settings"],
-        }),
-      ),
-  )
+  let savedSettings: SettingsSnapshot["settings"] | undefined
+  const fetch = createSaveFetch((s) => {
+    savedSettings = s
+  })
   vi.stubGlobal("fetch", fetch)
   await mount()
   const videoInput = root.querySelector<HTMLInputElement>('[aria-label="Video limit (MB)"]')!
@@ -117,10 +145,11 @@ test("Media archival card updates maxVideoSizeMb and maxAudioSizeMb", async () =
 
   await vi.waitFor(() => expect(button("Save changes").disabled).toBe(false))
   button("Save changes").click()
-  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
-  const saved = JSON.parse(fetch.mock.calls[0][1].body) as SettingsSnapshot["settings"]
-  expect(saved.maxVideoSizeMb).toBe(25)
-  expect(saved.maxAudioSizeMb).toBe(10)
+  await vi.waitFor(() =>
+    expect(fetch.mock.calls.some(([url]) => url === "/api/settings")).toBe(true),
+  )
+  expect(savedSettings?.maxVideoSizeMb).toBe(25)
+  expect(savedSettings?.maxAudioSizeMb).toBe(10)
 })
 
 test("settings layout includes Reader, Library, Ingestion sections and nav, without topbar header or file card", async () => {
@@ -144,16 +173,10 @@ test("settings layout includes Reader, Library, Ingestion sections and nav, with
 })
 
 test("reordering highlight styles via switch-order handle persists the new key order in styles", async () => {
-  const fetch = vi.fn(
-    async (_url: string, options: { body: string; headers: Record<string, string> }) =>
-      new Response(
-        JSON.stringify({
-          ...initial(),
-          revision: "saved-reordered",
-          settings: JSON.parse(options.body) as SettingsSnapshot["settings"],
-        }),
-      ),
-  )
+  let savedSettings: SettingsSnapshot["settings"] | undefined
+  const fetch = createSaveFetch((s) => {
+    savedSettings = s
+  })
   vi.stubGlobal("fetch", fetch)
   await mount()
 
@@ -196,10 +219,11 @@ test("reordering highlight styles via switch-order handle persists the new key o
 
   // Save changes and check payload styles key order
   button("Save changes").click()
-  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
-  const saved = JSON.parse(fetch.mock.calls[0][1].body) as SettingsSnapshot["settings"]
-  expect(Object.keys(saved.styles)[0]).toBe("green")
-  expect(Object.keys(saved.styles)[1]).toBe("yellow")
+  await vi.waitFor(() =>
+    expect(fetch.mock.calls.some(([url]) => url === "/api/settings")).toBe(true),
+  )
+  expect(Object.keys(savedSettings!.styles)[0]).toBe("green")
+  expect(Object.keys(savedSettings!.styles)[1]).toBe("yellow")
 })
 
 test("light and dark mode highlight previews render and switching between modes preserves styled underline color", async () => {
@@ -256,16 +280,10 @@ test("light and dark mode highlight previews render and switching between modes 
 })
 
 test("Keyboard shortcuts card renders, accepts single keys without modifiers, and saves shortcuts", async () => {
-  const fetch = vi.fn(
-    async (_url: string, options: { body: string; headers: Record<string, string> }) =>
-      new Response(
-        JSON.stringify({
-          ...initial(),
-          revision: "saved-shortcuts",
-          settings: JSON.parse(options.body) as SettingsSnapshot["settings"],
-        }),
-      ),
-  )
+  let savedSettings: SettingsSnapshot["settings"] | undefined
+  const fetch = createSaveFetch((s) => {
+    savedSettings = s
+  })
   vi.stubGlobal("fetch", fetch)
   await mount()
 
@@ -309,9 +327,127 @@ test("Keyboard shortcuts card renders, accepts single keys without modifiers, an
   // Save changes
   expect(button("Save changes").disabled).toBe(false)
   button("Save changes").click()
-  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
-  const saved = JSON.parse(fetch.mock.calls[0][1].body) as SettingsSnapshot["settings"]
-  expect(saved.shortcuts.highlightStyle1).toBe("h")
-  expect(saved.shortcuts.toggleOutlineSidebar).toBe("p")
-  expect(saved.shortcuts.toggleAnnotationSidebar).toBe("a")
+  await vi.waitFor(() =>
+    expect(fetch.mock.calls.some(([url]) => url === "/api/settings")).toBe(true),
+  )
+  expect(savedSettings?.shortcuts.highlightStyle1).toBe("h")
+  expect(savedSettings?.shortcuts.toggleOutlineSidebar).toBe("p")
+  expect(savedSettings?.shortcuts.toggleAnnotationSidebar).toBe("a")
+})
+
+test("Library section renders Library folder card with Browse, Confirm, Open Folder, and Storage section with breakdown and SweepIcon", async () => {
+  const stats = {
+    archiveDir: "/library",
+    documentsCount: 4,
+    documentsSizeBytes: 4096,
+    totalSharedAssetsCount: 5,
+    totalSharedAssetsBytes: 2048,
+    unreferencedCount: 2,
+    unreferencedBytes: 1024,
+    totalBytes: 8192,
+    sharedAssetsBytes: 2048,
+    privateAssetsBytes: 1024,
+    htmlPapersBytes: 4096,
+    metadataAnnotationsBytes: 1024,
+  }
+
+  const fetch = vi.fn(async (url: string, options?: RequestInit) => {
+    if (url.includes("/api/prune")) {
+      return new Response(JSON.stringify({ ok: true, stats }))
+    }
+    if (url === "/api/init/pick-folder") {
+      return new Response(JSON.stringify({ ok: true, path: "/chosen/library/path" }))
+    }
+    if (url === "/api/init") {
+      const body = (options?.body ? JSON.parse(options.body as string) : {}) as {
+        archiveDir?: string
+      }
+      return new Response(JSON.stringify({ ok: true, archiveDir: body.archiveDir }))
+    }
+    if (url === "/api/init/open-folder") {
+      return new Response(JSON.stringify({ ok: true }))
+    }
+    if (url === "/api/settings") {
+      return new Response(
+        JSON.stringify({
+          ...initial(),
+          path: "/chosen/library/path/settings.json",
+        }),
+      )
+    }
+    return new Response(JSON.stringify({ ok: true }))
+  })
+  vi.stubGlobal("fetch", fetch)
+
+  await mount()
+
+  // 1. Library section headings and cards
+  const libraryGroup = root.querySelector("#library")!
+  expect(libraryGroup).not.toBeNull()
+  expect(libraryGroup.querySelector(".group-title")?.textContent).toBe("Library")
+
+  // Library folder card
+  const folderCard = root.querySelector("#library-folder")!
+  expect(folderCard).not.toBeNull()
+  expect(folderCard.querySelector("h3")?.textContent).toBe("Library folder")
+  expect(folderCard.querySelector("p")?.textContent).toBe(
+    "Select where to store your papers and annotations.",
+  )
+
+  const dirInput = folderCard.querySelector<HTMLInputElement>(
+    'input[aria-label="Library folder path"]',
+  )!
+  expect(dirInput.value).toBe("/library")
+
+  const buttonIn = (container: Element, text: string) =>
+    Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.trim() === text)!
+
+  // Browse button
+  buttonIn(folderCard, "Browse…").click()
+  await vi.waitFor(() => expect(dirInput.value).toBe("/chosen/library/path"))
+  expect(fetch).toHaveBeenCalledWith("/api/init/pick-folder", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ initialDir: "/library" }),
+  })
+
+  // Confirm button -> reloads settings
+  buttonIn(folderCard, "Confirm").click()
+  await vi.waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith("/api/init", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ archiveDir: "/chosen/library/path", theme: "system" }),
+    }),
+  )
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/settings"))
+
+  // Open Folder button
+  buttonIn(folderCard, "Open Folder").click()
+  await vi.waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith("/api/init/open-folder", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ archiveDir: "/chosen/library/path" }),
+    }),
+  )
+
+  // 2. Storage section breakdown
+  const storageCard = root.querySelector("#storage")!
+  expect(storageCard).not.toBeNull()
+  expect(storageCard.querySelector("h3")?.textContent).toBe("Storage")
+
+  await vi.waitFor(() => expect(storageCard.textContent).toContain("8.0 KB")) // Total
+  expect(storageCard.textContent).toContain("Shared assets (5)")
+  expect(storageCard.textContent).toContain("Private assets")
+  expect(storageCard.textContent).toContain("HTML Papers (4)")
+  expect(storageCard.textContent).toContain("Metadata & Annotations")
+  expect(storageCard.textContent).toContain("Unreferenced assets eligible for pruning (2)")
+
+  // SweepIcon in prune button
+  const pruneButton = buttonIn(storageCard, "Prune unreferenced assets")
+  expect(pruneButton).toBeDefined()
+  const sweepIcon = pruneButton.querySelector("svg")
+  expect(sweepIcon).not.toBeNull()
+  expect(sweepIcon?.innerHTML).toContain("m16 22-1-4")
 })

@@ -30,6 +30,11 @@ export interface StorageStats {
   unreferencedCount: number
   unreferencedBytes: number
   unreferencedFiles: string[]
+  totalBytes: number
+  sharedAssetsBytes: number
+  privateAssetsBytes: number
+  htmlPapersBytes: number
+  metadataAnnotationsBytes: number
 }
 
 export interface CollectStorageStatsOptions {
@@ -157,8 +162,11 @@ export async function collectStorageStats(
   const referencedSet = new Set<string>()
   let documentsCount = 0
   let documentsSizeBytes = 0
+  let privateAssetsBytes = 0
+  let htmlPapersBytes = 0
+  let metadataAnnotationsBytes = 0
 
-  // 1. Scan documents/ to find active shared assets
+  // 1. Scan documents/ to find active shared assets and calculate breakdown
   try {
     const docEntries = await readdir(documentsDir, { withFileTypes: true })
     for (const docEntry of docEntries) {
@@ -166,25 +174,79 @@ export async function collectStorageStats(
         const isStagingOrTrash =
           docEntry.name.startsWith(".staging_") || docEntry.name.startsWith(".trash_")
 
+        const docDir = join(documentsDir, docEntry.name)
+
         if (!isStagingOrTrash) {
           documentsCount++
           if (options?.includeDocSizes) {
-            const docDir = join(documentsDir, docEntry.name)
             documentsSizeBytes += await getDirSizeBytes(docDir)
           }
-        }
 
-        // Shared assets in both real documents and in-flight staging/trash count as referenced
-        const docSharedDir = join(documentsDir, docEntry.name, "shared_assets")
-        try {
-          const sharedInDoc = await readdir(docSharedDir, { withFileTypes: true })
-          for (const item of sharedInDoc) {
-            if (item.isFile()) {
-              referencedSet.add(item.name)
+          try {
+            const innerEntries = await readdir(docDir, { withFileTypes: true })
+            for (const entry of innerEntries) {
+              const fullPath = join(docDir, entry.name)
+              if (entry.name === "shared_assets") {
+                try {
+                  const sharedInDoc = await readdir(fullPath, { withFileTypes: true })
+                  for (const item of sharedInDoc) {
+                    if (item.isFile()) {
+                      referencedSet.add(item.name)
+                    }
+                  }
+                } catch {
+                  // ignore
+                }
+              } else if (entry.name === "assets") {
+                privateAssetsBytes += await getDirSizeBytes(fullPath)
+              } else if (entry.name === "htdr-data.js") {
+                try {
+                  const s = await stat(fullPath)
+                  if (s.isFile()) {
+                    metadataAnnotationsBytes += s.size
+                  }
+                } catch {
+                  // ignore
+                }
+              } else if (
+                entry.isFile() &&
+                (entry.name.endsWith(".html") || entry.name.endsWith(".htm"))
+              ) {
+                try {
+                  const s = await stat(fullPath)
+                  htmlPapersBytes += s.size
+                } catch {
+                  // ignore
+                }
+              } else {
+                if (entry.isDirectory()) {
+                  privateAssetsBytes += await getDirSizeBytes(fullPath)
+                } else if (entry.isFile()) {
+                  try {
+                    const s = await stat(fullPath)
+                    privateAssetsBytes += s.size
+                  } catch {
+                    // ignore
+                  }
+                }
+              }
             }
+          } catch {
+            // ignore
           }
-        } catch {
-          // Doc might not have any shared assets
+        } else {
+          // Shared assets in in-flight staging/trash count as referenced
+          const docSharedDir = join(docDir, "shared_assets")
+          try {
+            const sharedInDoc = await readdir(docSharedDir, { withFileTypes: true })
+            for (const item of sharedInDoc) {
+              if (item.isFile()) {
+                referencedSet.add(item.name)
+              }
+            }
+          } catch {
+            // Doc might not have any shared assets
+          }
         }
       }
     }
@@ -194,7 +256,24 @@ export async function collectStorageStats(
     }
   }
 
-  // 2. Inspect shared_assets/ to detect unreferenced blobs
+  // 2. Scan root metadata files
+  const rootMetaFiles = [
+    getAssetsJsonPath(archiveDir),
+    join(archiveDir, SETTINGS_JSON_FILE),
+    join(archiveDir, "AGENTS.md"),
+  ]
+  for (const p of rootMetaFiles) {
+    try {
+      const s = await stat(p)
+      if (s.isFile()) {
+        metadataAnnotationsBytes += s.size
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // 3. Inspect shared_assets/ to detect unreferenced blobs
   let totalSharedAssetsCount = 0
   let totalSharedAssetsBytes = 0
   let unreferencedCount = 0
@@ -244,6 +323,10 @@ export async function collectStorageStats(
     }
   }
 
+  const sharedAssetsBytes = totalSharedAssetsBytes
+  const totalBytes =
+    sharedAssetsBytes + privateAssetsBytes + htmlPapersBytes + metadataAnnotationsBytes
+
   return {
     archiveDir,
     documentsCount,
@@ -253,6 +336,11 @@ export async function collectStorageStats(
     unreferencedCount,
     unreferencedBytes,
     unreferencedFiles,
+    totalBytes,
+    sharedAssetsBytes,
+    privateAssetsBytes,
+    htmlPapersBytes,
+    metadataAnnotationsBytes,
   }
 }
 

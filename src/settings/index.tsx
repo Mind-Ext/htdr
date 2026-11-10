@@ -1,4 +1,4 @@
-import { StorageSection } from "./storage.tsx"
+import { LibraryFolderCard, StorageSection } from "./storage.tsx"
 import { render } from "preact"
 import { useEffect, useRef, useState } from "preact/hooks"
 import {
@@ -333,6 +333,50 @@ button:disabled {
 }
 .loading {
   padding: 40px;
+}
+.folder-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.folder-row input {
+  flex: 1 1 240px;
+}
+.status-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.status-success {
+  color: var(--htdr-status-success);
+}
+.status-error {
+  color: var(--htdr-status-danger);
+}
+.actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 14px 0;
+  font-size: 13px;
+}
+dt {
+  color: var(--htdr-text-muted);
+}
+dd {
+  margin: 0;
+  font-family: ui-monospace, monospace;
 }
 @media (max-width: 760px) {
   .layout {
@@ -869,6 +913,13 @@ export function SettingsApp() {
             </section>
             <section id="library" class="settings-group">
               <h2 class="group-title">Library</h2>
+              <LibraryFolderCard
+                archiveDir={snapshot.path.replace(/[/\\]settings\.json$/, "")}
+                theme={draft.theme}
+                onLibraryChange={() => {
+                  void reload()
+                }}
+              />
               <StorageSection archiveDir={snapshot.path.replace(/[/\\]settings\.json$/, "")} />
             </section>
             <section id="ingestion" class="settings-group">

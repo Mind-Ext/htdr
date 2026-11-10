@@ -91,6 +91,28 @@ export function TrashIcon({ color = "currentColor", size = 14, class: cls }: Ico
   )
 }
 
+export function SweepIcon({ color = "currentColor", size = 14, class: cls }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={color}
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+      class={cls}
+    >
+      <path d="m16 22-1-4" />
+      <path d="M19 13.99a1 1 0 0 0 1-1V12a2 2 0 0 0-2-2h-3a1 1 0 0 1-1-1V4a2 2 0 0 0-4 0v5a1 1 0 0 1-1 1H6a2 2 0 0 0-2 2v.99a1 1 0 0 0 1 1" />
+      <path d="M5 14h14l1.973 6.767A1 1 0 0 1 20 22H4a1 1 0 0 1-.973-1.233z" />
+      <path d="m8 22 1-4" />
+    </svg>
+  )
+}
+
 export function CheckIcon({ color = "currentColor", size = 14, class: cls }: IconProps) {
   return (
     <svg
@@ -582,6 +604,7 @@ export {
   SQUARE_ARROW_OUT_UP_RIGHT_ICON_SVG,
   EXTERNAL_LINK_ICON_SVG,
   CHECK_ICON_SVG,
+  SWEEP_ICON_SVG,
 } from "./icons.ts"
 
 import { HTDR_FAVICON_COLORS, type HtdrPageFaviconVariant } from "./icons.ts"

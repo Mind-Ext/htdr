@@ -118,6 +118,12 @@ test("storage_maintenance - collectStorageStats and pruneSharedAssets with dry-r
     expect(stats.unreferencedCount).toStrictEqual(1)
     expect(stats.unreferencedFiles).toEqual([orphanedImage])
     expect(stats.unreferencedBytes).toStrictEqual("ORPHANED_DATA_BYTES".length)
+    expect(stats.totalBytes).toStrictEqual(
+      stats.sharedAssetsBytes +
+        stats.privateAssetsBytes +
+        stats.htmlPapersBytes +
+        stats.metadataAnnotationsBytes,
+    )
 
     // 2. Run Dry-Run
     const dryRunResult = await pruneSharedAssets(tmpDir, { dryRun: true })
@@ -375,4 +381,94 @@ test("cli - parseCliArgs recognizes prune command and flags", () => {
   const parsed3 = parseCliArgs(["prune", "-n"])
   expect(parsed3.command).toStrictEqual("prune")
   expect(parsed3.dryRun).toStrictEqual(true)
+})
+
+test("storage_maintenance - storage breakdown accurately categorizes shared, private, html, and metadata bytes", async () => {
+  const tmpDir = await mkdtemp(join(tmpdir(), "htdr-breakdown-"))
+  try {
+    const sharedDir = join(tmpDir, "shared_assets")
+    const docsDir = join(tmpDir, "documents")
+    await mkdir(sharedDir, { recursive: true })
+    await mkdir(docsDir, { recursive: true })
+
+    // Shared assets (excluding assets.json)
+    const cssContent = "body { margin: 0; }"
+    const fontContent = "WOFF2_SAMPLE_FONT_DATA"
+    await writeFile(join(sharedDir, "style.css"), cssContent, "utf8")
+    await writeFile(join(sharedDir, "font.woff2"), fontContent, "utf8")
+    const expectedSharedBytes = Buffer.byteLength(cssContent) + Buffer.byteLength(fontContent)
+
+    // Root metadata files
+    const assetsJsonContent = JSON.stringify(
+      { "https://example.com/style.css": "style.css" },
+      null,
+      2,
+    )
+    const settingsJsonContent = JSON.stringify({ theme: "dark" }, null, 2)
+    const agentsMdContent = "# Guide\n"
+    await writeFile(join(sharedDir, "assets.json"), assetsJsonContent, "utf8")
+    await writeFile(join(tmpDir, "settings.json"), settingsJsonContent, "utf8")
+    await writeFile(join(tmpDir, "AGENTS.md"), agentsMdContent, "utf8")
+
+    // Document 1: paper_alpha
+    const doc1Dir = join(docsDir, "paper_alpha")
+    const doc1Assets = join(doc1Dir, "assets")
+    const doc1Shared = join(doc1Dir, "shared_assets")
+    await mkdir(doc1Assets, { recursive: true })
+    await mkdir(doc1Shared, { recursive: true })
+
+    const doc1Html =
+      "<!doctype html><html><head><title>Alpha</title></head><body><h1>Paper Alpha</h1></body></html>"
+    const doc1Data = "window.__HTDR_DATA__ = { metadata: { title: 'Alpha' } };"
+    const doc1Figure = "PNG_PIXEL_DATA_12345"
+    const doc1Notes = "Private research notes"
+    await writeFile(join(doc1Dir, "index.html"), doc1Html, "utf8")
+    await writeFile(join(doc1Dir, "htdr-data.js"), doc1Data, "utf8")
+    await writeFile(join(doc1Assets, "figure.png"), doc1Figure, "utf8")
+    await writeFile(join(doc1Dir, "notes.txt"), doc1Notes, "utf8")
+    await writeFile(join(doc1Shared, "style.css"), cssContent, "utf8") // hardlink simulation
+
+    // Document 2: paper_beta
+    const doc2Dir = join(docsDir, "paper_beta")
+    const doc2Assets = join(doc2Dir, "assets")
+    await mkdir(doc2Assets, { recursive: true })
+
+    const doc2Html = "<!doctype html><html><body>Beta</body></html>"
+    const doc2Chart = "<svg><circle /></svg>"
+    await writeFile(join(doc2Dir, "paper.htm"), doc2Html, "utf8")
+    await writeFile(join(doc2Assets, "chart.svg"), doc2Chart, "utf8")
+
+    // In-flight staging directory (should be excluded from documentsCount and breakdown sizes)
+    const stagingDir = join(docsDir, ".staging_in_flight")
+    await mkdir(stagingDir, { recursive: true })
+    await writeFile(join(stagingDir, "index.html"), "<h1>Staging</h1>", "utf8")
+
+    const expectedHtmlBytes = Buffer.byteLength(doc1Html) + Buffer.byteLength(doc2Html)
+    const expectedPrivateBytes =
+      Buffer.byteLength(doc1Figure) + Buffer.byteLength(doc1Notes) + Buffer.byteLength(doc2Chart)
+    const expectedMetadataBytes =
+      Buffer.byteLength(assetsJsonContent) +
+      Buffer.byteLength(settingsJsonContent) +
+      Buffer.byteLength(agentsMdContent) +
+      Buffer.byteLength(doc1Data)
+    const expectedTotal =
+      expectedSharedBytes + expectedPrivateBytes + expectedHtmlBytes + expectedMetadataBytes
+
+    const stats = await collectStorageStats(tmpDir)
+
+    expect(stats.documentsCount).toStrictEqual(2)
+    expect(stats.sharedAssetsBytes).toStrictEqual(expectedSharedBytes)
+    expect(stats.htmlPapersBytes).toStrictEqual(expectedHtmlBytes)
+    expect(stats.privateAssetsBytes).toStrictEqual(expectedPrivateBytes)
+    expect(stats.metadataAnnotationsBytes).toStrictEqual(expectedMetadataBytes)
+    expect(stats.totalBytes).toStrictEqual(expectedTotal)
+    expect(stats.totalBytes).toStrictEqual(
+      stats.sharedAssetsBytes +
+        stats.privateAssetsBytes +
+        stats.htmlPapersBytes +
+        stats.metadataAnnotationsBytes,
+    )
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true })
+  }
 })
