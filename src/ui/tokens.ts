@@ -11,7 +11,7 @@ export function isValidThemeMode(value: unknown): value is ThemeMode {
 }
 
 export type HighlightColor = "yellow" | "green" | "blue" | "orange" | "purple"
-export type HighlightMode = "fill" | "underline" | "wavy" | "fill-and-underline"
+export type HighlightMode = "fill" | "underline" | "fill-and-underline"
 
 export interface HighlightStyleConfig {
   color: HighlightColor
@@ -29,7 +29,7 @@ export interface PaletteEntry {
 /**
  * Perceptually uniform highlight palette based on Open Color (https://github.com/yeun/open-color):
  * - fill uses Open Color step 5 (with alpha opacity for crisp legibility on both light & dark pages)
- * - hex uses Open Color step 6 for solid/wavy underlines, borders, and swatches
+ * - hex uses Open Color step 6 for solid underlines, borders, and swatches
  */
 export const HIGHLIGHT_PALETTE: Record<HighlightColor, PaletteEntry> = {
   yellow: {
@@ -37,39 +37,162 @@ export const HIGHLIGHT_PALETTE: Record<HighlightColor, PaletteEntry> = {
     fillOpacity: 0.3,
     rgba: "rgba(252, 196, 25, 0.3)",
     hex: "#fab005", // oc-yellow-6
-    label: "Soft Yellow",
+    label: "Yellow",
   },
   green: {
     fill: "#51cf66", // oc-green-5
     fillOpacity: 0.25,
     rgba: "rgba(81, 207, 102, 0.25)",
     hex: "#40c057", // oc-green-6
-    label: "Sage Green",
+    label: "Green",
   },
   blue: {
     fill: "#22b8cf", // oc-cyan-5
     fillOpacity: 0.25,
     rgba: "rgba(34, 184, 207, 0.25)",
     hex: "#15aabf", // oc-cyan-6
-    label: "Cyan / Sky",
+    label: "Blue",
   },
   orange: {
     fill: "#ff922b", // oc-orange-5
     fillOpacity: 0.25,
     rgba: "rgba(255, 146, 43, 0.25)",
     hex: "#fd7e14", // oc-orange-6
-    label: "Warm Amber",
+    label: "Orange",
   },
   purple: {
     fill: "#cc5de8", // oc-grape-5
     fillOpacity: 0.25,
     rgba: "rgba(204, 93, 232, 0.25)",
     hex: "#be4bdb", // oc-grape-6
-    label: "Purple / Violet",
+    label: "Purple",
   },
 }
 
 export const HIGHLIGHT_COLORS: HighlightColor[] = ["yellow", "green", "blue", "orange", "purple"]
+
+function hexToRgbHsl(hex: string): {
+  r: number
+  g: number
+  b: number
+  h: number
+  s: number
+  l: number
+} {
+  const clean = hex.replace(/^#/, "")
+  const rInt = Number.parseInt(clean.slice(0, 2), 16)
+  const gInt = Number.parseInt(clean.slice(2, 4), 16)
+  const bInt = Number.parseInt(clean.slice(4, 6), 16)
+  const r = rInt / 255
+  const g = gInt / 255
+  const b = bInt / 255
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const d = max - min
+  const l = (max + min) / 2
+  let h = 0
+  let s = 0
+  if (d !== 0) {
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
+    switch (max) {
+      case r:
+        h = (g - b) / d + (g < b ? 6 : 0)
+        break
+      case g:
+        h = (b - r) / d + 2
+        break
+      case b:
+        h = (r - g) / d + 4
+        break
+    }
+    h /= 6
+  }
+  return { r: rInt, g: gInt, b: bInt, h, s, l }
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+  function hue2rgb(p: number, q: number, t: number) {
+    let val = t
+    if (val < 0) val += 1
+    if (val > 1) val -= 1
+    if (val < 1 / 6) return p + (q - p) * 6 * val
+    if (val < 1 / 2) return q
+    if (val < 2 / 3) return p + (q - p) * (2 / 3 - val) * 6
+    return p
+  }
+  let r: number
+  let g: number
+  let b: number
+  if (s === 0) {
+    r = g = b = l
+  } else {
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s
+    const p = 2 * l - q
+    r = hue2rgb(p, q, h + 1 / 3)
+    g = hue2rgb(p, q, h)
+    b = hue2rgb(p, q, h - 1 / 3)
+  }
+  const toHex = (n: number) =>
+    Math.max(0, Math.min(255, Math.round(n * 255)))
+      .toString(16)
+      .padStart(2, "0")
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`
+}
+
+/**
+ * Resolves highlight colors for light or dark surfaces.
+ * In light mode: preserves the user color fill, calculates rgba, and provides a crisp underline.
+ * In dark mode: transforms the color so text remains readable and underline/swatches pop.
+ */
+export function resolveHighlightColors(
+  color: string,
+  opacity: number,
+  theme: "light" | "dark",
+): { fill: string; fillOpacity: number; rgba: string; underline: string } {
+  if (!/^#?[\da-f]{6}$/i.test(color)) {
+    return {
+      fill: color,
+      fillOpacity: opacity,
+      rgba: color,
+      underline: color,
+    }
+  }
+  const cleanHex = color.startsWith("#") ? color : `#${color}`
+  const { r, g, b, h, s, l } = hexToRgbHsl(cleanHex)
+
+  if (theme === "light") {
+    const underL = l > 0.45 ? Math.max(0, l - 0.08) : l
+    const underline = l > 0.45 ? hslToHex(h, s, underL) : cleanHex
+    return {
+      fill: cleanHex,
+      fillOpacity: opacity,
+      rgba: `rgba(${r}, ${g}, ${b}, ${opacity})`,
+      underline,
+    }
+  }
+
+  // Dark mode:
+  // - For fill: reduce lightness in HSL into [0.25, 0.42], keep hue H, slightly moderate saturation S,
+  //   and adjust fillOpacity (opacity === 0 ? 0 : Math.min(0.5, Math.max(opacity, 0.28)))
+  const darkL = 0.25 + Math.min(1, Math.max(0, l)) * (0.42 - 0.25)
+  const darkS = Math.min(s, 0.8)
+  const darkFillHex = hslToHex(h, darkS, darkL)
+  const darkFillRgb = hexToRgbHsl(darkFillHex)
+  const darkFillOpacity = opacity === 0 ? 0 : Math.min(0.5, Math.max(opacity, 0.28))
+  const darkRgba = `rgba(${darkFillRgb.r}, ${darkFillRgb.g}, ${darkFillRgb.b}, ${darkFillOpacity})`
+
+  // - For underline: boost lightness in HSL into [0.62, 0.78]
+  const darkUnderlineL = 0.62 + Math.min(1, Math.max(0, l)) * (0.78 - 0.62)
+  const darkUnderlineS = Math.min(1, Math.max(s, 0.7))
+  const darkUnderlineHex = hslToHex(h, darkUnderlineS, darkUnderlineL)
+
+  return {
+    fill: darkFillHex,
+    fillOpacity: darkFillOpacity,
+    rgba: darkRgba,
+    underline: darkUnderlineHex,
+  }
+}
 
 /**
  * Open Color primitive definitions and Light/Dark semantic token mappings.

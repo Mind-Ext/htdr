@@ -10,6 +10,7 @@ import {
   PencilIcon,
   TrashIcon,
 } from "../ui/icons.tsx"
+import { getOrderedStyleKeys } from "../shared/settings.ts"
 import {
   activeSelection,
   annotations,
@@ -65,6 +66,8 @@ export function AnnotatorPopup({
   const initialColor = currentAnno
     ? extractAnnotationColor(currentAnno, highlightStyleConfig.value.color)
     : defaultColor
+
+  const orderedColors = getOrderedStyleKeys(readerSettings.value)
 
   const [draftNote, setDraftNote] = useState<string>(sel?.initialNote ?? "")
   const [selectedColor, setSelectedColor] = useState<HighlightColor>(initialColor)
@@ -239,7 +242,7 @@ export function AnnotatorPopup({
           </button>
           <div class="htdr-divider" aria-hidden="true" />
           <div class="htdr-color-swatches" role="group" aria-label="Highlight color">
-            {HIGHLIGHT_COLORS.map((c) => (
+            {orderedColors.map((c) => (
               <button
                 key={c}
                 type="button"
@@ -278,7 +281,7 @@ export function AnnotatorPopup({
           />
           <div class="htdr-card-footer">
             <div class="htdr-color-swatches" role="group" aria-label="Highlight color">
-              {HIGHLIGHT_COLORS.map((c) => (
+              {orderedColors.map((c) => (
                 <button
                   key={c}
                   type="button"
@@ -326,7 +329,7 @@ export function AnnotatorPopup({
           )}
           <div class="htdr-card-footer htdr-viewer-footer">
             <div class="htdr-color-swatches" role="group" aria-label="Highlight color">
-              {HIGHLIGHT_COLORS.map((c) => (
+              {orderedColors.map((c) => (
                 <button
                   key={c}
                   type="button"

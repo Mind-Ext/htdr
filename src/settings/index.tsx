@@ -3,6 +3,7 @@ import { render } from "preact"
 import { useEffect, useRef, useState } from "preact/hooks"
 import {
   DEFAULT_SETTINGS,
+  getOrderedStyleKeys,
   parseSettings,
   STYLE_MODES,
   type Settings,
@@ -10,21 +11,19 @@ import {
 } from "../shared/settings.ts"
 import { connectSettings } from "../shared/settings_client.ts"
 import {
-  HIGHLIGHT_COLORS,
   DESIGN_TOKENS_CSS,
   A11Y_BASELINE_CSS,
   applyThemeToElement,
+  resolveHighlightColors,
   type HighlightColor,
 } from "../ui/tokens.ts"
 import { Button, ThemeToggle } from "../ui/primitives.tsx"
 import {
-  HtdrLogoIcon,
-  SettingsIcon,
-  PencilIcon,
   CheckIcon,
+  GripVerticalIcon,
   RefreshCwIcon,
+  SettingsIcon,
   TrashIcon,
-  ExternalLinkIcon,
 } from "../ui/icons.tsx"
 
 const CSS = `${DESIGN_TOKENS_CSS}\n${A11Y_BASELINE_CSS}
@@ -48,39 +47,6 @@ select,
 textarea {
   font: inherit;
 }
-header {
-  border-bottom: 1px solid var(--htdr-border);
-  background: var(--htdr-bg-surface);
-}
-.topbar {
-  max-width: 1000px;
-  margin: auto;
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  padding: 14px 24px;
-}
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--htdr-text-primary);
-  text-decoration: none;
-  font-weight: 650;
-}
-.topbar nav {
-  display: flex;
-  gap: 20px;
-  flex: 1;
-}
-.topbar nav a {
-  text-decoration: none;
-  color: var(--htdr-text-muted);
-}
-.topbar nav a[aria-current] {
-  color: var(--htdr-text-primary);
-  font-weight: 650;
-}
 fieldset {
   border: 0;
   margin: 0;
@@ -100,19 +66,11 @@ h1 {
   align-items: center;
   font-weight: 600;
 }
-h2 {
-  font-size: 14px;
-  margin: 0 0 4px;
-}
 p {
   margin: 4px 0 16px;
   color: var(--htdr-text-muted);
 }
 .heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
   margin-bottom: 22px;
 }
 .heading p {
@@ -139,13 +97,30 @@ p {
 .sections a:hover {
   background: var(--htdr-bg-subtle);
 }
-section {
+.settings-group {
+  margin-bottom: 24px;
+  scroll-margin-top: 20px;
+}
+.group-title {
+  font-size: 16px;
+  font-weight: 650;
+  margin: 0 0 12px;
+  color: var(--htdr-text-primary);
+}
+.card,
+section:not(.settings-group) {
   background: var(--htdr-bg-surface);
   border: 1px solid var(--htdr-border);
   border-radius: 6px;
   margin-bottom: 16px;
   padding: 20px;
   scroll-margin-top: 20px;
+}
+.card h3,
+section:not(.settings-group) h2 {
+  font-size: 14px;
+  margin: 0 0 4px;
+  font-weight: 600;
 }
 .row {
   display: flex;
@@ -199,9 +174,33 @@ input[type="color"] {
 }
 .style-fields {
   display: grid;
-  grid-template-columns: 36px minmax(90px, 1fr) minmax(90px, 1fr) 70px 62px;
+  grid-template-columns: 36px minmax(90px, 1fr) minmax(90px, 1fr) 70px 36px;
   gap: 8px;
   align-items: end;
+}
+.style-handle {
+  width: 36px;
+  height: 30px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid var(--htdr-border);
+  border-radius: 4px;
+  color: var(--htdr-text-muted);
+  cursor: grab;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease,
+    border-color 0.12s ease;
+}
+.style-handle:hover {
+  background: var(--htdr-bg-subtle);
+  color: var(--htdr-text-primary);
+}
+.style-handle:active {
+  cursor: grabbing;
 }
 .field-label {
   font-size: 11px;
@@ -209,13 +208,48 @@ input[type="color"] {
 }
 .preview {
   margin-top: 10px;
-  line-height: 1.9;
-  color: var(--htdr-text-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
-.preview span {
-  color: var(--htdr-text-primary);
-  padding: 2px 3px;
-  box-decoration-break: clone;
+.preview-sample {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.preview-light {
+  background: #faf9f8;
+  color: #24201e;
+  border: 1px solid var(--htdr-border);
+}
+.preview-light .preview-text {
+  color: #24201e;
+}
+.preview-dark {
+  background: #161413;
+  color: #f3f0ee;
+  border: 1px solid rgba(232, 227, 223, 0.14);
+}
+.preview-dark .preview-text {
+  color: #f3f0ee;
+}
+.preview-badge {
+  font-size: 10px;
+  font-family: ui-monospace, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  opacity: 0.65;
+  width: 38px;
+  flex-shrink: 0;
+  user-select: none;
+}
+.preview-text {
+  padding: 1px 3px;
+  border-radius: 2px;
 }
 .hint {
   font-size: 12px;
@@ -310,10 +344,6 @@ button:disabled {
     flex-wrap: wrap;
     gap: 2px;
   }
-  .heading {
-    align-items: start;
-    flex-direction: column;
-  }
   .style-fields {
     grid-template-columns: 36px 1fr 1fr;
   }
@@ -326,14 +356,8 @@ button:disabled {
   main {
     padding: 20px 14px 110px;
   }
-  .topbar {
-    padding: 12px 14px;
-    gap: 16px;
-  }
-  .topbar nav {
-    gap: 12px;
-  }
-  section {
+  .card,
+  section:not(.settings-group) {
     padding: 16px;
   }
   .save-inner {
@@ -343,7 +367,6 @@ button:disabled {
     font-size: 12px;
   }
 }
-
 `
 
 type PruneRow = { host: string; selectors: string }
@@ -357,6 +380,7 @@ const lines = (text: string) =>
     .split("\n")
     .map((s) => s.trim())
     .filter(Boolean)
+
 export function SettingsApp() {
   const [snapshot, setSnapshot] = useState<SettingsSnapshot | null>(null)
   const [draft, setDraft] = useState<Settings>(structuredClone(DEFAULT_SETTINGS))
@@ -375,6 +399,7 @@ export function SettingsApp() {
       patterns !== snapshot.settings.scriptWhitelist.join("\n"))
   const latest = useRef({ dirty, revision: snapshot?.revision })
   latest.current = { dirty, revision: snapshot?.revision }
+
   function accept(next: SettingsSnapshot) {
     setSnapshot(next)
     setDraft(structuredClone(next.settings))
@@ -382,6 +407,7 @@ export function SettingsApp() {
     setPatterns(next.settings.scriptWhitelist.join("\n"))
     setConflict(false)
   }
+
   useEffect(
     () =>
       connectSettings(
@@ -408,9 +434,11 @@ export function SettingsApp() {
       ),
     [],
   )
+
   useEffect(() => {
     applyThemeToElement(document.documentElement, draft.theme)
   }, [draft.theme])
+
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
       if (dirty) {
@@ -421,11 +449,13 @@ export function SettingsApp() {
     window.addEventListener("beforeunload", beforeUnload)
     return () => window.removeEventListener("beforeunload", beforeUnload)
   }, [dirty])
+
   const change = <K extends keyof Settings>(key: K, value: Settings[K]) => {
     setDraft((previous) => ({ ...previous, [key]: value }))
     setStatus("")
     setError("")
   }
+
   async function reload() {
     setBusy(true)
     try {
@@ -440,6 +470,7 @@ export function SettingsApp() {
       setBusy(false)
     }
   }
+
   async function save() {
     setBusy(true)
     setError("")
@@ -478,16 +509,7 @@ export function SettingsApp() {
       setBusy(false)
     }
   }
-  async function openEditor() {
-    try {
-      const response = await fetch("/api/settings/open", { method: "POST" })
-      const result = (await response.json()) as { error?: string }
-      if (!response.ok) throw new Error(result.error)
-      setStatus("Opened settings.json in the default application.")
-    } catch (error) {
-      setError(error instanceof Error ? error.message : String(error))
-    }
-  }
+
   async function testRegex() {
     setTestResult("")
     try {
@@ -514,6 +536,7 @@ export function SettingsApp() {
       setTestResult(error instanceof Error ? error.message : String(error))
     }
   }
+
   if (!snapshot)
     return (
       <div class="loading" role="status">
@@ -527,6 +550,29 @@ export function SettingsApp() {
         </Button>
       </div>
     )
+
+  const orderedKeys = getOrderedStyleKeys(draft)
+
+  const reorderStyles = (fromIndex: number, toIndex: number) => {
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= orderedKeys.length ||
+      toIndex >= orderedKeys.length
+    ) {
+      return
+    }
+    const nextKeys = [...orderedKeys]
+    const [movedKey] = nextKeys.splice(fromIndex, 1)
+    nextKeys.splice(toIndex, 0, movedKey)
+    const nextStyles = {} as Settings["styles"]
+    for (const k of nextKeys) {
+      nextStyles[k] = draft.styles[k]
+    }
+    change("styles", nextStyles)
+  }
+
   const styleSelect = (key: "defaultHighlightStyle" | "defaultAnnotationStyle", label: string) => (
     <label class="field">
       {label}
@@ -534,29 +580,15 @@ export function SettingsApp() {
         value={draft[key]}
         onChange={(e) => change(key, e.currentTarget.value as HighlightColor)}
       >
-        {HIGHLIGHT_COLORS.map((color) => (
+        {orderedKeys.map((color) => (
           <option value={color}>{draft.styles[color].label}</option>
         ))}
       </select>
     </label>
   )
+
   return (
     <>
-      <header>
-        <div class="topbar">
-          <a class="brand" href="/">
-            <HtdrLogoIcon />
-            htdr
-          </a>
-          <nav aria-label="Main navigation">
-            <a href="/">Library</a>
-            <a href="/settings" aria-current="page">
-              Settings
-            </a>
-            <a href="/init">Setup</a>
-          </nav>
-        </div>
-      </header>
       <main>
         <div class="heading">
           <div>
@@ -566,15 +598,6 @@ export function SettingsApp() {
             </h1>
             <p>Make this workspace yours. Changes apply when you save.</p>
           </div>
-          <Button
-            onClick={() => {
-              void openEditor()
-            }}
-          >
-            <PencilIcon />
-            Edit in text editor
-            <ExternalLinkIcon size={12} />
-          </Button>
         </div>
         {snapshot.warning && (
           <div class="notice" role="alert">
@@ -606,278 +629,334 @@ export function SettingsApp() {
         )}
         <fieldset class="layout" disabled={busy}>
           <nav class="sections" aria-label="Settings sections">
-            <a href="#appearance">Appearance</a>
-            <a href="#styles">Annotation styles</a>
-            <a href="#media">Media archival</a>
-            <a href="#scripts">Script rules</a>
-            <a href="#pruning">DOM pruning</a>
-            <a href="#storage">Library storage</a>
-            <a href="#file">Settings file</a>
+            <a href="#reader">Reader</a>
+            <a href="#library">Library</a>
+            <a href="#ingestion">Ingestion</a>
           </nav>
           <div>
-            <section id="appearance">
-              <h2>Appearance</h2>
-              <p>Theme previews here before saving.</p>
-              <div class="row">
-                <div>
-                  Color theme<p>Match your system, or choose light or dark.</p>
-                </div>
-                <ThemeToggle
-                  currentTheme={draft.theme}
-                  onChange={(theme) => change("theme", theme)}
-                />
-              </div>
-              <div class="row">
-                <label class="check">
-                  <input
-                    type="checkbox"
-                    checked={draft.minimapVisible}
-                    onChange={(e) => change("minimapVisible", e.currentTarget.checked)}
-                  />
-                  Show the reader minimap
-                </label>
-              </div>
-            </section>
-            <section id="styles">
-              <h2>Annotation styles</h2>
-              <p>
-                Five reusable styles for highlights and notes. Shortcuts work while the selection
-                toolbar is open.
-              </p>
-              <div class="defaults">
-                {styleSelect("defaultHighlightStyle", "Default highlight style")}
-                {styleSelect("defaultAnnotationStyle", "Default annotation style")}
-              </div>
-              {HIGHLIGHT_COLORS.map((key, index) => {
-                const style = draft.styles[key]
-                const edit = (patch: Partial<typeof style>) =>
-                  change("styles", { ...draft.styles, [key]: { ...style, ...patch } })
-                const fill = `${style.color}${Math.round(style.opacity * 255)
-                  .toString(16)
-                  .padStart(2, "0")}`
-                return (
-                  <div class="style" key={key}>
-                    <div class="style-fields">
-                      <label class="field">
-                        <span class="field-label">Color</span>
-                        <input
-                          type="color"
-                          value={style.color}
-                          aria-label={`Style ${index + 1} color`}
-                          onInput={(e) => edit({ color: e.currentTarget.value })}
-                        />
-                      </label>
-                      <label class="field">
-                        <span class="field-label">Label</span>
-                        <input
-                          value={style.label}
-                          maxLength={80}
-                          aria-label={`Style ${index + 1} label`}
-                          onInput={(e) => edit({ label: e.currentTarget.value })}
-                        />
-                      </label>
-                      <label class="field">
-                        <span class="field-label">Mode</span>
-                        <select
-                          value={style.mode}
-                          aria-label={`Style ${index + 1} mode`}
-                          onChange={(e) =>
-                            edit({ mode: e.currentTarget.value as typeof style.mode })
-                          }
-                        >
-                          {STYLE_MODES.map((mode) => (
-                            <option value={mode}>{mode.replaceAll("-", " ")}</option>
-                          ))}
-                        </select>
-                      </label>
-                      <label class="field">
-                        <span class="field-label">Opacity</span>
-                        <input
-                          type="number"
-                          min="0"
-                          max="1"
-                          step="0.05"
-                          value={style.opacity}
-                          aria-label={`Style ${index + 1} opacity`}
-                          onInput={(e) => {
-                            const opacity = e.currentTarget.valueAsNumber
-                            if (Number.isFinite(opacity))
-                              edit({ opacity: Math.max(0, Math.min(1, opacity)) })
-                          }}
-                        />
-                      </label>
-                      <label class="field">
-                        <span class="field-label">Shortcut</span>
-                        <input
-                          value={style.shortcut}
-                          maxLength={1}
-                          inputMode="numeric"
-                          aria-label={`Style ${index + 1} shortcut`}
-                          onInput={(e) => edit({ shortcut: e.currentTarget.value })}
-                        />
-                      </label>
-                    </div>
-                    <div class="preview">
-                      Preview:{" "}
-                      <span
-                        style={{
-                          background: style.mode.includes("fill") ? fill : "transparent",
-                          textDecoration: style.mode === "fill" ? "none" : "underline",
-                          textDecorationStyle: style.mode === "wavy" ? "wavy" : "solid",
-                          textDecorationColor: style.color,
-                          textDecorationThickness: "2px",
-                          textUnderlineOffset: "3px",
-                        }}
-                      >
-                        A passage worth remembering.
-                      </span>
-                    </div>
+            <section id="reader" class="settings-group">
+              <h2 class="group-title">Reader</h2>
+              <div class="card" id="appearance">
+                <h3>Appearance</h3>
+                <p>Theme previews here before saving.</p>
+                <div class="row">
+                  <div>
+                    Color theme<p>Match your system, or choose light or dark.</p>
                   </div>
-                )
-              })}
+                  <ThemeToggle
+                    currentTheme={draft.theme}
+                    onChange={(theme) => change("theme", theme)}
+                  />
+                </div>
+                <div class="row">
+                  <label class="check">
+                    <input
+                      type="checkbox"
+                      checked={draft.minimapVisible}
+                      onChange={(e) => change("minimapVisible", e.currentTarget.checked)}
+                    />
+                    Show the reader minimap
+                  </label>
+                </div>
+              </div>
+              <div class="card" id="styles">
+                <h3>Highlight styles</h3>
+                <p>
+                  Five reusable styles for highlights and notes. Shortcuts work while the selection
+                  toolbar is open.
+                </p>
+                <div class="defaults">
+                  {styleSelect("defaultHighlightStyle", "Default highlight style")}
+                  {styleSelect("defaultAnnotationStyle", "Default annotation style")}
+                </div>
+                {orderedKeys.map((key, index) => {
+                  const style = draft.styles[key]
+                  const edit = (patch: Partial<typeof style>) =>
+                    change("styles", { ...draft.styles, [key]: { ...style, ...patch } })
+                  const lightColors = resolveHighlightColors(style.color, style.opacity, "light")
+                  const darkColors = resolveHighlightColors(style.color, style.opacity, "dark")
+                  return (
+                    <div
+                      class="style"
+                      key={key}
+                      draggable={true}
+                      onDragStart={(e) => {
+                        e.dataTransfer?.setData("text/plain", String(index))
+                        if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault()
+                        if (e.dataTransfer) e.dataTransfer.dropEffect = "move"
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault()
+                        const fromStr = e.dataTransfer?.getData("text/plain")
+                        if (fromStr !== undefined) {
+                          const from = Number.parseInt(fromStr, 10)
+                          if (Number.isFinite(from)) {
+                            reorderStyles(from, index)
+                          }
+                        }
+                      }}
+                    >
+                      <div class="style-fields">
+                        <label class="field">
+                          <span class="field-label">Color</span>
+                          <input
+                            type="color"
+                            value={style.color}
+                            aria-label={`Style ${index + 1} color`}
+                            onInput={(e) => edit({ color: e.currentTarget.value })}
+                          />
+                        </label>
+                        <label class="field">
+                          <span class="field-label">Label</span>
+                          <input
+                            value={style.label}
+                            maxLength={80}
+                            aria-label={`Style ${index + 1} label`}
+                            onInput={(e) => edit({ label: e.currentTarget.value })}
+                          />
+                        </label>
+                        <label class="field">
+                          <span class="field-label">Mode</span>
+                          <select
+                            value={style.mode}
+                            aria-label={`Style ${index + 1} mode`}
+                            onChange={(e) =>
+                              edit({ mode: e.currentTarget.value as typeof style.mode })
+                            }
+                          >
+                            {STYLE_MODES.map((mode) => (
+                              <option value={mode}>{mode.replaceAll("-", " ")}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label class="field">
+                          <span class="field-label">Opacity</span>
+                          <input
+                            type="number"
+                            min="0"
+                            max="1"
+                            step="0.05"
+                            value={style.opacity}
+                            aria-label={`Style ${index + 1} opacity`}
+                            onInput={(e) => {
+                              const opacity = e.currentTarget.valueAsNumber
+                              if (Number.isFinite(opacity))
+                                edit({ opacity: Math.max(0, Math.min(1, opacity)) })
+                            }}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          class="style-handle"
+                          aria-label={`Reorder style ${index + 1}`}
+                          title="Click or drag to reorder"
+                          onClick={() => {
+                            if (index === 0) {
+                              reorderStyles(0, 1)
+                            } else {
+                              reorderStyles(index, index - 1)
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "ArrowUp") {
+                              e.preventDefault()
+                              if (index > 0) reorderStyles(index, index - 1)
+                            } else if (e.key === "ArrowDown") {
+                              e.preventDefault()
+                              if (index < orderedKeys.length - 1) reorderStyles(index, index + 1)
+                            }
+                          }}
+                        >
+                          <GripVerticalIcon />
+                        </button>
+                      </div>
+                      <div class="preview">
+                        <div class="preview-sample preview-light">
+                          <span class="preview-badge">Light</span>
+                          <span
+                            class="preview-text"
+                            style={{
+                              backgroundColor: style.mode.includes("fill")
+                                ? lightColors.rgba
+                                : "transparent",
+                              borderBottom:
+                                style.mode === "fill"
+                                  ? "none"
+                                  : `2px solid ${lightColors.underline}`,
+                            }}
+                          >
+                            A passage worth remembering.
+                          </span>
+                        </div>
+                        <div class="preview-sample preview-dark">
+                          <span class="preview-badge">Dark</span>
+                          <span
+                            class="preview-text"
+                            style={{
+                              backgroundColor: style.mode.includes("fill")
+                                ? darkColors.rgba
+                                : "transparent",
+                              borderBottom:
+                                style.mode === "fill"
+                                  ? "none"
+                                  : `2px solid ${darkColors.underline}`,
+                            }}
+                          >
+                            A passage worth remembering.
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
             </section>
-            <section id="media">
-              <h2>Media archival</h2>
-              <p>
-                Maximum file size for video and audio assets downloaded during capture. Set to 0 to
-                disable downloading and keep external links.
-              </p>
-              <div class="defaults">
+            <section id="library" class="settings-group">
+              <h2 class="group-title">Library</h2>
+              <StorageSection archiveDir={snapshot.path.replace(/[/\\]settings\.json$/, "")} />
+            </section>
+            <section id="ingestion" class="settings-group">
+              <h2 class="group-title">Ingestion</h2>
+              <div class="card" id="media">
+                <h3>Media archival</h3>
+                <p>
+                  Maximum file size for video and audio assets downloaded during capture. Set to 0
+                  to disable downloading and keep external links.
+                </p>
+                <div class="defaults">
+                  <label class="field">
+                    Video limit (MB)
+                    <input
+                      type="number"
+                      min="0"
+                      max="1024"
+                      step="1"
+                      value={draft.maxVideoSizeMb}
+                      aria-label="Video limit (MB)"
+                      onInput={(e) => {
+                        const val = e.currentTarget.valueAsNumber
+                        change("maxVideoSizeMb", Number.isFinite(val) ? Math.max(0, val) : 0)
+                      }}
+                    />
+                    <span class="hint">0 to disable video download</span>
+                  </label>
+                  <label class="field">
+                    Audio limit (MB)
+                    <input
+                      type="number"
+                      min="0"
+                      max="1024"
+                      step="1"
+                      value={draft.maxAudioSizeMb}
+                      aria-label="Audio limit (MB)"
+                      onInput={(e) => {
+                        const val = e.currentTarget.valueAsNumber
+                        change("maxAudioSizeMb", Number.isFinite(val) ? Math.max(0, val) : 0)
+                      }}
+                    />
+                    <span class="hint">0 to disable audio download</span>
+                  </label>
+                </div>
+              </div>
+              <div class="card" id="scripts">
+                <h3>Third-party script rules</h3>
+                <p>
+                  Allow matching external scripts in future captures. All other external scripts are
+                  blocked. Patterns are case insensitive.
+                </p>
                 <label class="field">
-                  Video limit (MB)
-                  <input
-                    type="number"
-                    min="0"
-                    max="1024"
-                    step="1"
-                    value={draft.maxVideoSizeMb}
-                    aria-label="Video limit (MB)"
+                  Allowed URL patterns
+                  <textarea
+                    spellcheck={false}
+                    value={patterns}
                     onInput={(e) => {
-                      const val = e.currentTarget.valueAsNumber
-                      change("maxVideoSizeMb", Number.isFinite(val) ? Math.max(0, val) : 0)
+                      setPatterns(e.currentTarget.value)
+                      setTestResult("")
                     }}
                   />
-                  <span class="hint">0 to disable video download</span>
                 </label>
-                <label class="field">
-                  Audio limit (MB)
+                <div class="hint">One regular expression per line.</div>
+                <div class="test-row">
                   <input
-                    type="number"
-                    min="0"
-                    max="1024"
-                    step="1"
-                    value={draft.maxAudioSizeMb}
-                    aria-label="Audio limit (MB)"
+                    aria-label="Script URL to test"
+                    type="url"
+                    placeholder="https://arxiv.org/static/example.js"
+                    value={url}
                     onInput={(e) => {
-                      const val = e.currentTarget.valueAsNumber
-                      change("maxAudioSizeMb", Number.isFinite(val) ? Math.max(0, val) : 0)
+                      setUrl(e.currentTarget.value)
+                      setTestResult("")
                     }}
                   />
-                  <span class="hint">0 to disable audio download</span>
-                </label>
+                  <Button
+                    onClick={() => {
+                      void testRegex()
+                    }}
+                    disabled={!url.trim()}
+                  >
+                    Test URL
+                  </Button>
+                </div>
+                <div role="status" class="hint">
+                  {testResult}
+                </div>
               </div>
-            </section>
-            <section id="scripts">
-              <h2>Third-party script rules</h2>
-              <p>
-                Allow matching external scripts in future captures. All other external scripts are
-                blocked. Patterns are case insensitive.
-              </p>
-              <label class="field">
-                Allowed URL patterns
-                <textarea
-                  spellcheck={false}
-                  value={patterns}
-                  onInput={(e) => {
-                    setPatterns(e.currentTarget.value)
-                    setTestResult("")
-                  }}
-                />
-              </label>
-              <div class="hint">One regular expression per line.</div>
-              <div class="test-row">
-                <input
-                  aria-label="Script URL to test"
-                  type="url"
-                  placeholder="https://arxiv.org/static/example.js"
-                  value={url}
-                  onInput={(e) => {
-                    setUrl(e.currentTarget.value)
-                    setTestResult("")
-                  }}
-                />
-                <Button
-                  onClick={() => {
-                    void testRegex()
-                  }}
-                  disabled={!url.trim()}
-                >
-                  Test URL
-                </Button>
-              </div>
-              <div role="status" class="hint">
-                {testResult}
-              </div>
-            </section>
-            <section id="pruning">
-              <h2>DOM pruning</h2>
-              <p>
-                Remove page clutter before fetching assets in future captures. Use * for all sites;
-                host rules also apply to subdomains.
-              </p>
-              {rows.map((row, i) => (
-                <div class="prune-rule">
-                  <div class="prune-head">
+              <div class="card" id="pruning">
+                <h3>DOM pruning</h3>
+                <p>
+                  Remove page clutter before fetching assets in future captures. Use * for all
+                  sites; host rules also apply to subdomains.
+                </p>
+                {rows.map((row, i) => (
+                  <div class="prune-rule">
+                    <div class="prune-head">
+                      <label class="field">
+                        Host
+                        <input
+                          aria-label={`Pruning host ${i + 1}`}
+                          value={row.host}
+                          placeholder="example.org"
+                          onInput={(e) =>
+                            setRows(
+                              rows.map((r, j) =>
+                                j === i ? { ...r, host: e.currentTarget.value } : r,
+                              ),
+                            )
+                          }
+                        />
+                      </label>
+                      <Button
+                        aria-label={`Remove pruning rule ${i + 1}`}
+                        onClick={() => setRows(rows.filter((_, j) => j !== i))}
+                      >
+                        <TrashIcon />
+                      </Button>
+                    </div>
                     <label class="field">
-                      Host
-                      <input
-                        aria-label={`Pruning host ${i + 1}`}
-                        value={row.host}
-                        placeholder="example.org"
+                      CSS selectors
+                      <textarea
+                        spellcheck={false}
+                        value={row.selectors}
                         onInput={(e) =>
                           setRows(
                             rows.map((r, j) =>
-                              j === i ? { ...r, host: e.currentTarget.value } : r,
+                              j === i ? { ...r, selectors: e.currentTarget.value } : r,
                             ),
                           )
                         }
                       />
                     </label>
-                    <Button
-                      aria-label={`Remove pruning rule ${i + 1}`}
-                      onClick={() => setRows(rows.filter((_, j) => j !== i))}
-                    >
-                      <TrashIcon />
-                    </Button>
+                    <span class="hint">One selector per line.</span>
                   </div>
-                  <label class="field">
-                    CSS selectors
-                    <textarea
-                      spellcheck={false}
-                      value={row.selectors}
-                      onInput={(e) =>
-                        setRows(
-                          rows.map((r, j) =>
-                            j === i ? { ...r, selectors: e.currentTarget.value } : r,
-                          ),
-                        )
-                      }
-                    />
-                  </label>
-                  <span class="hint">One selector per line.</span>
+                ))}
+                <div class="row">
+                  <Button onClick={() => setRows([...rows, { host: "", selectors: "" }])}>
+                    Add host rule
+                  </Button>
                 </div>
-              ))}
-              <div class="row">
-                <Button onClick={() => setRows([...rows, { host: "", selectors: "" }])}>
-                  Add host rule
-                </Button>
               </div>
-            </section>
-            <StorageSection archiveDir={snapshot.path.replace(/[/\\]settings\.json$/, "")} />
-            <section id="file">
-              <h2>Settings file</h2>
-              <p>Edit this file directly to sync changes across open readers.</p>
-              <div class="path">{snapshot.path}</div>
             </section>
           </div>
         </fieldset>
@@ -912,6 +991,7 @@ export function SettingsApp() {
     </>
   )
 }
+
 const style = document.createElement("style")
 style.textContent = CSS
 document.head.appendChild(style)

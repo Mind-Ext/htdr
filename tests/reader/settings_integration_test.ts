@@ -38,12 +38,16 @@ afterEach(() => {
 test("custom styles repaint existing annotations using their persisted style key", () => {
   const settings = structuredClone(DEFAULT_SETTINGS)
   settings.styles.green.color = "#123456"
-  settings.styles.green.mode = "wavy"
+  settings.styles.green.mode = "underline"
   applyReaderSettings(settings)
   const style = computeRecogitoHighlightStyle({
     body: [{ purpose: "highlighting", value: "green" }],
   })
-  expect(style).toMatchObject({ fillOpacity: 0, underlineStyle: "wavy", underlineColor: "#123456" })
+  expect(style).toMatchObject({
+    fillOpacity: 0,
+    underlineStyle: "solid",
+    underlineColor: "#123456",
+  })
 })
 
 test("new note editor selects annotation default separately from highlight default", async () => {
@@ -61,9 +65,7 @@ test("new note editor selects annotation default separately from highlight defau
   const callbacks = props()
   render(h(AnnotatorPopup, callbacks), root)
   await vi.waitFor(() =>
-    expect(
-      root!.querySelector('[aria-label="Purple / Violet"]')?.getAttribute("aria-pressed"),
-    ).toBe("true"),
+    expect(root!.querySelector('[aria-label="Purple"]')?.getAttribute("aria-pressed")).toBe("true"),
   )
   // Keyboard save follows the same handler even when the note is empty.
   const textarea = root.querySelector("textarea")!
@@ -128,9 +130,7 @@ test("configured shortcut updates existing annotation style in viewer mode", asy
     expect(callbacks.onSaveNote).toHaveBeenCalledWith("anno-1", "Existing note", "blue")
   })
   await vi.waitFor(() =>
-    expect(root!.querySelector('[aria-label="Cyan / Sky"]')?.getAttribute("aria-pressed")).toBe(
-      "true",
-    ),
+    expect(root!.querySelector('[aria-label="Blue"]')?.getAttribute("aria-pressed")).toBe("true"),
   )
 })
 

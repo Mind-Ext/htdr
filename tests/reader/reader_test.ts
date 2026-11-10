@@ -49,6 +49,7 @@ import {
   setOutlineSidebarWidth,
   setSidebarWidth,
   sidebarWidth,
+  themeMode,
   toggleOutlineNodeExpanded,
 } from "../../src/reader/state.ts"
 import { initReader, READER_VERSION } from "../../src/reader/index.tsx"
@@ -192,7 +193,7 @@ test("state - filteredAnnotations reacts to searchQuery", () => {
   expect(filteredAnnotations.value[0].id).toStrictEqual("a2")
 })
 
-test("state - computeRecogitoHighlightStyle supports fill, underline, wavy, and fill-and-underline", () => {
+test("state - computeRecogitoHighlightStyle supports fill, underline, and fill-and-underline in light and dark mode", () => {
   const anno = {
     body: [{ type: "TextualBody", purpose: "highlighting", value: "orange" }],
   }
@@ -209,15 +210,23 @@ test("state - computeRecogitoHighlightStyle supports fill, underline, wavy, and 
   expect(underlineStyle.underlineStyle).toStrictEqual("solid")
   expect(underlineStyle.underlineColor).toStrictEqual("#fd7e14")
 
-  const wavyStyle = computeRecogitoHighlightStyle(anno, { color: "yellow", mode: "wavy" })
-  expect(wavyStyle.underlineStyle).toStrictEqual("wavy")
-
   const bothStyle = computeRecogitoHighlightStyle(anno, {
     color: "yellow",
     mode: "fill-and-underline",
   })
   expect(bothStyle.fill).toStrictEqual("#ff922b")
   expect(bothStyle.underlineStyle).toStrictEqual("solid")
+
+  // Dark mode transforms colors
+  themeMode.value = "dark"
+  const darkStyle = computeRecogitoHighlightStyle(anno, {
+    color: "yellow",
+    mode: "fill-and-underline",
+  })
+  expect(darkStyle.fill).not.toStrictEqual("#ff922b")
+  expect(darkStyle.underlineColor).not.toStrictEqual("#fd7e14")
+  expect(darkStyle.fillOpacity).toBeGreaterThanOrEqual(0.28)
+  themeMode.value = "system"
 })
 
 test("state - detectLiveDaemon, detectDocId, and sidebar width persistence", () => {

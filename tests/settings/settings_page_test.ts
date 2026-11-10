@@ -28,7 +28,7 @@ async function mount() {
     expect(listener).not.toBe(previous)
   })
   listener(initial())
-  await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("Settings"))
+  await vi.waitFor(() => expect(root.querySelector("#reader h2")?.textContent).toBe("Reader"))
 }
 const button = (text: string) =>
   Array.from(root.querySelectorAll("button")).find((b) => b.textContent?.trim() === text)!
@@ -121,4 +121,136 @@ test("Media archival card updates maxVideoSizeMb and maxAudioSizeMb", async () =
   const saved = JSON.parse(fetch.mock.calls[0][1].body) as SettingsSnapshot["settings"]
   expect(saved.maxVideoSizeMb).toBe(25)
   expect(saved.maxAudioSizeMb).toBe(10)
+})
+
+test("settings layout includes Reader, Library, Ingestion sections and nav, without topbar header or file card", async () => {
+  await mount()
+  expect(root.querySelector("header")).toBeNull()
+  expect(root.querySelector(".heading")).not.toBeNull()
+  expect(root.querySelector("h1")?.textContent).toContain("Settings")
+  expect(root.textContent).not.toContain("Edit in text editor")
+  expect(root.querySelector("#file")).toBeNull()
+
+  const navLinks = Array.from(root.querySelectorAll<HTMLAnchorElement>("nav.sections a")).map((a) =>
+    a.getAttribute("href"),
+  )
+  expect(navLinks).toEqual(["#reader", "#library", "#ingestion"])
+
+  const sectionHeadings = Array.from(root.querySelectorAll(".settings-group .group-title")).map(
+    (h) => h.textContent?.trim(),
+  )
+  expect(sectionHeadings).toEqual(["Reader", "Library", "Ingestion"])
+  expect(root.querySelector("#styles h3")?.textContent).toBe("Highlight styles")
+})
+
+test("reordering highlight styles via switch-order handle persists the new key order in styles", async () => {
+  const fetch = vi.fn(
+    async (_url: string, options: { body: string; headers: Record<string, string> }) =>
+      new Response(
+        JSON.stringify({
+          ...initial(),
+          revision: "saved-reordered",
+          settings: JSON.parse(options.body) as SettingsSnapshot["settings"],
+        }),
+      ),
+  )
+  vi.stubGlobal("fetch", fetch)
+  await mount()
+
+  // Initially: Style 1 is Yellow, Style 2 is Green
+  expect(root.querySelector<HTMLInputElement>('[aria-label="Style 1 label"]')!.value).toBe("Yellow")
+  expect(root.querySelector<HTMLInputElement>('[aria-label="Style 2 label"]')!.value).toBe("Green")
+
+  // Click switch-order handle on Style 1 (moves it down to index 1)
+  const handle1 = root.querySelector<HTMLButtonElement>('[aria-label="Reorder style 1"]')!
+  handle1.click()
+
+  // Now Style 1 is Green, Style 2 is Yellow
+  await vi.waitFor(() =>
+    expect(root.querySelector<HTMLInputElement>('[aria-label="Style 1 label"]')!.value).toBe(
+      "Green",
+    ),
+  )
+  expect(root.querySelector<HTMLInputElement>('[aria-label="Style 2 label"]')!.value).toBe("Yellow")
+  expect(button("Save changes").disabled).toBe(false)
+
+  // Test keyboard ArrowDown on Style 1 (Green -> moves down to index 1)
+  const newHandle1 = root.querySelector<HTMLButtonElement>('[aria-label="Reorder style 1"]')!
+  newHandle1.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }))
+
+  // Yellow is back on top
+  await vi.waitFor(() =>
+    expect(root.querySelector<HTMLInputElement>('[aria-label="Style 1 label"]')!.value).toBe(
+      "Yellow",
+    ),
+  )
+
+  // Move Style 2 (Green) up: click handle 2
+  const handle2 = root.querySelector<HTMLButtonElement>('[aria-label="Reorder style 2"]')!
+  handle2.click()
+  await vi.waitFor(() =>
+    expect(root.querySelector<HTMLInputElement>('[aria-label="Style 1 label"]')!.value).toBe(
+      "Green",
+    ),
+  )
+
+  // Save changes and check payload styles key order
+  button("Save changes").click()
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+  const saved = JSON.parse(fetch.mock.calls[0][1].body) as SettingsSnapshot["settings"]
+  expect(Object.keys(saved.styles)[0]).toBe("green")
+  expect(Object.keys(saved.styles)[1]).toBe("yellow")
+})
+
+test("light and dark mode highlight previews render and switching between modes preserves styled underline color", async () => {
+  await mount()
+
+  const firstStyle = root.querySelector(".style")!
+  const lightPreview = firstStyle.querySelector<HTMLDivElement>(".preview-sample.preview-light")!
+  const darkPreview = firstStyle.querySelector<HTMLDivElement>(".preview-sample.preview-dark")!
+  expect(lightPreview).not.toBeNull()
+  expect(darkPreview).not.toBeNull()
+
+  const lightText = lightPreview.querySelector<HTMLSpanElement>(".preview-text")!
+  const darkText = darkPreview.querySelector<HTMLSpanElement>(".preview-text")!
+  expect(lightText.textContent).toBe("A passage worth remembering.")
+  expect(darkText.textContent).toBe("A passage worth remembering.")
+
+  // Initial mode is fill-and-underline: both have background and borderBottom
+  expect(lightText.style.borderBottom).toContain("2px solid")
+  expect(darkText.style.borderBottom).toContain("2px solid")
+  const initialLightUnderline = lightText.style.borderBottom
+  const initialDarkUnderline = darkText.style.borderBottom
+
+  // Switch to fill
+  const modeSelect = firstStyle.querySelector<HTMLSelectElement>('[aria-label="Style 1 mode"]')!
+  modeSelect.value = "fill"
+  modeSelect.dispatchEvent(new Event("change", { bubbles: true }))
+
+  await vi.waitFor(() => {
+    expect(lightText.style.borderBottom).toContain("none")
+    expect(darkText.style.borderBottom).toContain("none")
+  })
+
+  // Switch to underline
+  modeSelect.value = "underline"
+  modeSelect.dispatchEvent(new Event("change", { bubbles: true }))
+
+  await vi.waitFor(() => {
+    expect(lightText.style.borderBottom).toBe(initialLightUnderline)
+    expect(darkText.style.borderBottom).toBe(initialDarkUnderline)
+    expect(lightText.style.backgroundColor).toBe("transparent")
+    expect(darkText.style.backgroundColor).toBe("transparent")
+  })
+
+  // Switch back to fill-and-underline
+  modeSelect.value = "fill-and-underline"
+  modeSelect.dispatchEvent(new Event("change", { bubbles: true }))
+
+  await vi.waitFor(() => {
+    expect(lightText.style.borderBottom).toBe(initialLightUnderline)
+    expect(darkText.style.borderBottom).toBe(initialDarkUnderline)
+    expect(lightText.style.backgroundColor).not.toBe("transparent")
+    expect(darkText.style.backgroundColor).not.toBe("transparent")
+  })
 })

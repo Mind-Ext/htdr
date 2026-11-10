@@ -12,7 +12,28 @@ export const MAX_FONT_BYTES = 15 * 1024 * 1024 // 15 MB
 export const MAX_IMAGE_BYTES = 25 * 1024 * 1024 // 25 MB
 export const MAX_OTHER_ASSET_BYTES = 32 * 1024 * 1024 // 32 MB
 
-export const STYLE_MODES: HighlightMode[] = ["fill", "underline", "wavy", "fill-and-underline"]
+export const STYLE_MODES: HighlightMode[] = ["fill", "underline", "fill-and-underline"]
+
+export function getOrderedStyleKeys(settings?: Pick<Settings, "styles"> | null): HighlightColor[] {
+  if (!settings?.styles || typeof settings.styles !== "object") {
+    return [...HIGHLIGHT_COLORS]
+  }
+  const ordered: HighlightColor[] = []
+  for (const key of Object.keys(settings.styles)) {
+    if (
+      HIGHLIGHT_COLORS.includes(key as HighlightColor) &&
+      !ordered.includes(key as HighlightColor)
+    ) {
+      ordered.push(key as HighlightColor)
+    }
+  }
+  for (const key of HIGHLIGHT_COLORS) {
+    if (!ordered.includes(key)) {
+      ordered.push(key)
+    }
+  }
+  return ordered
+}
 export interface AnnotationStyle {
   label: string
   color: string
@@ -133,7 +154,21 @@ export function parseSettings(value: unknown): Settings {
     Object.keys(result.styles).some((key) => !HIGHLIGHT_COLORS.includes(key as HighlightColor))
   )
     throw new Error("Use the five supported styles.")
-  result.styles = { ...structuredClone(DEFAULT_SETTINGS.styles), ...result.styles }
+  const rawStyles = record(value.styles) ? value.styles : {}
+  const orderedKeys = [
+    ...Object.keys(rawStyles).filter((k): k is HighlightColor =>
+      HIGHLIGHT_COLORS.includes(k as HighlightColor),
+    ),
+    ...HIGHLIGHT_COLORS.filter((k) => !Object.prototype.hasOwnProperty.call(rawStyles, k)),
+  ]
+  const mergedStyles = {} as Settings["styles"]
+  for (const key of orderedKeys) {
+    mergedStyles[key] = {
+      ...structuredClone(DEFAULT_SETTINGS.styles[key]),
+      ...(record(result.styles) && record(result.styles[key]) ? result.styles[key] : {}),
+    }
+  }
+  result.styles = mergedStyles
   const shortcuts = new Set<string>()
   for (const key of HIGHLIGHT_COLORS) {
     const style = result.styles[key]

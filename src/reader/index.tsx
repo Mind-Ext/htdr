@@ -84,6 +84,15 @@ const LIGHT_DOM_RECOGITO_CSS = `
   -webkit-user-select: none;
   z-index: 1;
 }
+:root[data-theme="dark"] .r6o-annotatable .r6o-span-highlight-layer,
+:root:has(#htdr-root[data-theme="dark"]) .r6o-annotatable .r6o-span-highlight-layer {
+  mix-blend-mode: normal;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not(:has(#htdr-root[data-theme="light"])) .r6o-annotatable .r6o-span-highlight-layer {
+    mix-blend-mode: normal;
+  }
+}
 .r6o-annotatable .r6o-span-highlight-layer.hidden {
   display: none;
 }

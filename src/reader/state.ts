@@ -18,6 +18,7 @@ import {
   HIGHLIGHT_COLORS,
   HIGHLIGHT_PALETTE,
   THEME_STORAGE_KEY,
+  resolveHighlightColors,
   type HighlightColor,
   type HighlightMode,
   type HighlightStyleConfig,
@@ -30,6 +31,7 @@ export {
   HIGHLIGHT_COLORS,
   HIGHLIGHT_PALETTE,
   THEME_STORAGE_KEY,
+  resolveHighlightColors,
   type HighlightColor,
   type HighlightMode,
   type HighlightStyleConfig,
@@ -428,23 +430,73 @@ export const highlightStyleConfig = signal<HighlightStyleConfig>({
 })
 export const readerSettings = signal<Settings | null>(null)
 export const settingsWarning = signal<string | null>(null)
+export function isDarkModeActive(): boolean {
+  if (themeMode.value === "dark") return true
+  if (
+    themeMode.value === "system" &&
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-color-scheme: dark)").matches
+  ) {
+    return true
+  }
+  return false
+}
+
 export const readerPalette = computed(() => {
+  const isDark = isDarkModeActive()
   const settings = readerSettings.value
-  if (!settings) return HIGHLIGHT_PALETTE
+  if (!settings) {
+    if (!isDark) return HIGHLIGHT_PALETTE
+    return Object.fromEntries(
+      HIGHLIGHT_COLORS.map((key) => {
+        const base = HIGHLIGHT_PALETTE[key]
+        const resolved = resolveHighlightColors(base.fill, base.fillOpacity, "dark")
+        return [
+          key,
+          {
+            fill: resolved.fill,
+            hex: resolved.underline,
+            fillOpacity: resolved.fillOpacity,
+            rgba: resolved.rgba,
+            label: base.label,
+          },
+        ]
+      }),
+    ) as Record<HighlightColor, PaletteEntry>
+  }
+  if (!isDark) {
+    return Object.fromEntries(
+      HIGHLIGHT_COLORS.map((key) => {
+        const style = settings.styles[key]
+        return [
+          key,
+          {
+            fill: style.color,
+            hex: style.color,
+            fillOpacity: style.opacity,
+            rgba:
+              style.color +
+              Math.round(style.opacity * 255)
+                .toString(16)
+                .padStart(2, "0"),
+            label: style.label,
+          },
+        ]
+      }),
+    ) as Record<HighlightColor, PaletteEntry>
+  }
   return Object.fromEntries(
     HIGHLIGHT_COLORS.map((key) => {
       const style = settings.styles[key]
+      const resolved = resolveHighlightColors(style.color, style.opacity, "dark")
       return [
         key,
         {
-          fill: style.color,
-          hex: style.color,
-          fillOpacity: style.opacity,
-          rgba:
-            style.color +
-            Math.round(style.opacity * 255)
-              .toString(16)
-              .padStart(2, "0"),
+          fill: resolved.fill,
+          hex: resolved.underline,
+          fillOpacity: resolved.fillOpacity,
+          rgba: resolved.rgba,
           label: style.label,
         },
       ]
@@ -762,13 +814,33 @@ export function computeRecogitoHighlightStyle(
   config: HighlightStyleConfig = highlightStyleConfig.value,
 ): HighlightStyle {
   const colorKey = extractAnnotationColor(annotation, config.color)
-  const palette = readerPalette.value[colorKey] ?? readerPalette.value.yellow
-  const mode = readerSettings.value?.styles[colorKey].mode ?? config.mode
+  const isDark = isDarkModeActive()
+  const settings = readerSettings.value
+  const style = settings?.styles[colorKey]
+  const mode = style?.mode ?? config.mode
+
+  let fill: string
+  let fillOpacity: number
+  let underlineColor: string
+
+  if (isDark) {
+    const rawColor = style?.color ?? HIGHLIGHT_PALETTE[colorKey].fill
+    const rawOpacity = style?.opacity ?? HIGHLIGHT_PALETTE[colorKey].fillOpacity
+    const resolved = resolveHighlightColors(rawColor, rawOpacity, "dark")
+    fill = resolved.fill
+    fillOpacity = resolved.fillOpacity
+    underlineColor = resolved.underline
+  } else {
+    const palette = readerPalette.value[colorKey] ?? readerPalette.value.yellow
+    fill = palette.fill
+    fillOpacity = palette.fillOpacity
+    underlineColor = palette.hex
+  }
 
   if (mode === "fill") {
     return {
-      fill: palette.fill,
-      fillOpacity: palette.fillOpacity,
+      fill,
+      fillOpacity,
     }
   }
 
@@ -776,17 +848,7 @@ export function computeRecogitoHighlightStyle(
     return {
       fillOpacity: 0,
       underlineStyle: "solid",
-      underlineColor: palette.hex,
-      underlineThickness: 2,
-      underlineOffset: 2,
-    }
-  }
-
-  if (mode === "wavy") {
-    return {
-      fillOpacity: 0,
-      underlineStyle: "wavy",
-      underlineColor: palette.hex,
+      underlineColor,
       underlineThickness: 2,
       underlineOffset: 2,
     }
@@ -794,10 +856,10 @@ export function computeRecogitoHighlightStyle(
 
   // Default: "fill-and-underline"
   return {
-    fill: palette.fill,
-    fillOpacity: palette.fillOpacity,
+    fill,
+    fillOpacity,
     underlineStyle: "solid",
-    underlineColor: palette.hex,
+    underlineColor,
     underlineThickness: 2,
     underlineOffset: 2,
   }

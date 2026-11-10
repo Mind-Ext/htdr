@@ -130,6 +130,30 @@ export function CloseIcon({ color = "currentColor", size = 14, class: cls }: Ico
   )
 }
 
+export function GripVerticalIcon({ color = "currentColor", size = 15, class: cls }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={color}
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+      class={cls}
+    >
+      <circle cx="9" cy="12" r="1" />
+      <circle cx="9" cy="5" r="1" />
+      <circle cx="9" cy="19" r="1" />
+      <circle cx="15" cy="12" r="1" />
+      <circle cx="15" cy="5" r="1" />
+      <circle cx="15" cy="19" r="1" />
+    </svg>
+  )
+}
+
 export function ChevronRightIcon({ color = "currentColor", size = 15, class: cls }: IconProps) {
   return (
     <svg

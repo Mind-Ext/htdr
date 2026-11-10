@@ -45,7 +45,7 @@ test("settings API round trips custom styles and preserves unknown fields", asyn
     color: "#123456",
     opacity: 0.45,
     shortcut: "6",
-    mode: "wavy",
+    mode: "underline",
   }
   settings.defaultAnnotationStyle = "green"
   settings.futureOption = { enabled: true }
