@@ -23,6 +23,7 @@ import {
   checkDaemonHealth,
   collectOutlineExpandableIds,
   computeRecogitoHighlightStyle,
+  createFreeNoteAnnotation,
   currentDocId,
   daemonBaseUrl,
   detectDocId,
@@ -36,6 +37,7 @@ import {
   highlightStyleConfig,
   initBroadcastChannels,
   isDaemonOnline,
+  isFreeNoteAnnotation,
   isOutlineSidebarOpen,
   isReadOnlyMode,
   loadPersistedOutlineExpandedIds,
@@ -320,6 +322,10 @@ ${A11Y_BASELINE_CSS}
 .htdr-save-btn:hover {
   background: var(--htdr-accent-hover);
 }
+.htdr-save-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
 .htdr-card-actions .htdr-icon-btn,
 .htdr-card-actions .htdr-save-btn {
   width: 24px;
@@ -565,8 +571,25 @@ ${A11Y_BASELINE_CSS}
   cursor: pointer;
   transition: background 0.12s ease;
 }
-.htdr-sidebar-card:hover {
+.htdr-sidebar-card:hover:not(.htdr-sidebar-card-static) {
   background: var(--htdr-bg-surface-hover);
+}
+.htdr-sidebar-card-static {
+  cursor: default;
+}
+.htdr-card-badge-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.htdr-card-badge {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--htdr-text-muted);
+  background: var(--htdr-bg-subtle);
+  border: 1px solid var(--htdr-border);
+  border-radius: var(--htdr-radius-pill);
+  padding: 1px 7px;
 }
 .htdr-card-quote {
   margin: 0;
@@ -711,6 +734,7 @@ interface ReaderWorkspaceProps {
   onConfirmHighlight: (annotationId: string, color: HighlightColor) => void
   onSaveNote: (annotationId: string, noteText: string, color: HighlightColor) => void
   onDeleteAnnotation: (annotationId: string) => void
+  onCreateFreeNote: (noteText: string) => void
   onCancelSelection: () => void
   onJumpToAnnotation: (annotationId: string) => void
   onJumpToHeading: (headingId: string) => void
@@ -720,6 +744,7 @@ function ReaderWorkspace({
   onConfirmHighlight,
   onSaveNote,
   onDeleteAnnotation,
+  onCreateFreeNote,
   onCancelSelection,
   onJumpToAnnotation,
   onJumpToHeading,
@@ -754,6 +779,7 @@ function ReaderWorkspace({
         onJumpToAnnotation={onJumpToAnnotation}
         onSaveNote={onSaveNote}
         onDeleteAnnotation={onDeleteAnnotation}
+        onCreateFreeNote={onCreateFreeNote}
       />
     </div>
   )
@@ -972,18 +998,43 @@ export async function initReader(): Promise<void> {
 
   let syncDebounceTimer: ReturnType<typeof setTimeout> | null = null
   let pendingCandidate: PendingSelectionCandidate | null = null
+  let freeNotes: W3CAnnotation[] = []
 
   const serializeCurrentAnnotations = (): W3CAnnotation[] => {
-    if (!anno) return annotations.value
-    const rawList = anno.getAnnotations()
     const source = docMetadata.value.sourceUrl || window.location.href
-    return rawList.map((a) => {
-      try {
-        return serializeW3CTextAnnotation(a, source, container)
-      } catch {
-        return a as unknown as W3CAnnotation
+    const anchoredList: W3CAnnotation[] = anno
+      ? anno.getAnnotations().map((a) => {
+          try {
+            return serializeW3CTextAnnotation(a, source, container)
+          } catch {
+            return a as unknown as W3CAnnotation
+          }
+        })
+      : annotations.value.filter((a) => !isFreeNoteAnnotation(a))
+
+    const byId = new Map<string, W3CAnnotation>()
+    const withoutId: W3CAnnotation[] = []
+    for (const item of [...anchoredList, ...freeNotes]) {
+      const id = typeof item.id === "string" && item.id.length > 0 ? item.id : ""
+      if (id) {
+        byId.set(id, item)
+      } else {
+        withoutId.push(item)
       }
-    })
+    }
+
+    const ordered: W3CAnnotation[] = []
+    for (const prev of annotations.value) {
+      const prevId = typeof prev.id === "string" ? prev.id : ""
+      if (prevId && byId.has(prevId)) {
+        ordered.push(byId.get(prevId)!)
+        byId.delete(prevId)
+      }
+    }
+    for (const remaining of byId.values()) {
+      ordered.push(remaining)
+    }
+    return [...ordered, ...withoutId]
   }
 
   const recomputeMinimap = () => {
@@ -1065,13 +1116,27 @@ export async function initReader(): Promise<void> {
   }
 
   const loadW3CListIntoRecogito = (list: W3CAnnotation[]) => {
-    if (!anno) return
-    try {
-      anno.clearAnnotations()
-    } catch {
-      // ignore
+    freeNotes = []
+    if (anno) {
+      try {
+        anno.clearAnnotations()
+      } catch {
+        // ignore
+      }
     }
+    const normalizedList: W3CAnnotation[] = []
+    let hadNormalizedFreeNote = false
     for (const item of list) {
+      if (isFreeNoteAnnotation(item)) {
+        const hasId = typeof item.id === "string" && item.id.length > 0
+        const normalized = hasId ? item : { ...item, id: createId() }
+        if (!hasId) hadNormalizedFreeNote = true
+        freeNotes.push(normalized)
+        normalizedList.push(normalized)
+        continue
+      }
+      normalizedList.push(item)
+      if (!anno) continue
       try {
         if (item["@context"]) {
           const parsed = parseW3CTextAnnotation(item as unknown as W3CTextAnnotation)
@@ -1084,6 +1149,9 @@ export async function initReader(): Promise<void> {
       } catch (err) {
         console.warn("[htdr] Could not parse annotation:", err)
       }
+    }
+    if (hadNormalizedFreeNote) {
+      annotations.value = normalizedList
     }
     recomputeMinimap()
   }
@@ -1269,6 +1337,27 @@ export async function initReader(): Promise<void> {
     annotationId: string,
     options: { note?: string; color: HighlightColor },
   ) => {
+    const freeIdx = freeNotes.findIndex((a) => a.id === annotationId)
+    if (freeIdx !== -1) {
+      const existingFree = freeNotes[freeIdx] as W3CAnnotation & { bodies?: unknown }
+      const trimmedNote = options.note?.trim()
+      if (options.note !== undefined && !trimmedNote) {
+        return
+      }
+      const { bodies: _staleBodies, ...restFree } = existingFree
+      const nextBodies = applyAnnotationBodies(
+        { ...existingFree, body: existingFree.body },
+        { note: trimmedNote, includeHighlight: false },
+      )
+      freeNotes[freeIdx] = {
+        ...restFree,
+        body: nextBodies,
+        modified: new Date().toISOString(),
+      }
+      refreshStateAndQueueSync()
+      return
+    }
+
     if (!anno) return
     const existing = anno.getAnnotations().find((a) => a.id === annotationId)
     if (!existing) return
@@ -1313,6 +1402,21 @@ export async function initReader(): Promise<void> {
     updateExistingAnnotation(annotationId, { note: noteText, color })
   }
 
+  const handleCreateFreeNote = (noteText: string) => {
+    if (isReadOnlyMode.value) return
+    const trimmed = noteText.trim()
+    if (!trimmed) return
+    const source = docMetadata.value.sourceUrl || window.location.href
+    const freeNote = createFreeNoteAnnotation({
+      id: createId(),
+      note: trimmed,
+      target: source,
+    })
+    freeNotes.unshift(freeNote)
+    annotations.value = [freeNote, ...annotations.value]
+    refreshStateAndQueueSync()
+  }
+
   const handleCancelSelection = () => {
     pendingCandidate = null
   }
@@ -1320,6 +1424,12 @@ export async function initReader(): Promise<void> {
   const handleDeleteAnnotation = (annotationId: string) => {
     if (pendingCandidate?.id === annotationId) {
       pendingCandidate = null
+    }
+    const freeIdx = freeNotes.findIndex((a) => a.id === annotationId)
+    if (freeIdx !== -1) {
+      freeNotes.splice(freeIdx, 1)
+      refreshStateAndQueueSync()
+      return
     }
     if (!anno) return
     try {
@@ -1417,6 +1527,7 @@ export async function initReader(): Promise<void> {
       onConfirmHighlight={handleConfirmHighlight}
       onSaveNote={handleSaveNote}
       onDeleteAnnotation={handleDeleteAnnotation}
+      onCreateFreeNote={handleCreateFreeNote}
       onCancelSelection={handleCancelSelection}
       onJumpToAnnotation={handleJumpToAnnotation}
       onJumpToHeading={handleJumpToHeading}

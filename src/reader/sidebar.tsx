@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks"
+import { useEffect, useRef, useState } from "preact/hooks"
 import type { W3CAnnotation } from "../shared/types.ts"
 import { DEFAULT_SETTINGS } from "../shared/settings.ts"
 import {
@@ -8,6 +8,7 @@ import {
   ListIcon,
   NotebookIcon,
   PencilIcon,
+  PlusIcon,
   SettingsIcon,
   TrashIcon,
 } from "../ui/icons.tsx"
@@ -19,6 +20,7 @@ import {
   extractQuoteText,
   filteredAnnotations,
   formatAnnotationMarkdown,
+  isFreeNoteAnnotation,
   isOutlineSidebarOpen,
   isReadOnlyMode,
   isSidebarOpen,
@@ -47,6 +49,7 @@ export interface SidebarLayerProps {
   onJumpToAnnotation: (annotationId: string) => void
   onSaveNote: (annotationId: string, noteText: string, color: HighlightColor) => void
   onDeleteAnnotation: (annotationId: string) => void
+  onCreateFreeNote?: (noteText: string) => void
 }
 
 function formatTimestamp(iso?: string): string {
@@ -169,6 +172,7 @@ function SidebarAnnotationCard({
   const id = String(annotation.id ?? "")
   const quote = extractQuoteText(annotation)
   const note = extractNoteText(annotation)
+  const isFreeNote = isFreeNoteAnnotation(annotation)
   const color = extractAnnotationColor(annotation)
   const palette = readerPalette.value[color] ?? readerPalette.value.yellow
   const timestamp = formatTimestamp(annotation.modified ?? annotation.created)
@@ -176,6 +180,14 @@ function SidebarAnnotationCard({
   const [isEditing, setIsEditing] = useState(false)
   const [editDraft, setEditDraft] = useState(note)
   const [copied, setCopied] = useState(false)
+
+  const isEditInvalid = isFreeNote && editDraft.trim().length === 0
+
+  const saveEdit = () => {
+    if (isEditInvalid) return
+    onSaveNote(id, editDraft, color)
+    setIsEditing(false)
+  }
 
   const handleCopyMarkdown = (e: MouseEvent) => {
     e.stopPropagation()
@@ -187,19 +199,25 @@ function SidebarAnnotationCard({
     setTimeout(() => setCopied(false), 1200)
   }
 
+  const cardAriaLabel = quote
+    ? `Annotation: ${quote.slice(0, 60)}`
+    : note
+      ? `Document note: ${note.slice(0, 60)}`
+      : "Document note"
+
   return (
     <div
-      class="htdr-sidebar-card"
-      tabIndex={isEditing ? -1 : 0}
+      class={`htdr-sidebar-card ${isFreeNote ? "htdr-sidebar-card-static" : ""}`}
+      tabIndex={isEditing || isFreeNote ? -1 : 0}
       role="article"
-      aria-label={quote ? `Annotation: ${quote.slice(0, 60)}` : "Annotation"}
+      aria-label={cardAriaLabel}
       onClick={() => {
-        if (!isEditing && id) {
+        if (!isFreeNote && !isEditing && id) {
           onJump(id)
         }
       }}
       onKeyDown={(e) => {
-        if (isEditing || !id) return
+        if (isFreeNote || isEditing || !id) return
         if (e.target !== e.currentTarget) return
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault()
@@ -207,6 +225,12 @@ function SidebarAnnotationCard({
         }
       }}
     >
+      {isFreeNote && (
+        <div class="htdr-card-badge-row">
+          <span class="htdr-card-badge">Document note</span>
+        </div>
+      )}
+
       {quote && (
         <blockquote class="htdr-card-quote" style={{ borderLeftColor: palette.hex }}>
           {quote}
@@ -224,8 +248,7 @@ function SidebarAnnotationCard({
             onKeyDown={(e) => {
               if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
                 e.preventDefault()
-                onSaveNote(id, editDraft, color)
-                setIsEditing(false)
+                saveEdit()
               } else if (e.key === "Escape") {
                 e.preventDefault()
                 setIsEditing(false)
@@ -236,14 +259,7 @@ function SidebarAnnotationCard({
             <button type="button" class="htdr-text-btn" onClick={() => setIsEditing(false)}>
               Cancel
             </button>
-            <button
-              type="button"
-              class="htdr-save-btn"
-              onClick={() => {
-                onSaveNote(id, editDraft, color)
-                setIsEditing(false)
-              }}
-            >
+            <button type="button" class="htdr-save-btn" disabled={isEditInvalid} onClick={saveEdit}>
               Save
             </button>
           </div>
@@ -299,6 +315,7 @@ export function SidebarLayer({
   onJumpToAnnotation,
   onSaveNote,
   onDeleteAnnotation,
+  onCreateFreeNote,
 }: SidebarLayerProps) {
   const open = isSidebarOpen.value
   const list = filteredAnnotations.value
@@ -306,6 +323,29 @@ export function SidebarLayer({
   const readOnly = isReadOnlyMode.value
   const width = sidebarWidth.value
   const [isResizing, setIsResizing] = useState(false)
+  const [isComposingNote, setIsComposingNote] = useState(false)
+  const [freeNoteDraft, setFreeNoteDraft] = useState("")
+  const freeNoteInputRef = useRef<HTMLTextAreaElement | null>(null)
+
+  useEffect(() => {
+    if (isComposingNote) {
+      setTimeout(() => {
+        freeNoteInputRef.current?.focus()
+      }, 20)
+    }
+  }, [isComposingNote])
+
+  const cancelFreeNote = () => {
+    setFreeNoteDraft("")
+    setIsComposingNote(false)
+  }
+
+  const submitFreeNote = () => {
+    if (!onCreateFreeNote || freeNoteDraft.trim().length === 0) return
+    onCreateFreeNote(freeNoteDraft)
+    setFreeNoteDraft("")
+    setIsComposingNote(false)
+  }
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -422,6 +462,25 @@ export function SidebarLayer({
               Annotations <span class="htdr-count-pill">{totalCount}</span>
             </span>
             <div class="htdr-sidebar-header-controls">
+              {!readOnly && onCreateFreeNote && (
+                <button
+                  id="htdr-btn-add-free-note"
+                  type="button"
+                  class="htdr-icon-btn htdr-add-note-btn"
+                  title="Add document note"
+                  aria-label="Add document note"
+                  aria-expanded={isComposingNote}
+                  onClick={() => {
+                    if (isComposingNote) {
+                      cancelFreeNote()
+                    } else {
+                      setIsComposingNote(true)
+                    }
+                  }}
+                >
+                  <PlusIcon size={15} />
+                </button>
+              )}
               {!readOnly && (
                 <a
                   id="htdr-sidebar-settings"
@@ -463,26 +522,72 @@ export function SidebarLayer({
         </div>
 
         <div class="htdr-sidebar-list">
-          {list.length === 0 ? (
-            <div class="htdr-sidebar-empty">
-              {totalCount === 0
-                ? readOnly
-                  ? "No annotations in this archived copy."
-                  : "Select text in the paper to highlight or annotate."
-                : "No matching annotations."}
-            </div>
-          ) : (
-            list.map((a, idx) => (
-              <SidebarAnnotationCard
-                key={a.id ?? idx}
-                annotation={a}
-                readOnly={readOnly}
-                onJump={onJumpToAnnotation}
-                onSaveNote={onSaveNote}
-                onDelete={onDeleteAnnotation}
+          {!readOnly && onCreateFreeNote && isComposingNote && (
+            <div id="htdr-free-note-composer" class="htdr-sidebar-card htdr-sidebar-card-static">
+              <div class="htdr-card-badge-row">
+                <span class="htdr-card-badge">Document note</span>
+              </div>
+              <textarea
+                ref={freeNoteInputRef}
+                id="htdr-free-note-input"
+                class="htdr-note-textarea"
+                rows={3}
+                aria-label="New document note"
+                placeholder="Add a note about this document... (Ctrl+Enter to save)"
+                value={freeNoteDraft}
+                onInput={(e) => setFreeNoteDraft((e.target as HTMLTextAreaElement).value)}
+                onKeyDown={(e) => {
+                  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                    e.preventDefault()
+                    submitFreeNote()
+                  } else if (e.key === "Escape") {
+                    e.preventDefault()
+                    cancelFreeNote()
+                  }
+                }}
               />
-            ))
+              <div class="htdr-sidebar-edit-actions">
+                <button
+                  id="htdr-free-note-cancel"
+                  type="button"
+                  class="htdr-text-btn"
+                  onClick={cancelFreeNote}
+                >
+                  Cancel
+                </button>
+                <button
+                  id="htdr-free-note-save"
+                  type="button"
+                  class="htdr-save-btn"
+                  disabled={freeNoteDraft.trim().length === 0}
+                  onClick={submitFreeNote}
+                >
+                  Save
+                </button>
+              </div>
+            </div>
           )}
+
+          {list.length === 0
+            ? !isComposingNote && (
+                <div class="htdr-sidebar-empty">
+                  {totalCount === 0
+                    ? readOnly
+                      ? "No annotations in this archived copy."
+                      : "Select text in the paper to highlight, or click + to add a document note."
+                    : "No matching annotations."}
+                </div>
+              )
+            : list.map((a, idx) => (
+                <SidebarAnnotationCard
+                  key={a.id ?? idx}
+                  annotation={a}
+                  readOnly={readOnly}
+                  onJump={onJumpToAnnotation}
+                  onSaveNote={onSaveNote}
+                  onDelete={onDeleteAnnotation}
+                />
+              ))}
         </div>
       </aside>
     </>

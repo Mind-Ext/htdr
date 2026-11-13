@@ -675,6 +675,78 @@ function getBodiesArray(annotation: W3CAnnotation | Record<string, unknown>): Bo
 }
 
 /**
+ * Returns true if the annotation's target includes at least one text selector.
+ */
+export function hasTextSelector(annotation: W3CAnnotation | Record<string, unknown>): boolean {
+  const target = annotation.target
+  if (!target) return false
+
+  const targets = Array.isArray(target) ? target : [target]
+  for (const t of targets) {
+    if (!t || typeof t !== "object") continue
+    const rawSelectors = (t as Record<string, unknown>).selector
+    const selectors = Array.isArray(rawSelectors)
+      ? rawSelectors
+      : rawSelectors
+        ? [rawSelectors]
+        : []
+
+    for (const sel of selectors) {
+      if (!sel || typeof sel !== "object") continue
+      const s = sel as Record<string, unknown>
+      if (
+        s.type === "TextQuoteSelector" ||
+        s.type === "TextPositionSelector" ||
+        typeof s.exact === "string" ||
+        typeof s.quote === "string" ||
+        (typeof s.start === "number" && typeof s.end === "number")
+      ) {
+        return true
+      }
+    }
+  }
+
+  return false
+}
+
+/**
+ * Returns true for document-level free notes not anchored to a specific text span.
+ */
+export function isFreeNoteAnnotation(annotation: W3CAnnotation | Record<string, unknown>): boolean {
+  return !hasTextSelector(annotation)
+}
+
+/**
+ * Creates a W3C Web Annotation representing an unanchored document-level free note.
+ */
+export function createFreeNoteAnnotation(params: {
+  id: string
+  note: string
+  target: string
+  now?: string
+}): W3CAnnotation {
+  const timestamp = params.now ?? new Date().toISOString()
+  return {
+    "@context": "http://www.w3.org/ns/anno.jsonld",
+    id: params.id,
+    type: "Annotation",
+    motivation: "commenting",
+    created: timestamp,
+    modified: timestamp,
+    target: params.target,
+    body: [
+      {
+        id: `${params.id}-comment`,
+        annotation: params.id,
+        type: "TextualBody",
+        value: params.note.trim(),
+        purpose: "commenting",
+      },
+    ],
+  }
+}
+
+/**
  * Extracts the highlighted quote text from a W3C or Recogito annotation.
  */
 export function extractQuoteText(annotation: W3CAnnotation | Record<string, unknown>): string {
@@ -748,27 +820,32 @@ export function extractAnnotationColor(
  */
 export function applyAnnotationBodies(
   annotation: Record<string, unknown>,
-  options: { note?: string; color?: HighlightColor },
+  options: { note?: string; color?: HighlightColor; includeHighlight?: boolean },
 ): BodyLike[] {
   const existing = getBodiesArray(annotation)
   const currentNote = options.note !== undefined ? options.note.trim() : extractNoteText(annotation)
   const currentColor = options.color ?? extractAnnotationColor(annotation)
   const annoId = typeof annotation.id === "string" ? annotation.id : "anno"
+  const includeHighlight = options.includeHighlight !== false
 
   const preserved = existing.filter(
-    (b) => b.purpose !== "commenting" && b.purpose !== "highlighting",
+    (b) =>
+      b.purpose !== "commenting" &&
+      b.purpose !== "highlighting" &&
+      !(options.note !== undefined && !b.purpose && b.type === "TextualBody"),
   )
 
-  const nextBodies: BodyLike[] = [
-    ...preserved,
-    {
+  const nextBodies: BodyLike[] = [...preserved]
+
+  if (includeHighlight) {
+    nextBodies.push({
       id: `${annoId}-highlight`,
       annotation: annoId,
       type: "TextualBody",
       value: currentColor,
       purpose: "highlighting",
-    },
-  ]
+    })
+  }
 
   if (currentNote.length > 0) {
     nextBodies.push({

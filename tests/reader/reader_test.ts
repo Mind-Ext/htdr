@@ -13,6 +13,7 @@ import {
   applyAnnotationBodies,
   checkDaemonHealth,
   computeRecogitoHighlightStyle,
+  createFreeNoteAnnotation,
   currentDocId,
   daemonBaseUrl,
   detectDocId,
@@ -24,9 +25,11 @@ import {
   fetchInitialAnnotations,
   filteredAnnotations,
   formatAnnotationMarkdown,
+  hasTextSelector,
   highlightStyleConfig,
   isBannerCollapsed,
   isDaemonOnline,
+  isFreeNoteAnnotation,
   isOutlineSidebarOpen,
   isReadOnlyMode,
   isSidebarOpen,
@@ -997,4 +1000,287 @@ test("outline - restores and prunes persisted expanded IDs on init, coordinates 
   links[1].click()
   expect(scrollToSpy).toHaveBeenCalledWith({ top: 216, behavior: "smooth" })
   expect(isOutlineSidebarOpen.value).toStrictEqual(false)
+})
+
+test("state - free note detection, creation, body updates, markdown, and filtering", () => {
+  const freeStringTarget = createFreeNoteAnnotation({
+    id: "free-1",
+    note: "  Overall paper summary  ",
+    target: "https://arxiv.org/html/2402.08954v1",
+    now: "2026-11-12T00:00:00.000Z",
+  })
+
+  expect(hasTextSelector(freeStringTarget)).toStrictEqual(false)
+  expect(isFreeNoteAnnotation(freeStringTarget)).toStrictEqual(true)
+  expect(extractQuoteText(freeStringTarget)).toStrictEqual("")
+  expect(extractNoteText(freeStringTarget)).toStrictEqual("Overall paper summary")
+  expect(formatAnnotationMarkdown(freeStringTarget)).toStrictEqual("Overall paper summary")
+  expect(freeStringTarget.motivation).toStrictEqual("commenting")
+  expect(freeStringTarget.target).toStrictEqual("https://arxiv.org/html/2402.08954v1")
+
+  const freeSpecificResourceTarget: W3CAnnotation = {
+    "@context": "http://www.w3.org/ns/anno.jsonld",
+    id: "free-2",
+    type: "Annotation",
+    target: {
+      type: "SpecificResource",
+      source: "https://example.org/doc",
+    },
+    body: {
+      type: "TextualBody",
+      value: "Un-purposed page note",
+    },
+  }
+  expect(hasTextSelector(freeSpecificResourceTarget)).toStrictEqual(false)
+  expect(isFreeNoteAnnotation(freeSpecificResourceTarget)).toStrictEqual(true)
+  expect(extractNoteText(freeSpecificResourceTarget)).toStrictEqual("Un-purposed page note")
+
+  const updated = { ...freeSpecificResourceTarget }
+  const nextBodies = applyAnnotationBodies(updated, {
+    note: "Revised page note",
+    includeHighlight: false,
+  })
+  expect(nextBodies.length).toStrictEqual(1)
+  expect(nextBodies[0].purpose).toStrictEqual("commenting")
+  expect(nextBodies[0].value).toStrictEqual("Revised page note")
+
+  const anchored: W3CAnnotation = {
+    id: "anchored-1",
+    type: "Annotation",
+    target: {
+      source: "https://example.org/doc",
+      selector: [{ type: "TextQuoteSelector", exact: "attention mechanism" }],
+    },
+    body: [{ type: "TextualBody", purpose: "highlighting", value: "yellow" }],
+  }
+  expect(hasTextSelector(anchored)).toStrictEqual(true)
+  expect(isFreeNoteAnnotation(anchored)).toStrictEqual(false)
+
+  annotations.value = [freeStringTarget, anchored]
+  searchQuery.value = "summary"
+  expect(filteredAnnotations.value.map((a) => a.id)).toStrictEqual(["free-1"])
+})
+
+test("reader - creates, edits, persists, and deletes unanchored free notes alongside highlights", async () => {
+  Object.defineProperty(window, "location", {
+    value: {
+      protocol: "http:",
+      pathname: "/read/doc_free_notes/index.html",
+      href: "http://127.0.0.1:23742/read/doc_free_notes/index.html",
+      origin: "http://127.0.0.1:23742",
+      port: "23742",
+      hostname: "127.0.0.1",
+    },
+    configurable: true,
+    writable: true,
+  })
+
+  const initialAnchoredHighlight: W3CAnnotation = {
+    "@context": "http://www.w3.org/ns/anno.jsonld",
+    id: "existing-highlight-1",
+    type: "Annotation",
+    created: "2026-11-12T00:30:00.000Z",
+    modified: "2026-11-12T00:30:00.000Z",
+    target: {
+      annotation: "existing-highlight-1",
+      source: "https://arxiv.org/html/2402.08954v1",
+      selector: [
+        { type: "TextQuoteSelector", exact: "Sample paper", prefix: "", suffix: " body text" },
+        { type: "TextPositionSelector", start: 0, end: 12 },
+      ],
+    },
+    body: [
+      {
+        id: "existing-highlight-1-highlight",
+        type: "TextualBody",
+        purpose: "highlighting",
+        value: "yellow",
+      },
+    ],
+  }
+
+  // Intentionally omits `id` and uses legacy `bodies` to verify fallback ID assignment & `bodies` cleanup
+  const initialFreeNote = {
+    "@context": "http://www.w3.org/ns/anno.jsonld",
+    type: "Annotation",
+    motivation: "commenting",
+    created: "2026-11-12T01:00:00.000Z",
+    modified: "2026-11-12T01:00:00.000Z",
+    target: "https://arxiv.org/html/2402.08954v1",
+    bodies: [
+      {
+        type: "TextualBody",
+        purpose: "commenting",
+        value: "Pre-existing document note",
+      },
+    ],
+  } as unknown as W3CAnnotation
+
+  const putBodies: W3CAnnotation[][] = []
+  globalThis.fetch = vi
+    .fn()
+    .mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+      if (
+        url.includes("/api/annotations/doc_free_notes") &&
+        (!init?.method || init.method === "GET")
+      ) {
+        return new Response(JSON.stringify([initialAnchoredHighlight, initialFreeNote]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      }
+      if (url.includes("/api/annotations/doc_free_notes") && init?.method === "PUT") {
+        const bodyText = typeof init.body === "string" ? init.body : "[]"
+        putBodies.push(JSON.parse(bodyText) as W3CAnnotation[])
+        return new Response(JSON.stringify({ ok: true, count: putBodies.at(-1)?.length ?? 0 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      }
+      return new Response(JSON.stringify({}), { status: 404 })
+    })
+
+  document.body.innerHTML = `<article><p>Sample paper body text for testing free notes.</p></article>`
+  window.__HTDR_DATA__ = {
+    metadata: { id: "doc_free_notes", sourceUrl: "https://arxiv.org/html/2402.08954v1" },
+    annotations: [],
+  }
+
+  await initReader()
+
+  expect(annotations.value.length).toStrictEqual(2)
+  expect(extractQuoteText(annotations.value[0])).toStrictEqual("Sample paper")
+  expect(isFreeNoteAnnotation(annotations.value[1])).toStrictEqual(true)
+  expect(
+    typeof annotations.value[1].id === "string" && annotations.value[1].id.length > 0,
+  ).toStrictEqual(true)
+
+  const shadowRoot = document.getElementById("htdr-root")!.shadowRoot!
+  const addBtn = shadowRoot.getElementById("htdr-btn-add-free-note") as HTMLButtonElement | null
+  expect(addBtn).not.toBeNull()
+
+  // Escape closes composer without saving
+  addBtn!.click()
+  await new Promise((r) => setTimeout(r, 30))
+  const firstInput = shadowRoot.getElementById("htdr-free-note-input") as HTMLTextAreaElement | null
+  expect(firstInput).not.toBeNull()
+  firstInput!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+  await new Promise((r) => setTimeout(r, 10))
+  expect(shadowRoot.getElementById("htdr-free-note-composer")).toBeNull()
+
+  // Re-open composer, verify Save disabled when blank, then submit via Ctrl+Enter
+  addBtn!.click()
+  await new Promise((r) => setTimeout(r, 30))
+
+  const input = shadowRoot.getElementById("htdr-free-note-input") as HTMLTextAreaElement
+  const saveBtn = shadowRoot.getElementById("htdr-free-note-save") as HTMLButtonElement
+  expect(saveBtn.disabled).toStrictEqual(true)
+
+  input.value = "  My new free-floating note  "
+  input.dispatchEvent(new Event("input", { bubbles: true }))
+  await new Promise((r) => setTimeout(r, 10))
+  expect(saveBtn.disabled).toStrictEqual(false)
+
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }))
+  await vi.waitFor(() => expect(putBodies.length).toStrictEqual(1))
+
+  // Newly created free note is prepended at index 0, keeping existing highlight & free note in order
+  expect(annotations.value.length).toStrictEqual(3)
+  expect(putBodies[0].length).toStrictEqual(3)
+  const created = putBodies[0][0]
+  expect(created.target).toStrictEqual("https://arxiv.org/html/2402.08954v1")
+  expect(created.motivation).toStrictEqual("commenting")
+  expect(extractNoteText(created)).toStrictEqual("My new free-floating note")
+  expect(isFreeNoteAnnotation(created)).toStrictEqual(true)
+  expect(extractQuoteText(putBodies[0][1])).toStrictEqual("Sample paper")
+  expect(extractNoteText(putBodies[0][2])).toStrictEqual("Pre-existing document note")
+
+  // Verify cards render Document note badges only for the two free notes
+  const badges = shadowRoot.querySelectorAll(".htdr-card-badge")
+  expect(badges.length).toStrictEqual(2)
+  expect(badges[0].textContent).toStrictEqual("Document note")
+
+  // Edit the pre-existing id-less free note (now at card index 2); verify empty-edit rejection and `bodies` cleanup
+  const editBtns = shadowRoot.querySelectorAll<HTMLButtonElement>(
+    ".htdr-sidebar-card .htdr-edit-btn",
+  )
+  expect(editBtns.length).toStrictEqual(3)
+  editBtns[2].click()
+  await new Promise((r) => setTimeout(r, 10))
+
+  const editTextarea = shadowRoot.querySelector<HTMLTextAreaElement>(
+    ".htdr-sidebar-edit-box textarea",
+  )!
+  const editSaveBtn = shadowRoot.querySelector<HTMLButtonElement>(
+    ".htdr-sidebar-edit-actions .htdr-save-btn",
+  )!
+  editTextarea.value = "   "
+  editTextarea.dispatchEvent(new Event("input", { bubbles: true }))
+  await new Promise((r) => setTimeout(r, 10))
+  expect(editSaveBtn.disabled).toStrictEqual(true)
+
+  editTextarea.value = "Updated free note"
+  editTextarea.dispatchEvent(new Event("input", { bubbles: true }))
+  await new Promise((r) => setTimeout(r, 10))
+  expect(editSaveBtn.disabled).toStrictEqual(false)
+  editSaveBtn.click()
+  await vi.waitFor(() => expect(putBodies.length).toStrictEqual(2))
+
+  expect(extractNoteText(annotations.value[2])).toStrictEqual("Updated free note")
+  const updatedPayload = putBodies[1][2] as W3CAnnotation & { bodies?: unknown }
+  expect(updatedPayload.bodies).toBeUndefined()
+  expect(Array.isArray(updatedPayload.body)).toStrictEqual(true)
+  expect(
+    (updatedPayload.body as Array<{ purpose?: string }>).every((b) => b.purpose === "commenting"),
+  ).toStrictEqual(true)
+
+  // Delete the newly created free note (at index 0); anchored highlight + edited free note remain
+  const deleteBtns = shadowRoot.querySelectorAll<HTMLButtonElement>(
+    ".htdr-sidebar-card .htdr-danger-btn",
+  )
+  deleteBtns[0].click()
+  await vi.waitFor(() => expect(putBodies.length).toStrictEqual(3))
+
+  expect(annotations.value.length).toStrictEqual(2)
+  expect(extractQuoteText(annotations.value[0])).toStrictEqual("Sample paper")
+  expect(extractNoteText(annotations.value[1])).toStrictEqual("Updated free note")
+})
+
+test("reader - offline read-only mode displays free notes without edit controls", async () => {
+  Object.defineProperty(window, "location", {
+    value: {
+      protocol: "file:",
+      pathname: "/docs/paper/index.html",
+      href: "file:///docs/paper/index.html",
+      port: "",
+      hostname: "",
+    },
+    configurable: true,
+    writable: true,
+  })
+
+  window.__HTDR_DATA__ = {
+    metadata: { id: "doc_offline_free" },
+    annotations: [
+      createFreeNoteAnnotation({
+        id: "offline-free-1",
+        note: "Archived page note",
+        target: "https://example.org/archived",
+        now: "2026-11-12T00:00:00.000Z",
+      }),
+    ],
+  }
+
+  document.body.innerHTML = "<article><p>Offline paper text</p></article>"
+  await initReader()
+
+  const shadowRoot = document.getElementById("htdr-root")!.shadowRoot!
+  expect(shadowRoot.getElementById("htdr-btn-add-free-note")).toBeNull()
+  const cards = shadowRoot.querySelectorAll(".htdr-sidebar-card")
+  expect(cards.length).toStrictEqual(1)
+  expect(cards[0].textContent).toContain("Document note")
+  expect(cards[0].textContent).toContain("Archived page note")
+  expect(cards[0].querySelector(".htdr-edit-btn")).toBeNull()
+  expect(cards[0].querySelector(".htdr-danger-btn")).toBeNull()
 })
