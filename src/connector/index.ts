@@ -8,9 +8,11 @@
 
 import { applyThemeToElement } from "../ui/tokens.ts"
 import { discoverActiveDaemon } from "../shared/ports.ts"
+import { extractCanonicalUrlFromHtml } from "../shared/canonical_url.ts"
 import type { SettingsSnapshot } from "../shared/settings.ts"
 import {
   captureAndIngest,
+  DaemonTransportError,
   getCachedDaemonUrl,
   setCachedDaemonUrl,
   sendDaemonPost,
@@ -23,6 +25,22 @@ export const CONNECTOR_VERSION = "0.1.0"
 declare const GM_xmlhttpRequest: GMXmlHttpRequestFunction | undefined
 declare const GM_registerMenuCommand: GMRegisterMenuCommandFunction | undefined
 
+function getLookupCanonical(doc: Document): string | undefined {
+  const links = Array.from(
+    doc.querySelectorAll('link[rel="canonical" i][href]'),
+    (link) => link.outerHTML,
+  )
+  const canonicalUrl = extractCanonicalUrlFromHtml(links.join("\n"))
+  // Legacy ingest can interpret a relative canonical as another site's host.
+  return canonicalUrl && /^https?:\/\//i.test(canonicalUrl) ? canonicalUrl : undefined
+}
+
+interface LookupPage {
+  pageUrl: string
+  canonicalUrl?: string
+  sourceUrl: string
+}
+
 /**
  * Initializes connector menu commands and smart contextual UI.
  */
@@ -34,19 +52,114 @@ export function initConnector(): void {
 
   const gmXhr = typeof GM_xmlhttpRequest === "function" ? GM_xmlhttpRequest : undefined
   let ui: ReturnType<typeof mountConnectorUi> | undefined
+  let saveRevision = 0
+  let lookupPage: LookupPage | undefined
+  let lastLookupPage: LookupPage | undefined
+  const getLookupPage = () => {
+    const [pageUrl] = document.location.href.split("#", 1)
+    const canonicalUrl = getLookupCanonical(document)
+    if (lookupPage?.pageUrl !== pageUrl || lookupPage.canonicalUrl !== canonicalUrl) {
+      // A client-side navigation can leave the previous paper's canonical link behind.
+      const staleCanonical =
+        lookupPage?.pageUrl !== pageUrl && lookupPage?.canonicalUrl === canonicalUrl
+      lookupPage = {
+        pageUrl,
+        canonicalUrl,
+        sourceUrl: (!staleCanonical && canonicalUrl) || pageUrl,
+      }
+    }
+    return lookupPage
+  }
+  const mountUi = () =>
+    mountConnectorUi({
+      doc: document,
+      canOpen: () => {
+        if (getLookupPage() === lastLookupPage) return true
+        void refreshSavedDocument(true)
+        return false
+      },
+      onSave: async () => {
+        const page = getLookupPage()
+        const saved = await captureAndIngest({
+          gmXhr,
+          omitCanonical: !!page.canonicalUrl && page.sourceUrl !== page.canonicalUrl,
+          onProgress: (msg) => ui?.updateStatus(msg),
+        })
+        saveRevision++
+        if (getLookupPage() === page) {
+          lastLookupPage = page
+          ui?.setReaderUrl(saved.readerUrl)
+        }
+      },
+    })
 
   // 1. Smart Contextual Activation (Strategy 3)
   // Mount floating UI if the page contains academic metadata or is on a scholarly domain
   if (typeof document !== "undefined" && isAcademicOrArticlePage(document)) {
-    ui = mountConnectorUi({
-      doc: document,
-      onSave: async () => {
-        await captureAndIngest({
-          gmXhr,
-          onProgress: (msg) => ui?.updateStatus(msg),
-        })
-      },
+    ui = mountUi()
+  }
+
+  let daemonDiscovery: Promise<string | null> | undefined
+  const findDaemon = () => {
+    daemonDiscovery ??= discoverActiveDaemon({ gmXhr })
+      .then((daemon) => {
+        if (daemon) setCachedDaemonUrl(daemon.url)
+        return daemon?.url ?? null
+      })
+      .finally(() => {
+        daemonDiscovery = undefined
+      })
+    return daemonDiscovery
+  }
+
+  const lookupReaderUrl = async (daemonUrl: string, sourceUrl: string) => {
+    const lookup = new URL("/api/documents/lookup", daemonUrl)
+    lookup.searchParams.set("url", sourceUrl)
+    const result = await sendDaemonPost<{ readerPath: string | null }>(lookup.href, "", null, {
+      gmXhr,
+      method: "GET",
+      timeoutMs: 3000,
     })
+    return result?.readerPath && /^\/read\/[^/?#\\]+\/$/.test(result.readerPath)
+      ? new URL(result.readerPath, daemonUrl).href
+      : null
+  }
+
+  let pendingLookup: LookupPage | undefined
+  const refreshSavedDocument = async (onlyOnPageChange = false) => {
+    if (!ui || !gmXhr || document.visibilityState === "hidden") return
+
+    const page = getLookupPage()
+    const pageChanged = page !== lastLookupPage
+    if ((onlyOnPageChange && !pageChanged) || pendingLookup === page) return
+    if (pageChanged) ui.setReaderUrl(null)
+    lastLookupPage = page
+    pendingLookup = page
+    const revision = saveRevision
+    let readerUrl: string | null = null
+    try {
+      const cached = getCachedDaemonUrl()
+      if (cached) {
+        try {
+          readerUrl = await lookupReaderUrl(cached, page.sourceUrl)
+        } catch (error) {
+          if (!(error instanceof DaemonTransportError)) throw error
+          if (getCachedDaemonUrl() === cached) setCachedDaemonUrl(null)
+          const daemonUrl = getCachedDaemonUrl() || (await findDaemon())
+          if (daemonUrl) readerUrl = await lookupReaderUrl(daemonUrl, page.sourceUrl)
+        }
+      } else {
+        const daemonUrl = await findDaemon()
+        if (daemonUrl) readerUrl = await lookupReaderUrl(daemonUrl, page.sourceUrl)
+      }
+    } catch (error) {
+      console.debug("[htdr] Saved document lookup unavailable", error)
+    }
+    if (pendingLookup !== page) return
+    pendingLookup = undefined
+    if (revision === saveRevision && getLookupPage() === page) {
+      ui.setReaderUrl(readerUrl)
+    }
   }
 
   // Userscripts run on publishers' origins, so use their privileged HTTP transport.
@@ -63,12 +176,7 @@ export function initConnector(): void {
       return
     themeRequestPending = true
     try {
-      let daemonUrl = getCachedDaemonUrl()
-      if (!daemonUrl) {
-        const daemon = await discoverActiveDaemon({ gmXhr })
-        daemonUrl = daemon?.url ?? null
-        if (daemonUrl) setCachedDaemonUrl(daemonUrl)
-      }
+      const daemonUrl = getCachedDaemonUrl() || (await findDaemon())
       if (!daemonUrl) throw new Error("Daemon unavailable")
       const snapshot = await sendDaemonPost<SettingsSnapshot>(
         daemonUrl + "/api/settings",
@@ -89,15 +197,25 @@ export function initConnector(): void {
   }
   const onFocus = () => {
     void refreshTheme()
+    void refreshSavedDocument()
+  }
+  const onPageShow = (event: PageTransitionEvent) => {
+    if (event.persisted) onFocus()
   }
   if (ui) {
-    void refreshTheme()
-    const timer = window.setInterval(onFocus, 30000)
+    onFocus()
+    const themeTimer = window.setInterval(() => void refreshTheme(), 30000)
+    const lookupTimer = gmXhr
+      ? window.setInterval(() => void refreshSavedDocument(true), 1000)
+      : undefined
     window.addEventListener("focus", onFocus)
+    window.addEventListener("pageshow", onPageShow)
     window.addEventListener("pagehide", (event) => {
       if (!event.persisted) {
-        window.clearInterval(timer)
+        window.clearInterval(themeTimer)
+        window.clearInterval(lookupTimer)
         window.removeEventListener("focus", onFocus)
+        window.removeEventListener("pageshow", onPageShow)
       }
     })
   }
@@ -105,25 +223,10 @@ export function initConnector(): void {
   // 2. Always register Tampermonkey / Violentmonkey popup menu command (Strategy 2)
   if (typeof GM_registerMenuCommand === "function") {
     GM_registerMenuCommand("📥 Save to htdr", () => {
-      if (!ui && typeof document !== "undefined") {
-        ui = mountConnectorUi({
-          doc: document,
-          onSave: () => Promise.resolve(),
-        })
-      }
+      if (typeof document === "undefined") return
+      ui ??= mountUi()
       void refreshTheme()
-      ui?.setSaving(true)
-      captureAndIngest({
-        gmXhr,
-        onProgress: (msg) => ui?.updateStatus(msg),
-      }).catch((err) => {
-        const msg = err instanceof Error ? err.message : String(err)
-        if (ui) {
-          ui.showError(msg)
-        } else {
-          alert("[htdr] Failed to save paper: " + msg)
-        }
-      })
+      void ui.save()
     })
   }
 }

@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono"
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, test, vi } from "vitest"
@@ -99,10 +99,24 @@ test("server enforces one policy for library, annotations, settings, setup, and 
   try {
     await initializeLibrary(archiveDir, { seedSample: false, saveGlobalPointer: false })
     const app = createApp({ archiveDir, openFolder })
+    const lookup = new URL("/api/documents/lookup", origin)
+    expect((await app.request(lookup.href)).status).toBe(400)
+    lookup.searchParams.set("url", "https://publisher.example/%")
+    expect((await app.request(lookup.href)).status).toBe(400)
+    lookup.searchParams.set("url", "https://publisher.example/paper?id=1%23two")
+    const documentDir = join(archiveDir, "documents", "publisher.example_paper_id=1#two")
+    await mkdir(documentDir)
+    expect(await (await app.request(lookup.href)).json()).toEqual({ readerPath: null })
+    await writeFile(join(documentDir, "index.html"), "<p>Archived paper</p>")
+    const found = (await (await app.request(lookup.href)).json()) as { readerPath: string }
+    expect(found.readerPath).toBe("/read/publisher.example_paper_id%3D1%23two/")
+    expect(await (await app.request(origin + found.readerPath)).text()).toContain("Archived paper")
+
     for (const [path, method] of [
       ["/api/library", "GET"],
       ["/api/library/rescan", "POST"],
       ["/api/library/open", "POST"],
+      ["/api/documents/lookup?url=https://publisher.example/paper", "GET"],
       ["/api/annotations/paper", "GET"],
       ["/api/annotations/paper", "PUT"],
       ["/api/annotations/paper", "DELETE"],

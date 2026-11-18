@@ -2,7 +2,7 @@
  * Contextual academic page detection and non-intrusive Shadow DOM UI.
  */
 
-import { ALERT_TRIANGLE_ICON_SVG, DOWNLOAD_ICON_SVG } from "../ui/icons.ts"
+import { ALERT_TRIANGLE_ICON_SVG, BOOK_OPEN_TEXT_ICON_SVG, DOWNLOAD_ICON_SVG } from "../ui/icons.ts"
 import { A11Y_BASELINE_CSS, DESIGN_TOKENS_CSS } from "../ui/tokens.ts"
 import type { ConnectorUiHandle, MountUiOptions } from "./types.ts"
 
@@ -100,7 +100,7 @@ export function mountConnectorUi(options: MountUiOptions): ConnectorUiHandle {
   host.id = "htdr-connector-host"
   host.setAttribute("data-htdr-connector-ui", "true")
 
-  const shadow = host.attachShadow({ mode: "open" })
+  const shadow = host.attachShadow({ mode: "closed" })
 
   const style = doc.createElement("style")
   style.textContent = `
@@ -186,6 +186,21 @@ export function mountConnectorUi(options: MountUiOptions): ConnectorUiHandle {
       font-weight: 500;
       letter-spacing: -0.01em;
     }
+
+    .htdr-pill[hidden] {
+      display: none;
+    }
+
+    a.htdr-pill {
+      text-decoration: none;
+    }
+
+    .htdr-pill[data-state="idle"], a.htdr-pill {
+      box-sizing: border-box;
+      inline-size: 144px;
+      block-size: 36px;
+      font: inherit;
+    }
   `
 
   const pill = doc.createElement("button")
@@ -206,38 +221,56 @@ export function mountConnectorUi(options: MountUiOptions): ConnectorUiHandle {
   pill.appendChild(iconSpan)
   pill.appendChild(textSpan)
 
+  const readerLink = doc.createElement("a")
+  readerLink.className = "htdr-pill"
+  readerLink.hidden = true
+  readerLink.innerHTML =
+    `<span class="htdr-icon" aria-hidden="true">${BOOK_OPEN_TEXT_ICON_SVG}</span>` +
+    '<span class="htdr-text">Open in htdr</span>'
+  readerLink.addEventListener("click", (event) => {
+    if (options.canOpen?.() === false) event.preventDefault()
+  })
+
   shadow.appendChild(style)
   shadow.appendChild(pill)
+  shadow.appendChild(readerLink)
 
   let isSaving = false
+  let errorTimer: ReturnType<typeof setTimeout> | undefined
 
-  async function handleClick() {
+  function showIdle() {
+    pill.hidden = readerLink.hasAttribute("href")
+    readerLink.hidden = !pill.hidden
+    pill.setAttribute("data-state", "idle")
+    iconSpan.innerHTML = DOWNLOAD_ICON_SVG
+    textSpan.textContent = "Save to htdr"
+  }
+
+  async function save() {
     if (isSaving) return
+    clearTimeout(errorTimer)
     isSaving = true
+    readerLink.hidden = true
+    pill.hidden = false
     pill.setAttribute("data-state", "saving")
     iconSpan.innerHTML = '<span class="htdr-spinner"></span>'
     textSpan.textContent = "Saving to htdr..."
 
     try {
       await options.onSave()
+      showIdle()
     } catch (err) {
-      isSaving = false
       pill.setAttribute("data-state", "error")
       iconSpan.innerHTML = ALERT_TRIANGLE_ICON_SVG
-      const msg = err instanceof Error ? err.message : "Failed to save"
-      textSpan.textContent = msg
-      setTimeout(() => {
-        if (!isSaving) {
-          pill.setAttribute("data-state", "idle")
-          iconSpan.innerHTML = DOWNLOAD_ICON_SVG
-          textSpan.textContent = "Save to htdr"
-        }
-      }, 4000)
+      textSpan.textContent = err instanceof Error ? err.message : String(err)
+      errorTimer = setTimeout(showIdle, 4000)
+    } finally {
+      isSaving = false
     }
   }
 
   pill.addEventListener("click", () => {
-    void handleClick()
+    void save()
   })
 
   if (doc.body) {
@@ -245,34 +278,17 @@ export function mountConnectorUi(options: MountUiOptions): ConnectorUiHandle {
   }
 
   return {
+    save,
     updateStatus(message: string) {
-      if (textSpan) textSpan.textContent = message
-    },
-    showError(message: string) {
-      isSaving = false
-      pill.setAttribute("data-state", "error")
-      iconSpan.innerHTML = ALERT_TRIANGLE_ICON_SVG
       textSpan.textContent = message
-      setTimeout(() => {
-        if (!isSaving) {
-          pill.setAttribute("data-state", "idle")
-          iconSpan.innerHTML = DOWNLOAD_ICON_SVG
-          textSpan.textContent = "Save to htdr"
-        }
-      }, 5000)
     },
-    setSaving(saving: boolean) {
-      isSaving = saving
-      if (saving) {
-        pill.setAttribute("data-state", "saving")
-        iconSpan.innerHTML = '<span class="htdr-spinner"></span>'
-      } else {
-        pill.setAttribute("data-state", "idle")
-        iconSpan.innerHTML = DOWNLOAD_ICON_SVG
-        textSpan.textContent = "Save to htdr"
-      }
+    setReaderUrl(url: string | null) {
+      if (url) readerLink.href = url
+      else readerLink.removeAttribute("href")
+      if (pill.getAttribute("data-state") === "idle") showIdle()
     },
     remove() {
+      clearTimeout(errorTimer)
       host.remove()
     },
   }

@@ -5,7 +5,7 @@
  */
 
 import type { SettingsSnapshot } from "../shared/settings.ts"
-import { cloneAndPrepareDom } from "./dom.ts"
+import { cloneAndPrepareDom, DEFAULT_PRUNE_SELECTORS } from "./dom.ts"
 import { extractClientMetadata } from "./metadata.ts"
 import { discoverAssets, fetchAssetTwoTier, getFixedAssetMaxBytes } from "./assets.ts"
 import { computeHash16Client } from "./hash.ts"
@@ -31,6 +31,8 @@ export function getCachedDaemonUrl(): string | null {
 export function setCachedDaemonUrl(url: string | null): void {
   cachedDaemonUrl = url
 }
+
+export class DaemonTransportError extends Error {}
 
 /**
  * Runs tasks with a specified concurrency limit.
@@ -112,8 +114,12 @@ export async function sendDaemonPost<T>(
           }
         },
         onerror: () =>
-          reject(new Error("Could not connect to htdr daemon at " + url + ". Is htdr running?")),
-        ontimeout: () => reject(new Error("Daemon request timed out at " + url)),
+          reject(
+            new DaemonTransportError(
+              "Could not connect to htdr daemon at " + url + ". Is htdr running?",
+            ),
+          ),
+        ontimeout: () => reject(new DaemonTransportError("Daemon request timed out at " + url)),
       })
     })
   }
@@ -207,6 +213,10 @@ export async function captureAndIngest(options?: CaptureOptions): Promise<Ingest
     }
   } catch {
     // Older or temporarily unavailable daemons retain built-in capture rules.
+  }
+  if (options?.omitCanonical) {
+    const selectors = pruneSelectors ?? DEFAULT_PRUNE_SELECTORS
+    pruneSelectors = { ...selectors, "*": [...(selectors["*"] ?? []), 'link[rel="canonical" i]'] }
   }
   const { root, html, canvasSnapshots } = cloneAndPrepareDom(doc, { hostname, pruneSelectors })
   const metadata = extractClientMetadata(doc)

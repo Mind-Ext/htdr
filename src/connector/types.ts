@@ -39,18 +39,20 @@ export interface CaptureOptions {
   fetchFn?: typeof fetch
   onProgress?: (status: string, percent?: number) => void
   autoRedirect?: boolean
+  omitCanonical?: boolean
 }
 
 export interface MountUiOptions {
   doc?: Document
   daemonUrl?: string
   onSave: () => Promise<void>
+  canOpen?: () => boolean
 }
 
 export interface ConnectorUiHandle {
+  save(): Promise<void>
   updateStatus(message: string, progress?: number): void
-  showError(message: string): void
-  setSaving(saving: boolean): void
+  setReaderUrl(url: string | null): void
   remove(): void
 }
 

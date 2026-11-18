@@ -17,7 +17,12 @@ vi.mock("../../src/connector/pipeline.ts", () => ({
 }))
 vi.mock("../../src/connector/ui.ts", () => ({
   isAcademicOrArticlePage: () => true,
-  mountConnectorUi: () => ({ updateStatus: vi.fn(), setSaving: vi.fn() }),
+  mountConnectorUi: () => ({
+    save: vi.fn(),
+    updateStatus: vi.fn(),
+    setReaderUrl: vi.fn(),
+    remove: vi.fn(),
+  }),
 }))
 
 test("connector cosmetic failures retain the daemon cache and back off across polling and focus", async () => {

@@ -75,8 +75,8 @@ test("ingest route - POST /api/ingest with JSON payload and CAS deduplication", 
     const imageBase64 = btoa(binaryStr)
 
     const payload: IngestPayloadJSON = {
-      url: "https://arxiv.org/html/2607.13639v1?utm_source=twitter",
-      html: "<!DOCTYPE html><html><head><title>Test Paper</title></head><body><h1>Content</h1></body></html>",
+      url: "https://arxiv.org/abs/2607.13639v1",
+      html: '<!DOCTYPE html><html><head><title>Test Paper</title><link rel="canonical" href="https://arxiv.org/html/2607.13639v1"></head><body><h1>Content</h1></body></html>',
       metadata: {
         title: "Test Paper Title",
         authors: ["Author One", "Author Two"],
@@ -96,6 +96,10 @@ test("ingest route - POST /api/ingest with JSON payload and CAS deduplication", 
       ],
     }
 
+    const lookup = new URL("http://localhost:23742/api/documents/lookup")
+    lookup.searchParams.set("url", "https://arxiv.org/html/2607.13639v1?utm_source=twitter")
+    expect(await (await app.request(lookup.href)).json()).toEqual({ readerPath: null })
+
     const res = await app.request("http://localhost:23742/api/ingest", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -107,6 +111,10 @@ test("ingest route - POST /api/ingest with JSON payload and CAS deduplication", 
     expect(data.success).toStrictEqual(true)
     expect(data.docId).toStrictEqual("arxiv.org_html_2607.13639v1")
     expect(data.readerUrl.includes("/read/arxiv.org_html_2607.13639v1/")).toStrictEqual(true)
+
+    const found = await app.request(lookup.href)
+    expect(found.headers.get("cache-control")).toBe("no-store")
+    expect(await found.json()).toEqual({ readerPath: "/read/arxiv.org_html_2607.13639v1/" })
 
     // Verify filesystem state:
     const docDir = join(tmpDir, "documents", "arxiv.org_html_2607.13639v1")
@@ -155,7 +163,7 @@ test("ingest route - POST /api/ingest with multipart/form-data payload", async (
     const fontHash = await computeHash16(fontBytes)
 
     const metadataPart = {
-      url: "https://example.com/article",
+      url: "https://example.com/article?utm_source=test",
       html: "<html><body><p>Hello Multipart</p></body></html>",
       metadata: { title: "Multipart Paper" },
       assetManifest: [

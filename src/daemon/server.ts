@@ -44,6 +44,7 @@ import { injectAnnotationScript } from "./ingest.ts"
 import { isLibraryInitialized, isSamplePaperPresent, renderInitPageHtml } from "./init.ts"
 import { ensureSharedReaderBundle } from "./cas.ts"
 import { requireInitializedLibrary } from "./library_guard.ts"
+import { normalizeDocId } from "./normalize.ts"
 import {
   getHtdrFaviconDataUrl,
   getHtdrLogoSvg,
@@ -326,6 +327,23 @@ export function createApp(options?: {
     "/api",
     createIngestRouter(() => ingestService),
   )
+
+  app.get("/api/documents/lookup", async (c) => {
+    c.header("Cache-Control", "no-store")
+    const url = c.req.query("url")?.trim()
+    if (!url) return c.json({ error: "A source URL is required." }, 400)
+
+    let docId: string
+    try {
+      docId = await normalizeDocId(url)
+    } catch {
+      return c.json({ error: "Invalid source URL." }, 400)
+    }
+
+    const documentDir = getDocumentDir(archiveDir, docId)
+    const found = resolveDocumentAssetFile(documentDir, "", "")?.isHtml
+    return c.json({ readerPath: found ? `/read/${encodeURIComponent(docId)}/` : null })
+  })
 
   // 6. Mount Prune API (/api/prune)
   app.route(

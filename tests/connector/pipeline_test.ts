@@ -25,6 +25,7 @@ test("connector pipeline - end-to-end capture and ingest into real daemon", asyn
       <meta name="citation_author" content="ATH-MaaS">
       <meta name="citation_author" content="Alibaba Group">
       <meta name="citation_publication_date" content="2026/07/15">
+      <link rel="canonical" href="https://arxiv.org/html/previous-paper">
       <link rel="stylesheet" href="https://arxiv.org/css/paper.css">
       <link rel="stylesheet" href="https://arxiv.org/css/remote-fallback.css">
     `
@@ -123,6 +124,7 @@ test("connector pipeline - end-to-end capture and ingest into real daemon", asyn
         daemonUrl: "http://127.0.0.1:23742",
         fetchFn: mockFetch,
         autoRedirect: false,
+        omitCanonical: true,
         onProgress: (status) => progressUpdates.push(status),
       })
     } finally {
@@ -131,6 +133,9 @@ test("connector pipeline - end-to-end capture and ingest into real daemon", asyn
 
     expect(result.success).toStrictEqual(true)
     expect(result.docId).toStrictEqual("arxiv.org_html_2607.13639v1")
+    expect(doc.querySelector('link[rel="canonical"]')?.getAttribute("href")).toBe(
+      "https://arxiv.org/html/previous-paper",
+    )
     expect(result.readerUrl).toStrictEqual(
       "http://127.0.0.1:23742/read/arxiv.org_html_2607.13639v1/",
     )

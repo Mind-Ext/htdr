@@ -1,5 +1,7 @@
 import type { HtdrMetadata } from "../shared/types.ts"
 
+export { extractCanonicalUrlFromHtml } from "../shared/canonical_url.ts"
+
 /**
  * Strips HTML tags and collapses whitespace.
  */
@@ -22,16 +24,6 @@ export function decodeHtmlEntities(text: string): string {
     .replace(/&#x27;/g, "'")
     .replace(/&#x2F;/g, "/")
     .replace(/&nbsp;/g, " ")
-}
-
-/**
- * Extracts canonical URL from <link rel="canonical" href="...">.
- */
-export function extractCanonicalUrlFromHtml(html: string): string | undefined {
-  const match =
-    html.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']/i) ||
-    html.match(/<link[^>]+href=["']([^"']+)["'][^>]+rel=["']canonical["']/i)
-  return match ? match[1].trim() : undefined
 }
 
 /**

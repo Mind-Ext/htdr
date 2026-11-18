@@ -1,4 +1,4 @@
-import { expect, test } from "vitest"
+import { expect, test, vi } from "vitest"
 import { Window } from "happy-dom"
 import { isAcademicOrArticlePage, mountConnectorUi } from "../../src/connector/ui.ts"
 
@@ -62,6 +62,7 @@ test("connector ui - mountConnectorUi mounts isolated Shadow DOM and responds to
   const doc = window.document
 
   let saved = false
+  const attachShadow = vi.spyOn(window.HTMLElement.prototype, "attachShadow")
   const ui = mountConnectorUi({
     doc: doc as unknown as Document,
     onSave: () => {
@@ -74,8 +75,10 @@ test("connector ui - mountConnectorUi mounts isolated Shadow DOM and responds to
   expect(host !== null).toStrictEqual(true)
   expect(host?.getAttribute("data-htdr-connector-ui")).toStrictEqual("true")
 
-  const shadow = host?.shadowRoot
-  expect(shadow !== null).toStrictEqual(true)
+  const shadow = attachShadow.mock.results[0]?.value as ShadowRoot | undefined
+  attachShadow.mockRestore()
+  expect(host?.shadowRoot).toBeNull()
+  expect(shadow).toBeDefined()
 
   const pill = shadow?.querySelector(".htdr-pill") as HTMLElement | null
   expect(pill !== null).toStrictEqual(true)
