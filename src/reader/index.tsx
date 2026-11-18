@@ -728,6 +728,11 @@ ${A11Y_BASELINE_CSS}
   font-size: 12.5px;
   color: var(--htdr-text-muted);
 }
+.htdr-outline-level-4 {
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--htdr-text-muted);
+}
 `
 
 interface ReaderWorkspaceProps {
@@ -941,7 +946,7 @@ export async function initReader(): Promise<void> {
     document.querySelector<HTMLElement>("main") ||
     document.body
 
-  const parsedOutline = parseDocumentOutline(container)
+  const parsedOutline = parseDocumentOutline(container, { pageTitle: docMetadata.value.title })
   outlineTree.value = parsedOutline
   const validExpandableIds = collectOutlineExpandableIds(parsedOutline)
   const prunedExpanded = persistedExpanded.filter((id) => validExpandableIds.has(id))

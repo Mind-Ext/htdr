@@ -102,6 +102,7 @@ beforeEach(() => {
   resetFaviconCache()
   document.head.innerHTML = ""
   document.body.innerHTML = ""
+  document.title = ""
 })
 
 afterEach(() => {
@@ -684,7 +685,7 @@ test("minimap - resolveMinimapScrollbarOffset returns 0 for classic scrollbars a
   ).toStrictEqual(OVERLAY_SCROLLBAR_SAFE_OFFSET)
 })
 
-test("outline - parseDocumentOutline builds h1-h3 hierarchy, assigns fallback ids, and ignores empty/injected headings", () => {
+test("outline - parseDocumentOutline builds h1-h4 hierarchy, assigns fallback ids, and ignores empty/injected headings", () => {
   document.body.innerHTML = `
     <article>
       <div id="htdr-root" data-htdr-injected="true"><h1>Injected Header</h1></div>
@@ -692,12 +693,14 @@ test("outline - parseDocumentOutline builds h1-h3 hierarchy, assigns fallback id
       <section id="sec-intro">
         <h2>1. Introduction</h2>
         <h3>1.1 Background</h3>
+        <h4>1.1.1 Motivation</h4>
         <h3>   </h3>
       </section>
       <h2>2. Methods</h2>
       <h3>2.1 Architecture</h3>
       <h1>Appendix</h1>
       <h3>A.1 Proofs</h3>
+      <h4>A.1.1 Lemma 1</h4>
     </article>
   `
 
@@ -718,22 +721,102 @@ test("outline - parseDocumentOutline builds h1-h3 hierarchy, assigns fallback id
   expect(tree[0].children[0].children[0].id).toStrictEqual("htdr-heading-1")
   expect(tree[0].children[0].children[0].level).toStrictEqual(3)
   expect(tree[0].children[0].children[0].text).toStrictEqual("1.1 Background")
+  expect(tree[0].children[0].children[0].children.length).toStrictEqual(1)
+  expect(tree[0].children[0].children[0].children[0].id).toStrictEqual("htdr-heading-2")
+  expect(tree[0].children[0].children[0].children[0].level).toStrictEqual(4)
+  expect(tree[0].children[0].children[0].children[0].text).toStrictEqual("1.1.1 Motivation")
 
   // Second h2 gets generated id on the element itself
-  expect(tree[0].children[1].id).toStrictEqual("htdr-heading-2")
+  expect(tree[0].children[1].id).toStrictEqual("htdr-heading-3")
   expect(tree[0].children[1].text).toStrictEqual("2. Methods")
   expect(tree[0].children[1].children.length).toStrictEqual(1)
-  expect(tree[0].children[1].children[0].id).toStrictEqual("htdr-heading-3")
+  expect(tree[0].children[1].children[0].id).toStrictEqual("htdr-heading-4")
   expect(tree[0].children[1].children[0].text).toStrictEqual("2.1 Architecture")
 
-  // Second h1 with direct h3 child
-  expect(tree[1].id).toStrictEqual("htdr-heading-4")
+  // Second h1 with direct h3 child and nested h4
+  expect(tree[1].id).toStrictEqual("htdr-heading-5")
   expect(tree[1].level).toStrictEqual(1)
   expect(tree[1].text).toStrictEqual("Appendix")
   expect(tree[1].children.length).toStrictEqual(1)
-  expect(tree[1].children[0].id).toStrictEqual("htdr-heading-5")
+  expect(tree[1].children[0].id).toStrictEqual("htdr-heading-6")
   expect(tree[1].children[0].level).toStrictEqual(3)
   expect(tree[1].children[0].text).toStrictEqual("A.1 Proofs")
+  expect(tree[1].children[0].children.length).toStrictEqual(1)
+  expect(tree[1].children[0].children[0].id).toStrictEqual("htdr-heading-7")
+  expect(tree[1].children[0].children[0].level).toStrictEqual(4)
+  expect(tree[1].children[0].children[0].text).toStrictEqual("A.1.1 Lemma 1")
+})
+
+test("outline - ignores h1 matching page title and promotes h2-h4 levels when no h1 remains", async () => {
+  // 1. Matches document.title (case/whitespace-insensitive), including arXiv ID prefix
+  document.title = "[2402.08954v1] Attention Is All You Need"
+  document.body.innerHTML = `
+    <article>
+      <h1>  ATTENTION IS   ALL YOU NEED </h1>
+      <h2 id="sec-1">1 Introduction</h2>
+      <h3 id="sec-1-1">1.1 Background</h3>
+      <h4 id="sec-1-1-1">1.1.1 Details</h4>
+      <h2 id="sec-2">Attention Is All You Need</h2>
+    </article>
+  `
+
+  const article = document.querySelector("article")!
+  const tree = parseDocumentOutline(article)
+
+  expect(tree.length).toStrictEqual(2)
+  expect(tree[0]).toMatchObject({ id: "sec-1", level: 1, text: "1 Introduction" })
+  expect(tree[0].children[0]).toMatchObject({ id: "sec-1-1", level: 2, text: "1.1 Background" })
+  expect(tree[0].children[0].children[0]).toMatchObject({
+    id: "sec-1-1-1",
+    level: 3,
+    text: "1.1.1 Details",
+  })
+  // h2 with same text as page title is NOT ignored
+  expect(tree[1]).toMatchObject({ id: "sec-2", level: 1, text: "Attention Is All You Need" })
+  // Ignored h1 does not consume fallback IDs or get mutated
+  expect(article.querySelector("h1")?.id).toStrictEqual("")
+
+  // 2. Matches citation_title meta tag and promotes h2 to level 1
+  document.title = "Site Wrapper Title"
+  document.head.innerHTML = `<meta name="citation_title" content="Deep Residual Learning">`
+  document.body.innerHTML = `
+    <article>
+      <h1 id="paper-h1">Deep Residual Learning</h1>
+      <h2 id="abstract">Abstract</h2>
+    </article>
+  `
+  const metaTree = parseDocumentOutline(document.querySelector("article"))
+  expect(metaTree.length).toStrictEqual(1)
+  expect(metaTree[0]).toMatchObject({ id: "abstract", level: 1, text: "Abstract" })
+
+  // 3. If another non-title h1 remains, levels are not shifted so h2 still nests under that h1
+  document.body.innerHTML = `
+    <article>
+      <h1 id="paper-h1">Deep Residual Learning</h1>
+      <h2 id="intro">Introduction</h2>
+      <h1 id="appendix">Appendix</h1>
+      <h2 id="proofs">A.1 Proofs</h2>
+    </article>
+  `
+  const mixedTree = parseDocumentOutline(document.querySelector("article"))
+  expect(mixedTree.length).toStrictEqual(2)
+  expect(mixedTree[0]).toMatchObject({ id: "intro", level: 2, text: "Introduction" })
+  expect(mixedTree[1]).toMatchObject({ id: "appendix", level: 1, text: "Appendix" })
+  expect(mixedTree[1].children[0]).toMatchObject({ id: "proofs", level: 2, text: "A.1 Proofs" })
+
+  // 4. When the only heading is an h1 matching metadata.title, outline is empty and toggle is hidden
+  document.head.innerHTML = ""
+  document.title = "Only Title - arXiv"
+  window.__HTDR_DATA__ = {
+    metadata: { id: "doc_only_title", title: "Only Title" },
+    annotations: [],
+  }
+  document.body.innerHTML = `<article><h1>Only Title</h1><p>Body text</p></article>`
+
+  await initReader()
+  expect(outlineTree.value).toStrictEqual([])
+  const shadowRoot = document.getElementById("htdr-root")!.shadowRoot!
+  expect(shadowRoot.getElementById("htdr-outline-toggle")).toBeNull()
 })
 
 test("outline - persistence of sidebar open, width, and per-document expanded node IDs", () => {

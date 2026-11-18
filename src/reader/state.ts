@@ -65,9 +65,13 @@ export interface MinimapTick {
 
 export interface OutlineNode {
   id: string
-  level: 1 | 2 | 3
+  level: 1 | 2 | 3 | 4
   text: string
   children: OutlineNode[]
+}
+
+export interface ParseOutlineOptions {
+  pageTitle?: string | null
 }
 
 // --- Reactive Signals Store ---
@@ -329,24 +333,80 @@ export function extractHeadingLabelText(heading: HTMLElement): string {
   return (clone.textContent ?? "").replace(/\s+/g, " ").trim()
 }
 
+function normalizeOutlineTitle(text: string | null | undefined): string {
+  return (text ?? "").replace(/\s+/g, " ").trim().toLowerCase()
+}
+
+function addNormalizedTitle(titles: Set<string>, raw: string | null | undefined): void {
+  const normalized = normalizeOutlineTitle(raw)
+  if (normalized) {
+    titles.add(normalized)
+  }
+}
+
+function collectPageTitleCandidates(
+  doc: Document | null,
+  explicitPageTitle?: string | null,
+): Set<string> {
+  const titles = new Set<string>()
+  addNormalizedTitle(titles, explicitPageTitle)
+
+  if (doc) {
+    const rawDocTitle = doc.title ?? ""
+    addNormalizedTitle(titles, rawDocTitle)
+    if (rawDocTitle) {
+      const cleanedDocTitle = rawDocTitle
+        .replace(/^\[[0-9]{4}\.[0-9]{4,5}(?:v[0-9]+)?\]\s*/i, "")
+        .replace(/\s*(\||-)\s*(arXiv|Nature|ScienceDirect|SpringerLink|OpenReview).*$/i, "")
+        .trim()
+      addNormalizedTitle(titles, cleanedDocTitle)
+    }
+
+    const metaSelectors = [
+      'meta[name="citation_title" i]',
+      'meta[name="dc.title" i]',
+      'meta[property="og:title" i]',
+    ]
+    for (const selector of metaSelectors) {
+      const content = doc.querySelector(selector)?.getAttribute("content")
+      addNormalizedTitle(titles, content)
+    }
+  }
+
+  return titles
+}
+
 /**
- * Parses `h1`, `h2`, and `h3` headings inside `container` into a hierarchical outline tree,
- * assigning deterministic target IDs only to heading elements that have no ID and no parent section ID.
+ * Parses `h1`-`h4` headings inside `container` into a hierarchical outline tree,
+ * ignoring `h1` headings that match the page title, promoting remaining heading levels
+ * when no `h1` remains so the shallowest kept heading sits at level 1, and assigning
+ * deterministic target IDs only to heading elements that have no ID and no parent section ID.
  */
-export function parseDocumentOutline(container: ParentNode | null | undefined): OutlineNode[] {
+export function parseDocumentOutline(
+  container: ParentNode | null | undefined,
+  options?: ParseOutlineOptions,
+): OutlineNode[] {
   outlineHeadingElements.clear()
   if (!container || typeof container.querySelectorAll !== "function") {
     return []
   }
 
-  const headings = Array.from(container.querySelectorAll<HTMLElement>("h1, h2, h3"))
+  const headings = Array.from(container.querySelectorAll<HTMLElement>("h1, h2, h3, h4"))
   const root: OutlineNode[] = []
   const stack: OutlineNode[] = []
   const usedIds = new Set<string>()
+  const containerNode = container as Node
   const doc =
-    (container as Node).ownerDocument ?? (typeof document !== "undefined" ? document : null)
+    containerNode.nodeType === 9
+      ? (containerNode as Document)
+      : (containerNode.ownerDocument ?? (typeof document !== "undefined" ? document : null))
+  const explicitTitle =
+    options && "pageTitle" in options ? options.pageTitle : docMetadata.value.title
+  const pageTitles = collectPageTitleCandidates(doc, explicitTitle)
 
-  let fallbackIndex = 0
+  const kept: Array<{ heading: HTMLElement; text: string; rawLevel: 1 | 2 | 3 | 4 }> = []
+  let minLevel = 4
+
   for (const heading of headings) {
     if (heading.closest("#htdr-root, [data-htdr-injected]")) {
       continue
@@ -358,7 +418,23 @@ export function parseDocumentOutline(container: ParentNode | null | undefined): 
     }
 
     const tag = heading.tagName.toLowerCase()
-    const level: 1 | 2 | 3 = tag === "h1" ? 1 : tag === "h2" ? 2 : 3
+    const rawLevel: 1 | 2 | 3 | 4 = tag === "h1" ? 1 : tag === "h2" ? 2 : tag === "h3" ? 3 : 4
+
+    // Many papers render the document title as an h1; omit it so sections start at the top level.
+    if (rawLevel === 1 && pageTitles.has(normalizeOutlineTitle(rawText))) {
+      continue
+    }
+
+    if (rawLevel < minLevel) {
+      minLevel = rawLevel
+    }
+    kept.push({ heading, text: rawText, rawLevel })
+  }
+
+  const levelShift = kept.length > 0 ? minLevel - 1 : 0
+  let fallbackIndex = 0
+  for (const { heading, text: rawText, rawLevel } of kept) {
+    const level = (rawLevel - levelShift) as 1 | 2 | 3 | 4
 
     const ownId = heading.id.trim()
     let targetId = ownId
