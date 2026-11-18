@@ -102,3 +102,72 @@ test("connector ui - mountConnectorUi mounts isolated Shadow DOM and responds to
   ui.remove()
   expect(doc.getElementById("htdr-connector-host")).toStrictEqual(null)
 })
+
+test("connector ui - dragging either action moves the control without activating it", async () => {
+  const window = new Window({ width: 544, height: 436 })
+  const doc = window.document
+  vi.spyOn(doc.documentElement, "clientWidth", "get").mockReturnValue(544)
+  vi.spyOn(doc.documentElement, "clientHeight", "get").mockReturnValue(436)
+  const attachShadow = vi.spyOn(window.HTMLElement.prototype, "attachShadow")
+  const onSave = vi.fn(() => Promise.resolve())
+  const canOpen = vi.fn(() => false)
+  const onPositionChange = vi.fn()
+  const ui = mountConnectorUi({
+    doc: doc as unknown as Document,
+    position: { x: 0.5, y: 0.5 },
+    onPositionChange,
+    onSave,
+    canOpen,
+  })
+  const shadow = attachShadow.mock.results[0].value as ReturnType<
+    typeof window.HTMLElement.prototype.attachShadow
+  >
+  attachShadow.mockRestore()
+  const host = doc.getElementById("htdr-connector-host") as InstanceType<typeof window.HTMLElement>
+  vi.spyOn(host, "getBoundingClientRect").mockReturnValue(new window.DOMRect(200, 200, 144, 36))
+  expect(host.style.getPropertyValue("--htdr-connector-x")).toBe("50%")
+
+  const button = shadow.querySelector("button")!
+  const link = shadow.querySelector("a")!
+  const pointer = (control: typeof button | typeof link, type: string, x: number, y: number) => {
+    control.dispatchEvent(
+      new window.PointerEvent(type, { pointerId: 1, isPrimary: true, clientX: x, clientY: y }),
+    )
+  }
+  const click = () => new window.MouseEvent("click", { detail: 1, cancelable: true })
+
+  vi.spyOn(button, "setPointerCapture").mockImplementationOnce(() => {
+    throw new window.DOMException("Pointer is inactive", "NotFoundError")
+  })
+  pointer(button, "pointerdown", 210, 210)
+  pointer(button, "pointermove", 110, 310)
+  expect(host.style.getPropertyValue("--htdr-connector-x")).toBe("50%")
+
+  pointer(button, "pointerdown", 210, 210)
+  pointer(button, "pointermove", 213, 210)
+  pointer(button, "pointerup", 213, 210)
+  button.dispatchEvent(click())
+  expect(onSave).toHaveBeenCalledOnce()
+  expect(onPositionChange).not.toHaveBeenCalled()
+  await Promise.resolve()
+
+  pointer(button, "pointerdown", 210, 210)
+  pointer(button, "pointermove", 110, 310)
+  expect(host.style.getPropertyValue("--htdr-connector-x")).toBe("25%")
+  expect(onPositionChange).not.toHaveBeenCalled()
+  pointer(button, "pointercancel", 110, 310)
+  expect(host.style.getPropertyValue("--htdr-connector-x")).toBe("50%")
+
+  ui.setReaderUrl("https://example.com/read/paper/")
+  pointer(link, "pointerdown", 210, 210)
+  pointer(link, "pointermove", 110, 310)
+  pointer(link, "pointerup", -40, 460)
+  expect(onPositionChange).toHaveBeenCalledExactlyOnceWith({ x: 0, y: 1 })
+  expect(link.dispatchEvent(click())).toBe(false)
+  expect(canOpen).not.toHaveBeenCalled()
+  link.click()
+  expect(canOpen).toHaveBeenCalledOnce()
+  link.dispatchEvent(click())
+  expect(canOpen).toHaveBeenCalledTimes(2)
+  ui.remove()
+})

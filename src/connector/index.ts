@@ -18,12 +18,41 @@ import {
   sendDaemonPost,
 } from "./pipeline.ts"
 import { isAcademicOrArticlePage, mountConnectorUi } from "./ui.ts"
-import type { GMRegisterMenuCommandFunction, GMXmlHttpRequestFunction } from "./types.ts"
+import type {
+  ConnectorPosition,
+  GMRegisterMenuCommandFunction,
+  GMXmlHttpRequestFunction,
+} from "./types.ts"
 
 export const CONNECTOR_VERSION = "0.1.0"
 
 declare const GM_xmlhttpRequest: GMXmlHttpRequestFunction | undefined
 declare const GM_registerMenuCommand: GMRegisterMenuCommandFunction | undefined
+declare const GM_getValue: ((key: string) => unknown) | undefined
+declare const GM_setValue: ((key: string, value: ConnectorPosition) => void) | undefined
+
+const POSITION_KEY = "connectorPosition"
+
+function readConnectorPosition(): ConnectorPosition | undefined {
+  try {
+    if (typeof GM_getValue !== "function") return
+    const position = GM_getValue(POSITION_KEY) as Partial<ConnectorPosition> | undefined
+    const { x, y } = position ?? {}
+    if (typeof x === "number" && typeof y === "number" && x >= 0 && x <= 1 && y >= 0 && y <= 1) {
+      return { x, y }
+    }
+  } catch (error) {
+    console.debug("[htdr] Connector position unavailable", error)
+  }
+}
+
+function writeConnectorPosition(position: ConnectorPosition): void {
+  try {
+    if (typeof GM_setValue === "function") GM_setValue(POSITION_KEY, position)
+  } catch (error) {
+    console.debug("[htdr] Could not store connector position", error)
+  }
+}
 
 function getLookupCanonical(doc: Document): string | undefined {
   const links = Array.from(
@@ -73,6 +102,8 @@ export function initConnector(): void {
   const mountUi = () =>
     mountConnectorUi({
       doc: document,
+      position: readConnectorPosition(),
+      onPositionChange: writeConnectorPosition,
       canOpen: () => {
         if (getLookupPage() === lastLookupPage) return true
         void refreshSavedDocument(true)

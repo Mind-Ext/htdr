@@ -4,7 +4,7 @@
 
 import { ALERT_TRIANGLE_ICON_SVG, BOOK_OPEN_TEXT_ICON_SVG, DOWNLOAD_ICON_SVG } from "../ui/icons.ts"
 import { A11Y_BASELINE_CSS, DESIGN_TOKENS_CSS } from "../ui/tokens.ts"
-import type { ConnectorUiHandle, MountUiOptions } from "./types.ts"
+import type { ConnectorPosition, ConnectorUiHandle, MountUiOptions } from "./types.ts"
 
 export const SCHOLARLY_DOMAINS = [
   "arxiv.org",
@@ -107,8 +107,13 @@ export function mountConnectorUi(options: MountUiOptions): ConnectorUiHandle {
     :host {
       all: initial;
       position: fixed;
-      bottom: 24px;
-      right: 24px;
+      --htdr-connector-width: 144px;
+      --htdr-connector-height: 36px;
+      --htdr-connector-default-right: clamp(0px, 100% - var(--htdr-connector-width), 24px);
+      bottom: clamp(0px, 100% - var(--htdr-connector-height), 24px);
+      right: var(--htdr-connector-default-right);
+      inline-size: max-content;
+      max-inline-size: calc(100% - var(--htdr-connector-default-right));
       z-index: 2147483647;
       font-family: var(--htdr-font-sans);
       font-size: 13px;
@@ -118,20 +123,38 @@ export function mountConnectorUi(options: MountUiOptions): ConnectorUiHandle {
       -webkit-user-select: none;
     }
 
+    :host([data-htdr-positioned]) {
+      top: var(--htdr-connector-y);
+      left: var(--htdr-connector-x);
+      bottom: auto;
+      right: auto;
+      max-inline-size: 100%;
+      /* Percentages in translate are relative to the control's own size. */
+      translate: calc(-1 * var(--htdr-connector-x)) calc(-1 * var(--htdr-connector-y));
+    }
+
+    :host([data-htdr-dragging]) .htdr-pill {
+      cursor: grabbing;
+      transform: none;
+    }
+
     ${DESIGN_TOKENS_CSS}
     ${A11Y_BASELINE_CSS}
 
     .htdr-pill {
-      display: inline-flex;
+      display: flex;
       align-items: center;
       gap: 6px;
       padding: 8px 14px;
+      box-sizing: border-box;
+      max-inline-size: 100%;
       background: var(--htdr-bg-overlay);
       color: var(--htdr-text-primary);
       border: 1px solid var(--htdr-border);
       border-radius: var(--htdr-radius-pill);
       box-shadow: var(--htdr-shadow-sm);
       cursor: pointer;
+      touch-action: none;
       backdrop-filter: blur(8px);
       transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease, background 0.15s ease, opacity 0.15s ease;
       opacity: 0.92;
@@ -185,6 +208,7 @@ export function mountConnectorUi(options: MountUiOptions): ConnectorUiHandle {
     .htdr-text {
       font-weight: 500;
       letter-spacing: -0.01em;
+      overflow-wrap: anywhere;
     }
 
     .htdr-pill[hidden] {
@@ -196,9 +220,8 @@ export function mountConnectorUi(options: MountUiOptions): ConnectorUiHandle {
     }
 
     .htdr-pill[data-state="idle"], a.htdr-pill {
-      box-sizing: border-box;
-      inline-size: 144px;
-      block-size: 36px;
+      inline-size: var(--htdr-connector-width);
+      block-size: var(--htdr-connector-height);
       font: inherit;
     }
   `
@@ -234,6 +257,86 @@ export function mountConnectorUi(options: MountUiOptions): ConnectorUiHandle {
   shadow.appendChild(style)
   shadow.appendChild(pill)
   shadow.appendChild(readerLink)
+
+  let position = options.position
+  let drag:
+    | { id: number; x: number; y: number; left: number; top: number; start?: ConnectorPosition }
+    | undefined
+  let moved = false
+
+  function applyPosition() {
+    host.toggleAttribute("data-htdr-positioned", position !== undefined)
+    if (position) {
+      host.style.setProperty("--htdr-connector-x", `${position.x * 100}%`)
+      host.style.setProperty("--htdr-connector-y", `${position.y * 100}%`)
+    }
+  }
+
+  function moveControl(event: PointerEvent) {
+    if (drag?.id !== event.pointerId) return
+    const dx = event.clientX - drag.x
+    const dy = event.clientY - drag.y
+    if (!moved && Math.hypot(dx, dy) < 5) return
+    moved = true
+    host.setAttribute("data-htdr-dragging", "")
+    const viewport = doc.compatMode === "BackCompat" ? doc.body : doc.documentElement
+    const { width, height } = host.getBoundingClientRect()
+    const maxX = viewport.clientWidth - width
+    const maxY = viewport.clientHeight - height
+    position = {
+      x: maxX > 0 ? Math.min(1, Math.max(0, (drag.left + dx) / maxX)) : (position?.x ?? 0),
+      y: maxY > 0 ? Math.min(1, Math.max(0, (drag.top + dy) / maxY)) : (position?.y ?? 0),
+    }
+    applyPosition()
+  }
+
+  function finishDrag(event: PointerEvent) {
+    if (drag?.id !== event.pointerId) return
+    if (moved) {
+      if (event.type === "pointerup") {
+        moveControl(event)
+      } else {
+        position = drag.start
+        applyPosition()
+        moved = false
+      }
+    }
+    drag = undefined
+    host.removeAttribute("data-htdr-dragging")
+    if (moved && position && event.type === "pointerup") options.onPositionChange?.(position)
+  }
+
+  applyPosition()
+  const controls: HTMLElement[] = [pill, readerLink]
+  for (const control of controls) {
+    control.addEventListener("pointerdown", (event) => {
+      if (!event.isPrimary || event.button !== 0 || drag) return
+      moved = false
+      try {
+        control.setPointerCapture(event.pointerId)
+      } catch {
+        return
+      }
+      const { left, top } = host.getBoundingClientRect()
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, left, top, start: position }
+    })
+    control.addEventListener("pointermove", moveControl)
+    control.addEventListener("pointerup", finishDrag)
+    control.addEventListener("pointercancel", finishDrag)
+    control.addEventListener("lostpointercapture", finishDrag)
+    control.addEventListener("dragstart", (event) => event.preventDefault())
+    control.addEventListener(
+      "click",
+      (event) => {
+        if (moved && event.detail > 0) {
+          moved = false
+          event.preventDefault()
+          event.stopImmediatePropagation()
+        }
+      },
+      true,
+    )
+  }
 
   let isSaving = false
   let errorTimer: ReturnType<typeof setTimeout> | undefined

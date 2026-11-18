@@ -47,6 +47,14 @@ export interface MountUiOptions {
   daemonUrl?: string
   onSave: () => Promise<void>
   canOpen?: () => boolean
+  position?: ConnectorPosition
+  onPositionChange?: (position: ConnectorPosition) => void
+}
+
+/** Fractions of the horizontal and vertical space available to move the control. */
+export interface ConnectorPosition {
+  x: number
+  y: number
 }
 
 export interface ConnectorUiHandle {
