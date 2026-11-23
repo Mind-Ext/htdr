@@ -378,14 +378,16 @@ ${A11Y_BASELINE_CSS}
   align-items: center;
   gap: 3px;
   box-shadow: var(--htdr-shadow-sm);
-  transition: right 0.2s ease, left 0.2s ease, background 0.15s ease;
+  transition: opacity 0.15s ease, visibility 0.15s ease, background 0.15s ease;
+}
+.htdr-sticky-toggle.open {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 .htdr-outline-toggle {
   right: auto;
   left: 12px;
-}
-.htdr-sticky-toggle.resizing {
-  transition: none;
 }
 .htdr-sticky-toggle:hover {
   background: var(--htdr-bg-surface-hover);
@@ -507,6 +509,13 @@ ${A11Y_BASELINE_CSS}
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
+}
+.htdr-sidebar-title-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
 }
 .htdr-sidebar-title {
   font-weight: 600;
@@ -576,20 +585,6 @@ ${A11Y_BASELINE_CSS}
 }
 .htdr-sidebar-card-static {
   cursor: default;
-}
-.htdr-card-badge-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.htdr-card-badge {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--htdr-text-muted);
-  background: var(--htdr-bg-subtle);
-  border: 1px solid var(--htdr-border);
-  border-radius: var(--htdr-radius-pill);
-  padding: 1px 7px;
 }
 .htdr-card-quote {
   margin: 0;

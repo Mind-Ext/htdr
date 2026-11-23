@@ -666,3 +666,25 @@ export function PlusIcon({ color = "currentColor", size = 14, class: cls }: Icon
     </svg>
   )
 }
+
+export function LibraryIcon({ color = "currentColor", size = 15, class: cls }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={color}
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+      class={cls}
+    >
+      <path d="m16 6 4 14" />
+      <path d="M12 6v14" />
+      <path d="M8 8v12" />
+      <path d="M4 4v16" />
+    </svg>
+  )
+}

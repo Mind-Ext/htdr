@@ -365,6 +365,7 @@ test("reader - initReader mounts isolated Shadow DOM workspace and renders UI co
   expect(shadowHtml).toContain("htdr-sidebar-drawer")
   expect(shadowHtml).toContain("htdr-sidebar-resizer")
   expect(shadowHtml).toContain("htdr-sidebar-collapse")
+  expect(host?.shadowRoot?.getElementById("htdr-sidebar-library")).toBeNull()
   expect(host?.shadowRoot?.getElementById("htdr-sidebar-settings")).toBeNull()
   expect(shadowHtml).not.toContain("htdr-status-badge")
   expect(shadowHtml).toContain("Offline note")
@@ -426,12 +427,38 @@ test("reader - live mode selection -> toolbar -> Highlight commits annotation, s
   expect(liveShadowHtml).toContain("Open containing folder")
   expect(liveShadowHtml).not.toContain("open with htdr")
   expect(liveShadowHtml).not.toContain("🎓")
+  const libraryLink = host.shadowRoot!.getElementById(
+    "htdr-sidebar-library",
+  ) as HTMLAnchorElement | null
+  expect(libraryLink).not.toBeNull()
+  expect(libraryLink?.getAttribute("href")).toStrictEqual("/")
+  expect(libraryLink?.getAttribute("target")).toStrictEqual("_blank")
+  expect(libraryLink?.getAttribute("title")).toStrictEqual("Open Library")
+  expect(libraryLink?.getAttribute("aria-label")).toStrictEqual("Open Library")
   const settingsLink = host.shadowRoot!.getElementById(
     "htdr-sidebar-settings",
   ) as HTMLAnchorElement | null
   expect(settingsLink).not.toBeNull()
   expect(settingsLink?.getAttribute("href")).toStrictEqual("/settings")
   expect(settingsLink?.getAttribute("target")).toStrictEqual("_blank")
+  expect(settingsLink?.getAttribute("title")).toStrictEqual("Open Settings")
+  expect(settingsLink?.getAttribute("aria-label")).toStrictEqual("Open Settings")
+  const headerControls = Array.from(
+    host.shadowRoot!.querySelectorAll(".htdr-sidebar-header-controls > *"),
+  ).map((el) => el.id)
+  expect(headerControls.indexOf("htdr-sidebar-library")).toBeLessThan(
+    headerControls.indexOf("htdr-sidebar-settings"),
+  )
+  const titleRowChildren = Array.from(
+    host.shadowRoot!.querySelectorAll("#htdr-sidebar-drawer .htdr-sidebar-title-row > *"),
+  )
+  expect(titleRowChildren[0]?.classList.contains("htdr-sidebar-title-group")).toStrictEqual(true)
+  expect(titleRowChildren[0]?.firstElementChild?.id).toStrictEqual("htdr-sidebar-collapse")
+  expect(titleRowChildren[1]?.classList.contains("htdr-sidebar-header-controls")).toStrictEqual(
+    true,
+  )
+  expect(host.shadowRoot!.querySelector(".htdr-badge-count")).toBeNull()
+  expect(host.shadowRoot!.querySelector(".htdr-count-pill")).toBeNull()
 
   const p1 = document.getElementById("p1")!
   const textNode = p1.firstChild!
@@ -477,6 +504,9 @@ test("reader - live mode selection -> toolbar -> Highlight commits annotation, s
   highlightBtn!.click()
   expect(annotations.value.length).toStrictEqual(1)
   expect(extractQuoteText(annotations.value[0])).toStrictEqual("Transformer")
+  await new Promise((r) => setTimeout(r, 10))
+  expect(shadowRoot.querySelector(".htdr-badge-count")?.textContent).toStrictEqual("1")
+  expect(shadowRoot.querySelector(".htdr-count-pill")?.textContent).toStrictEqual("1")
 
   // Wait for debounced PUT sync
   await new Promise((r) => setTimeout(r, 300))
@@ -1053,15 +1083,30 @@ test("outline - restores and prunes persisted expanded IDs on init, coordinates 
 
   // Opening annotations sidebar on a 380px screen (200 + 300 + 48 > 380) auto-closes outline sidebar
   const annoToggle = shadowRoot.getElementById("htdr-sidebar-toggle") as HTMLButtonElement
+  const outlineToggle = shadowRoot.getElementById("htdr-outline-toggle") as HTMLButtonElement
+  expect(outlineToggle.classList.contains("open")).toStrictEqual(true)
+  expect(outlineToggle.getAttribute("aria-hidden")).toStrictEqual("true")
+  expect(outlineToggle.tabIndex).toStrictEqual(-1)
+  expect(annoToggle.classList.contains("open")).toStrictEqual(false)
+  expect(annoToggle.tabIndex).toStrictEqual(0)
+
   annoToggle.click()
+  await new Promise((r) => setTimeout(r, 15))
   expect(isSidebarOpen.value).toStrictEqual(true)
   expect(isOutlineSidebarOpen.value).toStrictEqual(false)
+  expect(annoToggle.classList.contains("open")).toStrictEqual(true)
+  expect(annoToggle.getAttribute("aria-hidden")).toStrictEqual("true")
+  expect(annoToggle.tabIndex).toStrictEqual(-1)
+  expect(outlineToggle.classList.contains("open")).toStrictEqual(false)
+  expect(outlineToggle.tabIndex).toStrictEqual(0)
 
   // Re-open outline sidebar -> auto-closes annotations sidebar
-  const outlineToggle = shadowRoot.getElementById("htdr-outline-toggle") as HTMLButtonElement
   outlineToggle.click()
+  await new Promise((r) => setTimeout(r, 15))
   expect(isOutlineSidebarOpen.value).toStrictEqual(true)
   expect(isSidebarOpen.value).toStrictEqual(false)
+  expect(outlineToggle.classList.contains("open")).toStrictEqual(true)
+  expect(annoToggle.classList.contains("open")).toStrictEqual(false)
 
   // Test scrollTo fallback when scrollIntoView is unavailable, and auto-close when drawer > 50% viewport
   const articleH2 = document.querySelector("article h2") as HTMLElement
@@ -1279,10 +1324,9 @@ test("reader - creates, edits, persists, and deletes unanchored free notes along
   expect(extractQuoteText(putBodies[0][1])).toStrictEqual("Sample paper")
   expect(extractNoteText(putBodies[0][2])).toStrictEqual("Pre-existing document note")
 
-  // Verify cards render Document note badges only for the two free notes
+  // Verify cards do not render a Document note pill
   const badges = shadowRoot.querySelectorAll(".htdr-card-badge")
-  expect(badges.length).toStrictEqual(2)
-  expect(badges[0].textContent).toStrictEqual("Document note")
+  expect(badges.length).toStrictEqual(0)
 
   // Edit the pre-existing id-less free note (now at card index 2); verify empty-edit rejection and `bodies` cleanup
   const editBtns = shadowRoot.querySelectorAll<HTMLButtonElement>(
@@ -1362,7 +1406,8 @@ test("reader - offline read-only mode displays free notes without edit controls"
   expect(shadowRoot.getElementById("htdr-btn-add-free-note")).toBeNull()
   const cards = shadowRoot.querySelectorAll(".htdr-sidebar-card")
   expect(cards.length).toStrictEqual(1)
-  expect(cards[0].textContent).toContain("Document note")
+  expect(cards[0].querySelector(".htdr-card-badge")).toBeNull()
+  expect(cards[0].classList.contains("htdr-sidebar-card-static")).toStrictEqual(true)
   expect(cards[0].textContent).toContain("Archived page note")
   expect(cards[0].querySelector(".htdr-edit-btn")).toBeNull()
   expect(cards[0].querySelector(".htdr-danger-btn")).toBeNull()

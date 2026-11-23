@@ -5,6 +5,7 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CopyIcon,
+  LibraryIcon,
   ListIcon,
   NotebookIcon,
   PencilIcon,
@@ -68,21 +69,21 @@ function formatTimestamp(iso?: string): string {
   }
 }
 
-export function StickyNoteToggle({ isResizing = false }: { isResizing?: boolean }) {
+export function StickyNoteToggle() {
   const count = annotations.value.length
   const open = isSidebarOpen.value
-  const width = sidebarWidth.value
 
   return (
     <button
       id="htdr-sidebar-toggle"
       type="button"
-      class={`htdr-sticky-toggle ${open ? "open" : ""} ${isResizing ? "resizing" : ""}`}
-      style={open ? { right: `min(${width + 4}px, calc(92vw + 4px))` } : undefined}
-      title={open ? "Collapse annotations sidebar" : "Open annotations sidebar"}
-      aria-label="Toggle annotations sidebar"
+      class={`htdr-sticky-toggle ${open ? "open" : ""}`}
+      title="Open annotations sidebar"
+      aria-label="Open annotations sidebar"
       aria-expanded={open}
       aria-controls="htdr-sidebar-drawer"
+      aria-hidden={open}
+      tabIndex={open ? -1 : 0}
       onClick={() => {
         const nextOpen = !isSidebarOpen.value
         isSidebarOpen.value = nextOpen
@@ -98,7 +99,7 @@ export function StickyNoteToggle({ isResizing = false }: { isResizing?: boolean 
       }}
     >
       <NotebookIcon />
-      <span class="htdr-badge-count">{count}</span>
+      {count > 0 && <span class="htdr-badge-count">{count}</span>}
     </button>
   )
 }
@@ -225,12 +226,6 @@ function SidebarAnnotationCard({
         }
       }}
     >
-      {isFreeNote && (
-        <div class="htdr-card-badge-row">
-          <span class="htdr-card-badge">Document note</span>
-        </div>
-      )}
-
       {quote && (
         <blockquote class="htdr-card-quote" style={{ borderLeftColor: palette.hex }}>
           {quote}
@@ -432,7 +427,7 @@ export function SidebarLayer({
 
   return (
     <>
-      <StickyNoteToggle isResizing={isResizing} />
+      <StickyNoteToggle />
       <SideStripMinimap onJumpToAnnotation={onJumpToAnnotation} />
       <aside
         id="htdr-sidebar-drawer"
@@ -458,9 +453,23 @@ export function SidebarLayer({
         />
         <div class="htdr-sidebar-header">
           <div class="htdr-sidebar-title-row">
-            <span class="htdr-sidebar-title">
-              Annotations <span class="htdr-count-pill">{totalCount}</span>
-            </span>
+            <div class="htdr-sidebar-title-group">
+              <button
+                id="htdr-sidebar-collapse"
+                type="button"
+                class="htdr-icon-btn"
+                title="Collapse sidebar"
+                aria-label="Collapse sidebar"
+                onClick={() => {
+                  isSidebarOpen.value = false
+                }}
+              >
+                <ChevronRightIcon />
+              </button>
+              <span class="htdr-sidebar-title">
+                Annotations {totalCount > 0 && <span class="htdr-count-pill">{totalCount}</span>}
+              </span>
+            </div>
             <div class="htdr-sidebar-header-controls">
               {!readOnly && onCreateFreeNote && (
                 <button
@@ -482,30 +491,31 @@ export function SidebarLayer({
                 </button>
               )}
               {!readOnly && (
-                <a
-                  id="htdr-sidebar-settings"
-                  href="/settings"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="htdr-icon-btn"
-                  title="Open settings"
-                  aria-label="Open settings"
-                >
-                  <SettingsIcon size={15} />
-                </a>
+                <>
+                  <a
+                    id="htdr-sidebar-library"
+                    href="/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="htdr-icon-btn"
+                    title="Open Library"
+                    aria-label="Open Library"
+                  >
+                    <LibraryIcon size={15} />
+                  </a>
+                  <a
+                    id="htdr-sidebar-settings"
+                    href="/settings"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="htdr-icon-btn"
+                    title="Open Settings"
+                    aria-label="Open Settings"
+                  >
+                    <SettingsIcon size={15} />
+                  </a>
+                </>
               )}
-              <button
-                id="htdr-sidebar-collapse"
-                type="button"
-                class="htdr-icon-btn"
-                title="Collapse sidebar"
-                aria-label="Collapse sidebar"
-                onClick={() => {
-                  isSidebarOpen.value = false
-                }}
-              >
-                <ChevronRightIcon />
-              </button>
             </div>
           </div>
           <input
@@ -524,9 +534,6 @@ export function SidebarLayer({
         <div class="htdr-sidebar-list">
           {!readOnly && onCreateFreeNote && isComposingNote && (
             <div id="htdr-free-note-composer" class="htdr-sidebar-card htdr-sidebar-card-static">
-              <div class="htdr-card-badge-row">
-                <span class="htdr-card-badge">Document note</span>
-              </div>
               <textarea
                 ref={freeNoteInputRef}
                 id="htdr-free-note-input"
@@ -598,10 +605,9 @@ export interface OutlineSidebarLayerProps {
   onJumpToHeading: (headingId: string) => void
 }
 
-export function OutlineToggle({ isResizing = false }: { isResizing?: boolean }) {
+export function OutlineToggle() {
   const hasOutline = outlineTree.value.length > 0
   const open = isOutlineSidebarOpen.value
-  const width = outlineSidebarWidth.value
 
   if (!hasOutline) return null
 
@@ -609,12 +615,13 @@ export function OutlineToggle({ isResizing = false }: { isResizing?: boolean }) 
     <button
       id="htdr-outline-toggle"
       type="button"
-      class={`htdr-sticky-toggle htdr-outline-toggle ${open ? "open" : ""} ${isResizing ? "resizing" : ""}`}
-      style={open ? { left: `min(${width + 4}px, calc(92vw + 4px))` } : undefined}
-      title={open ? "Collapse outline sidebar" : "Open outline sidebar"}
-      aria-label="Toggle outline sidebar"
+      class={`htdr-sticky-toggle htdr-outline-toggle ${open ? "open" : ""}`}
+      title="Open outline sidebar"
+      aria-label="Open outline sidebar"
       aria-expanded={open}
       aria-controls="htdr-outline-drawer"
+      aria-hidden={open}
+      tabIndex={open ? -1 : 0}
       onClick={() => {
         setOutlineSidebarOpen(!isOutlineSidebarOpen.value)
       }}
@@ -722,7 +729,7 @@ export function OutlineSidebarLayer({ onJumpToHeading }: OutlineSidebarLayerProp
 
   return (
     <>
-      <OutlineToggle isResizing={isResizing} />
+      <OutlineToggle />
       <aside
         id="htdr-outline-drawer"
         class={`htdr-sidebar-drawer htdr-outline-drawer ${open ? "open" : ""} ${isResizing ? "resizing" : ""}`}
