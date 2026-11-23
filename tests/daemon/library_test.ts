@@ -47,10 +47,19 @@ test("library scans metadata and notes, tolerates bad files, and rescans externa
         },
         annotations: [
           {
+            created: "2025-01-03T00:00:00.000Z",
+            modified: "2025-01-05T12:00:00.000Z",
             body: [
               { purpose: "highlighting", value: "yellow" },
               { purpose: "commenting", value: "A searchable thought" },
             ],
+          },
+          {
+            target: {
+              created: "2025-01-04T00:00:00.000Z",
+              updated: "2025-01-06T09:00:00.000Z",
+            },
+            body: [{ purpose: "highlighting", value: "green" }],
           },
         ],
       }),
@@ -74,10 +83,11 @@ test("library scans metadata and notes, tolerates bad files, and rescans externa
         .status,
     ).toBe(403)
     let result = await snapshot()
-    expect(result.stats).toMatchObject({ totalPapers: 2, annotatedPapers: 1, totalAnnotations: 1 })
+    expect(result.stats).toMatchObject({ totalPapers: 2, annotatedPapers: 1, totalAnnotations: 2 })
     expect(result.items.find((i) => i.id === "paper")).toMatchObject({
       title: "Quantum <script>",
       capturedAt: "2025-01-02T00:00:00.000Z",
+      lastAnnotatedAt: "2025-01-06T09:00:00.000Z",
       noteText: "A searchable thought",
       authors: ["Ada"],
     })
@@ -88,19 +98,28 @@ test("library scans metadata and notes, tolerates bad files, and rescans externa
     const response = await app.request("/api/annotations/paper", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify([{ body: { purpose: "commenting", value: "New note" } }, {}]),
+      body: JSON.stringify([
+        {
+          modified: "2025-02-10T08:30:00.000Z",
+          body: { purpose: "commenting", value: "New note" },
+        },
+        {},
+      ]),
     })
     expect(response.status).toBe(200)
     result = await snapshot()
     expect(result.items.find((i) => i.id === "paper")).toMatchObject({
       annotationCount: 2,
+      lastAnnotatedAt: "2025-02-10T08:30:00.000Z",
       noteText: "New note",
     })
     expect((await app.request("/api/annotations/paper", { method: "DELETE" })).status).toBe(200)
-    expect((await snapshot()).items.find((i) => i.id === "paper")).toMatchObject({
+    const clearedPaper = (await snapshot()).items.find((i) => i.id === "paper")
+    expect(clearedPaper).toMatchObject({
       annotationCount: 0,
       noteText: "",
     })
+    expect(clearedPaper?.lastAnnotatedAt).toBeUndefined()
     await rename(paper, join(dir, "documents", ".trash_paper"))
     expect((await snapshot()).stats.totalPapers).toBe(2)
     expect((await app.request("/api/library/rescan", { method: "POST" })).status).toBe(200)

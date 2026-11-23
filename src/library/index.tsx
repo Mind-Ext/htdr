@@ -1,34 +1,19 @@
 import { render } from "preact"
 import { useEffect, useRef, useState } from "preact/hooks"
+import { formatDate } from "../shared/date.ts"
 import { filterLibrary, type LibraryItemSummary, type LibrarySnapshot } from "../shared/library.ts"
 import { connectSettings } from "../shared/settings_client.ts"
-import { A11Y_BASELINE_CSS, DESIGN_TOKENS_CSS, applyThemeToElement } from "../ui/tokens.ts"
-import { Badge, Button, SearchInput } from "../ui/primitives.tsx"
+import { applyThemeToElement } from "../ui/tokens.ts"
+import { Button, SearchInput } from "../ui/primitives.tsx"
 import {
   BookOpenIcon,
-  CopyIcon,
+  BookOpenTextIcon,
   FolderOpenIcon,
-  HtdrLogoIcon,
-  NotebookIcon,
+  LibraryIcon,
   RefreshCwIcon,
   SettingsIcon,
 } from "../ui/icons.tsx"
-
-const CSS = `${DESIGN_TOKENS_CSS}\n${A11Y_BASELINE_CSS}
-body { margin:0; background:var(--htdr-bg-canvas); color:var(--htdr-text-primary); font:13px/1.5 system-ui,sans-serif; }
-a { color:var(--htdr-link); } header { border-bottom:1px solid var(--htdr-border); background:var(--htdr-bg-surface); }
-.topbar, main { max-width:1040px; margin:auto; padding:18px 28px; } .topbar, .heading, .tools, .actions, .counts { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
-.topbar { justify-content:space-between; padding-block:12px; } .brand { display:flex; align-items:center; gap:8px; font-size:18px; font-weight:700; text-decoration:none; color:var(--htdr-text-primary); }
-nav { display:flex; gap:16px; } main { padding-top:36px; } h1 { font-size:26px; margin:0; letter-spacing:-.6px; } h2 { font-size:15px; margin:0 0 5px; line-height:1.5; }
-p { margin:5px 0 16px; color:var(--htdr-text-muted); } .heading { justify-content:space-between; margin-bottom:22px; }
-.tools { flex-wrap:nowrap; margin-bottom:16px; } .tools input { flex:1; min-width:0; padding:10px 12px; } select { padding:9px; background:var(--htdr-bg-surface); color:var(--htdr-text-primary); border:1px solid var(--htdr-border); border-radius:4px; font:inherit; max-width:100%; }
-.counts { justify-content:space-between; color:var(--htdr-text-muted); margin-bottom:10px; font-size:12px; }
-ul { list-style:none; padding:0; margin:0; border:1px solid var(--htdr-border); border-radius:7px; overflow:hidden; }
-.paper { background:var(--htdr-bg-surface); padding:18px 20px; border-bottom:1px solid var(--htdr-border); } .paper:last-child { border-bottom:0; } h2 a { color:var(--htdr-text-primary); text-decoration:none; } h2 a:hover { text-decoration:underline; }
-.meta { color:var(--htdr-text-muted); overflow-wrap:anywhere; margin-bottom:10px; } .authors { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; } .paper-footer { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; } .activity { display:flex; align-items:center; gap:10px; color:var(--htdr-text-dim); font-size:12px; }
-.actions { gap:5px; } .empty { text-align:center; padding:60px 20px; background:var(--htdr-bg-surface); border:1px dashed var(--htdr-border); border-radius:7px; } .empty h2 { font-size:18px; } .notice { margin:12px 0; padding:12px; background:var(--htdr-bg-subtle); border:1px solid var(--htdr-border); border-radius:5px; overflow-wrap:anywhere; } [role=alert] { color:var(--htdr-status-danger); } .status { min-height:24px; color:var(--htdr-text-muted); }
-@media(max-width:600px) { .topbar, main { padding:16px; } main { padding-top:24px; } .tools { flex-wrap:wrap; } .tools input { flex-basis:100%; } .paper { padding:14px; } .actions { flex-wrap:wrap; } }
-`
+import { LIBRARY_CSS } from "./styles.ts"
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, options)
@@ -36,22 +21,34 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
   if (!response.ok) throw new Error(result.error || "Library request failed. Try again.")
   return result
 }
-function source(item: LibraryItemSummary): string {
+function sourceHost(item: LibraryItemSummary): string | undefined {
+  if (!item.sourceUrl) return undefined
   try {
-    return item.sourceUrl ? new URL(item.sourceUrl).hostname.replace(/^www\./, "") : "Local paper"
+    return new URL(item.sourceUrl).hostname.replace(/^www\./, "") || undefined
   } catch {
-    return "Local paper"
+    return undefined
   }
 }
-function savedDate(iso: string): string {
-  const days = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 86400000))
+function safeExternalUrl(url?: string): string | undefined {
+  if (!url) return undefined
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : undefined
+  } catch {
+    return undefined
+  }
+}
+function formatRelativeDate(prefix: string, iso: string): string {
+  const parsed = Date.parse(iso)
+  if (!Number.isFinite(parsed)) return prefix
+  const days = Math.max(0, Math.floor((Date.now() - parsed) / 86400000))
   return days === 0
-    ? "Saved today"
+    ? `${prefix} today`
     : days === 1
-      ? "Saved yesterday"
-      : days < 30
-        ? `Saved ${days} days ago`
-        : `Saved ${new Date(iso).toLocaleDateString()}`
+      ? `${prefix} yesterday`
+      : days <= 7
+        ? `${prefix} ${days} days ago`
+        : `${prefix} ${new Date(parsed).toLocaleDateString()}`
 }
 export function LibraryApp() {
   const [snapshot, setSnapshot] = useState<LibrarySnapshot | null>(null)
@@ -116,22 +113,14 @@ export function LibraryApp() {
       document.removeEventListener("keydown", shortcut)
     }
   }, [])
-  async function action(item: LibraryItemSummary, kind: "copy" | "open") {
+  async function reveal(item: LibraryItemSummary) {
     acting.current = true
     setBusy(true)
     setError("")
     setStatus("")
     try {
-      const path = `/api/library/${encodeURIComponent(item.id)}`
-      if (kind === "copy") {
-        await navigator.clipboard.writeText(
-          new URL(`/read/${encodeURIComponent(item.id)}/`, window.location.origin).href,
-        )
-        setStatus(`Copied link to “${item.title}”.`)
-      } else if (kind === "open") {
-        await request(`${path}/open`, { method: "POST" })
-        setStatus(`Opened folder for “${item.title}”.`)
-      }
+      await request(`/api/library/${encodeURIComponent(item.id)}/open`, { method: "POST" })
+      setStatus(`Opened folder for “${item.title}”.`)
     } catch (error) {
       setError(error instanceof Error ? error.message : String(error))
     } finally {
@@ -139,39 +128,36 @@ export function LibraryApp() {
       setBusy(false)
     }
   }
-  const items = filterLibrary(snapshot?.items ?? [], query).sort((a, b) =>
-    sort === "title"
-      ? a.title.localeCompare(b.title)
-      : sort === "notes"
-        ? b.annotationCount - a.annotationCount || a.title.localeCompare(b.title)
-        : (sort === "oldest" ? 1 : -1) * a.capturedAt.localeCompare(b.capturedAt) ||
-          a.id.localeCompare(b.id),
-  )
+  const items = filterLibrary(snapshot?.items ?? [], query).sort((a, b) => {
+    if (sort === "title") return a.title.localeCompare(b.title) || a.id.localeCompare(b.id)
+    if (sort === "notes") {
+      return (
+        b.annotationCount - a.annotationCount ||
+        b.capturedAt.localeCompare(a.capturedAt) ||
+        a.id.localeCompare(b.id)
+      )
+    }
+    if (sort === "annotated") {
+      if (a.lastAnnotatedAt && b.lastAnnotatedAt) {
+        return b.lastAnnotatedAt.localeCompare(a.lastAnnotatedAt) || a.id.localeCompare(b.id)
+      }
+      if (a.lastAnnotatedAt) return -1
+      if (b.lastAnnotatedAt) return 1
+      return b.capturedAt.localeCompare(a.capturedAt) || a.id.localeCompare(b.id)
+    }
+    return (
+      (sort === "oldest" ? 1 : -1) * a.capturedAt.localeCompare(b.capturedAt) ||
+      a.id.localeCompare(b.id)
+    )
+  })
   return (
-    <>
-      <header>
-        <div class="topbar">
-          <a class="brand" href="/">
-            <HtdrLogoIcon />
-            htdr
-          </a>
-          <nav aria-label="Main navigation">
-            <a href="/" aria-current="page">
-              Library
-            </a>
-            <a href="/settings">
-              <SettingsIcon /> Settings
-            </a>
-            <a href="/init">Setup</a>
-          </nav>
-        </div>
-      </header>
-      <main>
-        <div class="heading">
-          <div>
-            <h1>Your library</h1>
-            <p>Saved papers, ready to read. Use Reveal to manage files, then Rescan to refresh.</p>
-          </div>
+    <main>
+      <div class="heading">
+        <h1>
+          <LibraryIcon size={21} />
+          Library
+        </h1>
+        <div class="heading-actions">
           <Button
             disabled={busy}
             onClick={() => {
@@ -181,59 +167,82 @@ export function LibraryApp() {
             <RefreshCwIcon />
             {busy ? "Working…" : "Rescan"}
           </Button>
+          <a class="htdr-btn htdr-btn-secondary" href="/settings">
+            <SettingsIcon />
+            Settings
+          </a>
         </div>
-        <div class="tools">
-          <SearchInput
-            id="library-search"
-            label="Search papers and notes"
-            placeholder="Search titles, authors, identifiers, dates, or notes…"
-            value={query}
-            onInput={(e) => setQuery(e.currentTarget.value)}
-          />
-          <label>
-            Sort{" "}
-            <select
-              aria-label="Sort papers"
-              value={sort}
-              onChange={(e) => setSort(e.currentTarget.value)}
-            >
-              <option value="newest">Newest saved</option>
-              <option value="oldest">Oldest saved</option>
-              <option value="title">Title A–Z</option>
-              <option value="notes">Most annotated</option>
-            </select>
-          </label>
+      </div>
+      <div class="tools">
+        <SearchInput
+          id="library-search"
+          label="Search papers and notes"
+          placeholder="Search titles, authors, identifiers, dates, or notes…"
+          value={query}
+          onInput={(e) => setQuery(e.currentTarget.value)}
+        />
+        <label>
+          Sort{" "}
+          <select
+            aria-label="Sort papers"
+            value={sort}
+            onChange={(e) => setSort(e.currentTarget.value)}
+          >
+            <option value="newest">Newest saved</option>
+            <option value="oldest">Oldest saved</option>
+            <option value="annotated">Recently annotated</option>
+            <option value="notes">Most annotated</option>
+            <option value="title">Title A–Z</option>
+          </select>
+        </label>
+      </div>
+      <div class="counts" role="status">
+        <span class="counts-summary">
+          {snapshot ? (
+            query.trim() ? (
+              `Showing ${items.length} of ${snapshot.stats.totalPapers} papers`
+            ) : (
+              <>
+                <span>{snapshot.stats.totalPapers} papers</span>
+                <span class="meta-sep" aria-hidden="true">
+                  ·
+                </span>
+                <span>{snapshot.stats.annotatedPapers} annotated</span>
+                <span class="meta-sep" aria-hidden="true">
+                  ·
+                </span>
+                <span>{snapshot.stats.totalAnnotations} annotations</span>
+              </>
+            )
+          ) : (
+            ""
+          )}
+        </span>
+        <span>Press / to search</span>
+      </div>
+      {error && (
+        <div class="notice" role="alert">
+          {error}{" "}
+          <Button
+            disabled={busy}
+            onClick={() => {
+              void load()
+            }}
+          >
+            Retry
+          </Button>
         </div>
-        <div class="counts" role="status">
-          {snapshot
-            ? query.trim()
-              ? `Showing ${items.length} of ${snapshot.stats.totalPapers} papers`
-              : `${snapshot.stats.totalPapers} papers · ${snapshot.stats.annotatedPapers} annotated · ${snapshot.stats.totalAnnotations} annotations`
-            : "Loading library…"}
-          <span>Press / to search</span>
+      )}
+      {snapshot?.warnings.map((warning) => (
+        <div class="notice" key={warning}>
+          {warning}
         </div>
-        {error && (
-          <div class="notice" role="alert">
-            {error}{" "}
-            <Button
-              disabled={busy}
-              onClick={() => {
-                void load()
-              }}
-            >
-              Retry
-            </Button>
-          </div>
-        )}
-        {snapshot?.warnings.map((warning) => (
-          <div class="notice" key={warning}>
-            {warning}
-          </div>
-        ))}
-        <div class="status" role="status">
-          {status}
-        </div>
-        {snapshot && items.length === 0 ? (
+      ))}
+      <div class="status" role="status">
+        {status}
+      </div>
+      {snapshot &&
+        (items.length === 0 ? (
           <div class="empty">
             <BookOpenIcon size={28} />
             <h2>
@@ -254,79 +263,125 @@ export function LibraryApp() {
           </div>
         ) : (
           <ul aria-label="Saved papers">
-            {items.map((item) => (
-              <li class="paper" key={item.id}>
-                <h2>
-                  <a href={`/read/${encodeURIComponent(item.id)}/`}>{item.title}</a>
-                </h2>
-                <div class="meta">
-                  {item.authors?.length ? (
-                    <span class="authors" title={item.authors.join(", ")}>
-                      {item.authors.join(", ")}
-                    </span>
-                  ) : null}
-                  {[
-                    item.date,
-                    source(item),
-                    item.arxivId ? `arXiv ${item.arxivId}` : undefined,
-                    item.doi,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </div>
-                <div class="paper-footer">
-                  <div class="activity">
-                    <Badge>
-                      <NotebookIcon />
-                      {item.annotationCount} annotations
-                    </Badge>
-                    <time
-                      dateTime={item.capturedAt}
-                      title={new Date(item.capturedAt).toLocaleString()}
-                    >
-                      {savedDate(item.capturedAt)}
-                    </time>
+            {items.map((item) => {
+              const originalUrl = safeExternalUrl(item.sourceUrl)
+              const host = originalUrl ? sourceHost(item) : undefined
+              const isArxivHost = host === "arxiv.org" || Boolean(host?.endsWith(".arxiv.org"))
+              const formattedDate = formatDate(item.date)
+              const hostLink =
+                originalUrl && host ? (
+                  <a
+                    href={originalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Open original"
+                    aria-label={`Open original for ${item.title} (${host})`}
+                  >
+                    {host}
+                  </a>
+                ) : undefined
+              const textMetaParts = [
+                item.arxivId ? (isArxivHost ? item.arxivId : `arXiv ${item.arxivId}`) : undefined,
+                item.doi,
+                formattedDate || undefined,
+              ].filter((part): part is string => Boolean(part))
+              return (
+                <li class="paper" key={item.id}>
+                  <h2>
+                    <a href={`/read/${encodeURIComponent(item.id)}/`}>{item.title}</a>
+                  </h2>
+                  {(item.authors?.length || hostLink || textMetaParts.length > 0) && (
+                    <div class="meta">
+                      {item.authors?.length ? (
+                        <span class="authors" title={item.authors.join(", ")}>
+                          {item.authors.join(", ")}
+                        </span>
+                      ) : null}
+                      {(hostLink || textMetaParts.length > 0) && (
+                        <div class="meta-details">
+                          {hostLink}
+                          {textMetaParts.flatMap((part, index) =>
+                            index > 0
+                              ? [
+                                  <span key={`sep-${index}`} class="meta-sep" aria-hidden="true">
+                                    ·
+                                  </span>,
+                                  part,
+                                ]
+                              : [part],
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  <div class="paper-footer">
+                    <div class="activity">
+                      <time
+                        dateTime={item.capturedAt}
+                        title={new Date(item.capturedAt).toLocaleString()}
+                      >
+                        {formatRelativeDate("Saved", item.capturedAt)}
+                      </time>
+                      {item.annotationCount > 0 && (
+                        <>
+                          <span class="meta-sep" aria-hidden="true">
+                            ·
+                          </span>
+                          <span>
+                            {item.annotationCount === 1
+                              ? "1 annotation"
+                              : `${item.annotationCount} annotations`}
+                          </span>
+                        </>
+                      )}
+                      {sort === "annotated" && item.lastAnnotatedAt && (
+                        <>
+                          <span class="meta-sep" aria-hidden="true">
+                            ·
+                          </span>
+                          <time
+                            dateTime={item.lastAnnotatedAt}
+                            title={new Date(item.lastAnnotatedAt).toLocaleString()}
+                          >
+                            {formatRelativeDate("Annotated", item.lastAnnotatedAt)}
+                          </time>
+                        </>
+                      )}
+                    </div>
+                    <div class="actions">
+                      <a
+                        class="htdr-btn htdr-btn-secondary"
+                        href={`/read/${encodeURIComponent(item.id)}/`}
+                      >
+                        <BookOpenTextIcon />
+                        Read
+                      </a>
+                      <Button
+                        disabled={busy}
+                        aria-label={`Reveal ${item.title}`}
+                        onClick={() => {
+                          void reveal(item)
+                        }}
+                      >
+                        <FolderOpenIcon />
+                        Reveal
+                      </Button>
+                    </div>
                   </div>
-                  <div class="actions">
-                    <a
-                      class="htdr-btn htdr-btn-primary"
-                      href={`/read/${encodeURIComponent(item.id)}/`}
-                    >
-                      <BookOpenIcon />
-                      Read
-                    </a>
-                    <Button
-                      disabled={busy}
-                      aria-label={`Copy link to ${item.title}`}
-                      onClick={() => {
-                        void action(item, "copy")
-                      }}
-                    >
-                      <CopyIcon />
-                      Copy link
-                    </Button>
-                    <Button
-                      disabled={busy}
-                      aria-label={`Reveal ${item.title}`}
-                      onClick={() => {
-                        void action(item, "open")
-                      }}
-                    >
-                      <FolderOpenIcon />
-                      Reveal
-                    </Button>
-                  </div>
-                </div>
-              </li>
-            ))}
+                </li>
+              )
+            })}
           </ul>
-        )}
-      </main>
-    </>
+        ))}
+    </main>
   )
 }
-const style = document.createElement("style")
-style.textContent = CSS
-document.head.append(style)
+
+if (!document.getElementById("library-styles")) {
+  const style = document.createElement("style")
+  style.id = "library-styles"
+  style.textContent = LIBRARY_CSS
+  document.head.append(style)
+}
 const root = document.getElementById("library-root")
 if (root) render(<LibraryApp />, root)

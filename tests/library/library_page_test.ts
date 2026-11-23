@@ -11,7 +11,9 @@ const snapshot: LibrarySnapshot = {
       id: "alpha",
       title: "Alpha paper",
       authors: ["Ada"],
+      sourceUrl: "https://example.org/alpha",
       capturedAt: "2025-01-01T00:00:00Z",
+      lastAnnotatedAt: "2026-02-01T00:00:00Z",
       annotationCount: 1,
       noteText: "Quantum apples",
       diskSizeBytes: 0,
@@ -35,11 +37,13 @@ const snapshot: LibrarySnapshot = {
   },
   warnings: [],
 }
-async function mount() {
+async function mount(customSnapshot: LibrarySnapshot = snapshot) {
   root = document.createElement("div")
   document.body.append(root)
   render(h(LibraryApp, {}), root)
-  await vi.waitFor(() => expect(root.querySelectorAll("li")).toHaveLength(2))
+  await vi.waitFor(() =>
+    expect(root.querySelectorAll("li")).toHaveLength(customSnapshot.items.length),
+  )
 }
 afterEach(() => {
   if (root) {
@@ -48,7 +52,36 @@ afterEach(() => {
   }
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  vi.useRealTimers()
 })
+
+test("renders headerless Library heading with icon, Settings link, and no loading text", async () => {
+  let resolveFetch!: (res: Response) => void
+  const fetch = vi.fn(
+    () =>
+      new Promise<Response>((resolve) => {
+        resolveFetch = resolve
+      }),
+  )
+  vi.stubGlobal("fetch", fetch)
+  root = document.createElement("div")
+  document.body.append(root)
+  render(h(LibraryApp, {}), root)
+
+  expect(root.querySelector("header")).toBeNull()
+  expect(root.querySelector("ul")).toBeNull()
+  const h1 = root.querySelector("h1")!
+  expect(h1.textContent?.trim()).toBe("Library")
+  expect(h1.querySelector("svg")).not.toBeNull()
+  expect(root.textContent).not.toContain("Loading")
+  const settingsLink = root.querySelector<HTMLAnchorElement>('.heading-actions a[href="/settings"]')
+  expect(settingsLink?.textContent?.trim()).toBe("Settings")
+
+  await vi.waitFor(() => expect(resolveFetch).toBeTypeOf("function"))
+  resolveFetch(new Response(JSON.stringify(snapshot)))
+  await vi.waitFor(() => expect(root.querySelectorAll("li")).toHaveLength(2))
+})
+
 test("searches notes instantly, sorts papers, escapes titles, and focuses search with /", async () => {
   const fetch = vi.fn(async () => new Response(JSON.stringify(snapshot)))
   vi.stubGlobal("fetch", fetch)
@@ -70,15 +103,150 @@ test("searches notes instantly, sorts papers, escapes titles, and focuses search
   expect(root.textContent).toContain("Showing 1 of 2 papers")
   expect(fetch).toHaveBeenCalledTimes(1)
 })
-test("paper actions offer reveal and copy links without in-app deletion", async () => {
+
+test("paper actions offer BookOpenText Read and Reveal, with host link in metadata", async () => {
   const fetch = vi.fn(async () => new Response(JSON.stringify(snapshot)))
   vi.stubGlobal("fetch", fetch)
-  const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue()
   await mount()
-  expect(root.querySelector('[aria-label="Move Alpha paper to trash"]')).toBeNull()
-  expect(root.querySelector('[aria-label="Reveal Alpha paper"]')).not.toBeNull()
-  root.querySelector<HTMLButtonElement>('[aria-label="Copy link to Alpha paper"]')!.click()
-  await vi.waitFor(() =>
-    expect(copy).toHaveBeenCalledWith(new URL("/read/alpha/", window.location.origin).href),
+  const [betaItem, alphaItem] = Array.from(root.querySelectorAll("li"))
+  const readLink = alphaItem.querySelector<HTMLAnchorElement>('.actions a[href="/read/alpha/"]')!
+  expect(readLink.textContent?.trim()).toBe("Read")
+  expect(readLink.innerHTML).toContain("M16 12h2")
+  expect(alphaItem.querySelector(".actions")?.textContent).not.toContain("Open original")
+
+  const hostLink = alphaItem.querySelector<HTMLAnchorElement>(".meta a")!
+  expect(hostLink.textContent).toBe("example.org")
+  expect(hostLink.querySelector("svg")).toBeNull()
+  expect(hostLink.getAttribute("href")).toBe("https://example.org/alpha")
+  expect(hostLink.getAttribute("target")).toBe("_blank")
+  expect(hostLink.getAttribute("rel")).toBe("noopener noreferrer")
+
+  expect(betaItem.querySelector(".meta")).toBeNull()
+
+  render(null, root)
+  const extraSnapshot: LibrarySnapshot = {
+    ...snapshot,
+    items: [
+      {
+        ...snapshot.items[0],
+        id: "unsafe",
+        title: "Unsafe paper",
+        authors: undefined,
+        sourceUrl: "javascript:alert(1)",
+        arxivId: "2607.13639v1",
+      },
+      {
+        ...snapshot.items[0],
+        id: "arxiv",
+        title: "arXiv paper",
+        authors: undefined,
+        date: "2025/06/23",
+        sourceUrl: "https://arxiv.org/html/2607.13639v1",
+        arxivId: "2607.13639v1",
+      },
+    ],
+  }
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response(JSON.stringify(extraSnapshot))),
   )
+  render(h(LibraryApp, {}), root)
+  await vi.waitFor(() => expect(root.querySelectorAll("li")).toHaveLength(2))
+  const [arxivCard, unsafeCard] = Array.from(root.querySelectorAll("li"))
+  expect(unsafeCard.querySelector(".meta a")).toBeNull()
+  expect(unsafeCard.querySelector(".meta")?.textContent).toBe("arXiv 2607.13639v1")
+  expect(arxivCard.querySelector(".meta")?.textContent).toBe("arxiv.org2607.13639v1·2025-06-23")
+  expect(arxivCard.querySelectorAll(".meta .meta-sep")).toHaveLength(1)
+  vi.stubGlobal("fetch", fetch)
+  render(null, root)
+  render(h(LibraryApp, {}), root)
+  await vi.waitFor(() => expect(root.querySelectorAll("li")).toHaveLength(2))
+
+  expect(root.querySelector('[aria-label="Move Alpha paper to trash"]')).toBeNull()
+  const revealBtn = root.querySelector<HTMLButtonElement>('[aria-label="Reveal Alpha paper"]')!
+  expect(revealBtn).not.toBeNull()
+  revealBtn.click()
+  await vi.waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith("/api/library/alpha/open", { method: "POST" }),
+  )
+})
+
+test("formats relative dates up to 7 days and shows annotated date only when sorted by recently annotated", async () => {
+  const now = new Date("2026-03-15T12:00:00Z").getTime()
+  vi.spyOn(Date, "now").mockReturnValue(now)
+  const datedSnapshot: LibrarySnapshot = {
+    items: [
+      {
+        id: "newer",
+        title: "Newer saved paper",
+        capturedAt: "2026-03-14T12:00:00Z",
+        lastAnnotatedAt: "2026-03-12T12:00:00Z",
+        annotationCount: 1,
+        noteText: "",
+        diskSizeBytes: 0,
+      },
+      {
+        id: "seven",
+        title: "Seven days paper",
+        capturedAt: "2026-03-08T12:00:00Z",
+        lastAnnotatedAt: "2026-03-14T12:00:00Z",
+        annotationCount: 2,
+        noteText: "",
+        diskSizeBytes: 0,
+      },
+      {
+        id: "eight",
+        title: "Eight days paper",
+        capturedAt: "2026-03-07T12:00:00Z",
+        annotationCount: 0,
+        noteText: "",
+        diskSizeBytes: 0,
+      },
+    ],
+    stats: {
+      totalPapers: 3,
+      annotatedPapers: 2,
+      totalAnnotations: 3,
+      totalStorageBytes: 0,
+      casStorageBytes: 0,
+      estimatedSpaceSavedBytes: 0,
+    },
+    warnings: [],
+  }
+  const fetch = vi.fn(async () => new Response(JSON.stringify(datedSnapshot)))
+  vi.stubGlobal("fetch", fetch)
+  await mount(datedSnapshot)
+
+  const cards = Array.from(root.querySelectorAll("li"))
+  expect(cards.map((c) => c.querySelector("h2")?.textContent)).toEqual([
+    "Newer saved paper",
+    "Seven days paper",
+    "Eight days paper",
+  ])
+  expect(cards[0].querySelector(".activity")?.textContent).toContain("Saved yesterday·1 annotation")
+  expect(cards[1].querySelector(".activity")?.textContent).toContain(
+    "Saved 7 days ago·2 annotations",
+  )
+  expect(cards[1].querySelector(".htdr-badge")).toBeNull()
+  expect(cards[1].textContent).not.toContain("Annotated")
+  expect(cards[2].textContent).toContain(
+    `Saved ${new Date("2026-03-07T12:00:00Z").toLocaleDateString()}`,
+  )
+  expect(cards[2].textContent).not.toContain("0 annotations")
+  expect(cards[2].textContent).not.toContain("8 days ago")
+
+  const sort = root.querySelector<HTMLSelectElement>("select")!
+  sort.value = "annotated"
+  sort.dispatchEvent(new Event("change", { bubbles: true }))
+  await vi.waitFor(() => expect(root.querySelector("li h2")?.textContent).toBe("Seven days paper"))
+  const sortedCards = Array.from(root.querySelectorAll("li"))
+  expect(sortedCards.map((c) => c.querySelector("h2")?.textContent)).toEqual([
+    "Seven days paper",
+    "Newer saved paper",
+    "Eight days paper",
+  ])
+  expect(sortedCards[0].textContent).toContain("Saved 7 days ago")
+  expect(sortedCards[0].textContent).toContain("Annotated yesterday")
+  expect(sortedCards[1].textContent).toContain("Annotated 3 days ago")
+  expect(sortedCards[2].textContent).not.toContain("Annotated")
 })

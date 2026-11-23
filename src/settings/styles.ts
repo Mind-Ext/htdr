@@ -45,7 +45,17 @@ p {
   color: var(--htdr-text-muted);
 }
 .heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
   margin-bottom: 22px;
+}
+.heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .heading p {
   margin-bottom: 0;

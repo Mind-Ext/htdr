@@ -41,6 +41,26 @@ function notes(annotations: W3CAnnotation[]): string {
     })
     .join("\n")
 }
+function lastAnnotated(annotations: W3CAnnotation[]): string | undefined {
+  let latestMs = -Infinity
+  for (const annotation of annotations) {
+    if (!annotation || typeof annotation !== "object") continue
+    const targets = Array.isArray(annotation.target) ? annotation.target : [annotation.target]
+    const candidates: unknown[] = [annotation.modified, annotation.created]
+    for (const target of targets) {
+      if (target && typeof target === "object") {
+        const record = target as Record<string, unknown>
+        candidates.push(record.updated, record.created)
+      }
+    }
+    for (const candidate of candidates) {
+      if (typeof candidate !== "string") continue
+      const ms = Date.parse(candidate)
+      if (Number.isFinite(ms) && ms > latestMs) latestMs = ms
+    }
+  }
+  return Number.isFinite(latestMs) ? new Date(latestMs).toISOString() : undefined
+}
 
 /** Filesystem remains authoritative. Work is serialized so a scan cannot overwrite a newer save. */
 export class LibraryIndex {
@@ -123,6 +143,7 @@ export class LibraryIndex {
           captured && Number.isFinite(Date.parse(captured))
             ? new Date(captured).toISOString()
             : info.mtime.toISOString(),
+        lastAnnotatedAt: lastAnnotated(annotations),
         annotationCount: annotations.length,
         noteText: notes(annotations),
         diskSizeBytes: sum(files),
@@ -182,6 +203,7 @@ export class LibraryIndex {
       this.warnings.delete(id)
       entry.summary = {
         ...entry.summary,
+        lastAnnotatedAt: lastAnnotated(annotations),
         annotationCount: annotations.length,
         noteText: notes(annotations),
         diskSizeBytes: sum(entry.files),

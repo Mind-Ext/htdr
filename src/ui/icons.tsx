@@ -605,6 +605,8 @@ export {
   EXTERNAL_LINK_ICON_SVG,
   CHECK_ICON_SVG,
   SWEEP_ICON_SVG,
+  LIBRARY_HEADING_ICON_SVG,
+  SETTINGS_HEADING_ICON_SVG,
 } from "./icons.ts"
 
 import { HTDR_FAVICON_COLORS, type HtdrPageFaviconVariant } from "./icons.ts"

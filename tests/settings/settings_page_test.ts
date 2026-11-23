@@ -152,11 +152,21 @@ test("Media archival card updates maxVideoSizeMb and maxAudioSizeMb", async () =
   expect(savedSettings?.maxAudioSizeMb).toBe(10)
 })
 
-test("settings layout includes Reader, Library, Ingestion sections and nav, without topbar header or file card", async () => {
+test("settings layout includes Reader, Library, Ingestion sections, Library link, and no loading text", async () => {
+  root = document.createElement("div")
+  document.body.append(root)
+  render(h(SettingsApp, {}), root)
+  await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toContain("Settings"))
+  expect(root.textContent).not.toContain("Loading")
+  expect(root.querySelector('.heading-actions a[href="/"]')?.textContent?.trim()).toBe("Library")
+  render(null, root)
+  root.remove()
+
   await mount()
   expect(root.querySelector("header")).toBeNull()
   expect(root.querySelector(".heading")).not.toBeNull()
   expect(root.querySelector("h1")?.textContent).toContain("Settings")
+  expect(root.querySelector('.heading-actions a[href="/"]')?.textContent?.trim()).toBe("Library")
   expect(root.textContent).not.toContain("Edit in text editor")
   expect(root.querySelector("#file")).toBeNull()
 

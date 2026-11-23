@@ -7,6 +7,7 @@ export interface LibraryItemSummary {
   doi?: string
   sourceUrl?: string
   capturedAt: string
+  lastAnnotatedAt?: string
   annotationCount: number
   noteText: string
   diskSizeBytes: number

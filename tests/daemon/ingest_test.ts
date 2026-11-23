@@ -274,6 +274,38 @@ test("ingest service - re-ingestion preserves existing annotations", async () =>
   }
 })
 
+test("ingest normalizes slash-separated and ISO publication dates at save time", async () => {
+  const tmpDir = await mkdtemp(join(tmpdir(), "htdr-ingest-date-"))
+  try {
+    const service = new IngestionService({ archiveDir: tmpDir })
+    await service.ingest({
+      url: "https://arxiv.org/html/2506.19065v3",
+      html: "<html><head><title>Paper</title></head><body><p>Text</p></body></html>",
+      metadata: { title: "Paper", date: "2025/6/3" },
+      assetManifest: [],
+      jsonBlobs: [],
+    })
+    const slashData = await readHtdrDataFile(
+      join(tmpDir, "documents", "arxiv.org_html_2506.19065v3", "htdr-data.js"),
+    )
+    expect(slashData.metadata.date).toBe("2025-06-03")
+
+    await service.ingest({
+      url: "https://example.org/partial-date",
+      html: "<html><head><title>Paper 2</title></head><body><p>Text</p></body></html>",
+      metadata: { title: "Paper 2", date: "Nov 2023" },
+      assetManifest: [],
+      jsonBlobs: [],
+    })
+    const partialData = await readHtdrDataFile(
+      join(tmpDir, "documents", "example.org_partial-date", "htdr-data.js"),
+    )
+    expect(partialData.metadata.date).toBe("Nov 2023")
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true })
+  }
+})
+
 test("ingest service - cleanupStagingDirectories scavenges orphaned staging/trash dirs", async () => {
   const tmpDir = await mkdtemp(join(tmpdir(), "htdr-"))
   try {

@@ -373,7 +373,7 @@ test("server - serves titles and Open Color step-7 SVG favicons for /, /init, an
     expect(rootRes.status).toStrictEqual(200)
     const rootHtml = await rootRes.text()
     expect(rootHtml).toContain("<title>htdr: library</title>")
-    expect(decodeURIComponent(rootHtml)).toContain("#ae3ec9")
+    expect(rootHtml).toContain(encodeURIComponent("#ae3ec9"))
 
     // 2. Init page (/init) uses 'htdr: init' and oc-lime-7 (#74b816)
     const initRes = await app.request("http://localhost/init")

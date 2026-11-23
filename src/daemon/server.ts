@@ -1,3 +1,4 @@
+import { LIBRARY_CSS } from "../library/styles.ts"
 import { SETTINGS_CSS } from "../settings/styles.ts"
 import { LibraryIndex } from "./library.ts"
 import { createLibraryRouter } from "./routes/library.ts"
@@ -50,6 +51,8 @@ import {
   getHtdrLogoSvg,
   HTDR_FAVICON_COLORS,
   HTDR_PAGE_TITLES,
+  LIBRARY_HEADING_ICON_SVG,
+  SETTINGS_HEADING_ICON_SVG,
   type HtdrPageFaviconVariant,
 } from "../ui/icons.ts"
 
@@ -312,7 +315,7 @@ export function createApp(options?: {
   app.get("/settings", async (c) => {
     if (!(await isLibraryInitialized(archiveDir))) return c.redirect("/init")
     return c.html(
-      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>htdr: settings</title><link rel="icon" href="/favicon.svg?page=settings"><style id="settings-styles">${SETTINGS_CSS}</style></head><body><div id="settings-root"><main><div class="heading"><div><h1><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>Settings</h1><p role="status">Loading…</p></div></div></main></div><noscript>Enable JavaScript to use the settings page, or edit settings.json directly.</noscript><script src="/static/htdr-settings.js"></script></body></html>`,
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>htdr: settings</title><link rel="icon" href="/favicon.svg?page=settings"><style id="settings-styles">${SETTINGS_CSS}</style></head><body><div id="settings-root"><main><div class="heading"><div><h1>${SETTINGS_HEADING_ICON_SVG}Settings</h1></div></div></main></div><noscript>Enable JavaScript to use the settings page, or edit settings.json directly.</noscript><script src="/static/htdr-settings.js"></script></body></html>`,
     )
   })
 
@@ -490,7 +493,7 @@ export function createApp(options?: {
   app.get("/", async (c) => {
     if (!(await isLibraryInitialized(archiveDir))) return c.redirect("/init")
     return c.html(
-      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${HTDR_PAGE_TITLES.library}</title><link rel="icon" href="${getHtdrFaviconDataUrl("library")}"></head><body><div id="library-root"><p>Loading library…</p></div><noscript>Enable JavaScript to search your library.</noscript><script src="/static/htdr-library.js"></script></body></html>`,
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${HTDR_PAGE_TITLES.library}</title><link rel="icon" href="${getHtdrFaviconDataUrl("library")}"><style id="library-styles">${LIBRARY_CSS}</style></head><body><div id="library-root"><main><div class="heading"><h1>${LIBRARY_HEADING_ICON_SVG}Library</h1></div></main></div><noscript>Enable JavaScript to search your library.</noscript><script src="/static/htdr-library.js"></script></body></html>`,
     )
   })
 

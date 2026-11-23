@@ -328,8 +328,13 @@ test("setup redirects uninitialized settings pages and preserves invalid editor 
   const settingsHtml = await (await app.request("/settings")).text()
   expect(settingsHtml).toContain('<style id="settings-styles">')
   expect(settingsHtml).toContain('<div class="heading">')
-  expect(settingsHtml).toContain('<p role="status">Loading…</p>')
-  expect(settingsHtml).not.toContain("Loading settings")
+  expect(settingsHtml).toContain("Settings</h1>")
+  expect(settingsHtml).not.toContain("Loading")
+  const libraryHtml = await (await app.request("/")).text()
+  expect(libraryHtml).toContain('<style id="library-styles">')
+  expect(libraryHtml).toContain('<div class="heading">')
+  expect(libraryHtml).toContain("Library</h1>")
+  expect(libraryHtml).not.toContain("Loading")
   const broken = "{ unfinished editor draft"
   await writeFile(join(path, "settings.json"), broken)
   const themeResponse = await app.request("/api/init/theme", {

@@ -38,6 +38,7 @@ import {
   MAX_OTHER_ASSET_BYTES,
   MAX_STYLESHEET_BYTES,
 } from "../shared/settings.ts"
+import { formatDate } from "../shared/date.ts"
 import { readHtdrDataFile, serializeHtdrData } from "./storage.ts"
 import { extractCanonicalUrlFromHtml, extractDocumentMetadata } from "./metadata.ts"
 import { loadSettings } from "./settings.ts"
@@ -758,10 +759,19 @@ export class IngestionService {
         extractCanonicalUrlFromHtml(params.html) ||
         (typeof clientMeta?.canonicalUrl === "string" ? clientMeta.canonicalUrl : undefined)
 
+      const mergedMeta = {
+        ...autoMetadata,
+        ...clientMeta,
+      }
+      const normalizedDate =
+        typeof mergedMeta.date === "string" && mergedMeta.date.trim()
+          ? formatDate(mergedMeta.date)
+          : undefined
+
       const htdrData: HtdrData = {
         metadata: {
-          ...autoMetadata,
-          ...clientMeta,
+          ...mergedMeta,
+          date: normalizedDate || undefined,
           id: docId,
           canonicalUrl: resolvedCanonical || undefined,
           sourceUrl: params.url,

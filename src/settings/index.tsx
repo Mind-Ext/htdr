@@ -17,6 +17,7 @@ import {
   ChevronRightIcon,
   PlusIcon,
   GripHorizontalIcon,
+  LibraryIcon,
   RefreshCwIcon,
   SettingsIcon,
   TrashIcon,
@@ -278,7 +279,13 @@ export function SettingsApp() {
               <SettingsIcon size={21} />
               Settings
             </h1>
-            <p role="status">{error || status || "Loading…"}</p>
+            {(error || status) && <p role="status">{error || status}</p>}
+          </div>
+          <div class="heading-actions">
+            <a class="htdr-btn htdr-btn-secondary" href="/">
+              <LibraryIcon />
+              Library
+            </a>
           </div>
         </div>
         {error && (
@@ -339,6 +346,12 @@ export function SettingsApp() {
               Settings
             </h1>
             <p>Preferences save automatically. Apply script and pruning rule changes explicitly.</p>
+          </div>
+          <div class="heading-actions">
+            <a class="htdr-btn htdr-btn-secondary" href="/">
+              <LibraryIcon />
+              Library
+            </a>
           </div>
         </div>
         {snapshot.warning && (
