@@ -16,7 +16,6 @@ const snapshot: LibrarySnapshot = {
       lastAnnotatedAt: "2026-02-01T00:00:00Z",
       annotationCount: 1,
       noteText: "Quantum apples",
-      diskSizeBytes: 0,
     },
     {
       id: "beta",
@@ -24,16 +23,12 @@ const snapshot: LibrarySnapshot = {
       capturedAt: "2026-01-01T00:00:00Z",
       annotationCount: 0,
       noteText: "",
-      diskSizeBytes: 0,
     },
   ],
   stats: {
     totalPapers: 2,
     annotatedPapers: 1,
     totalAnnotations: 1,
-    totalStorageBytes: 0,
-    casStorageBytes: 0,
-    estimatedSpaceSavedBytes: 0,
   },
   warnings: [],
 }
@@ -74,6 +69,9 @@ test("renders headerless Library heading with icon, Settings link, and no loadin
   expect(h1.textContent?.trim()).toBe("Library")
   expect(h1.querySelector("svg")).not.toBeNull()
   expect(root.textContent).not.toContain("Loading")
+  const rescanBtn = root.querySelector<HTMLButtonElement>(".heading-actions button")!
+  expect(rescanBtn.textContent?.trim()).toBe("Rescan")
+  expect(rescanBtn.disabled).toBe(false)
   const settingsLink = root.querySelector<HTMLAnchorElement>('.heading-actions a[href="/settings"]')
   expect(settingsLink?.textContent?.trim()).toBe("Settings")
 
@@ -183,7 +181,6 @@ test("formats relative dates up to 7 days and shows annotated date only when sor
         lastAnnotatedAt: "2026-03-12T12:00:00Z",
         annotationCount: 1,
         noteText: "",
-        diskSizeBytes: 0,
       },
       {
         id: "seven",
@@ -192,7 +189,6 @@ test("formats relative dates up to 7 days and shows annotated date only when sor
         lastAnnotatedAt: "2026-03-14T12:00:00Z",
         annotationCount: 2,
         noteText: "",
-        diskSizeBytes: 0,
       },
       {
         id: "eight",
@@ -200,16 +196,12 @@ test("formats relative dates up to 7 days and shows annotated date only when sor
         capturedAt: "2026-03-07T12:00:00Z",
         annotationCount: 0,
         noteText: "",
-        diskSizeBytes: 0,
       },
     ],
     stats: {
       totalPapers: 3,
       annotatedPapers: 2,
       totalAnnotations: 3,
-      totalStorageBytes: 0,
-      casStorageBytes: 0,
-      estimatedSpaceSavedBytes: 0,
     },
     warnings: [],
   }
@@ -249,4 +241,64 @@ test("formats relative dates up to 7 days and shows annotated date only when sor
   expect(sortedCards[0].textContent).toContain("Annotated yesterday")
   expect(sortedCards[1].textContent).toContain("Annotated 3 days ago")
   expect(sortedCards[2].textContent).not.toContain("Annotated")
+})
+
+test("decouples Rescan Scanning state from Reveal buttons and silent focus refreshes", async () => {
+  let resolveFocus!: (res: Response) => void
+  let resolveRescan!: (res: Response) => void
+  let resolveReveal!: (res: Response) => void
+  let phase: "initial" | "focus" = "initial"
+  const fetch = vi.fn((url: string) => {
+    if (url === "/api/library/rescan") {
+      return new Promise<Response>((resolve) => {
+        resolveRescan = resolve
+      })
+    }
+    if (url === "/api/library/alpha/open") {
+      return new Promise<Response>((resolve) => {
+        resolveReveal = resolve
+      })
+    }
+    if (phase === "focus") {
+      return new Promise<Response>((resolve) => {
+        resolveFocus = resolve
+      })
+    }
+    return Promise.resolve(new Response(JSON.stringify(snapshot)))
+  })
+  vi.stubGlobal("fetch", fetch)
+  await mount()
+
+  const rescanBtn = root.querySelector<HTMLButtonElement>(".heading-actions button")!
+  const revealAlpha = root.querySelector<HTMLButtonElement>('[aria-label="Reveal Alpha paper"]')!
+  const revealBeta = root.querySelector<HTMLButtonElement>('[aria-label="Reveal Beta <script>"]')!
+
+  // 1. Focus refresh stays silent and keeps Rescan and Reveal enabled
+  phase = "focus"
+  window.dispatchEvent(new Event("focus"))
+  await vi.waitFor(() => expect(resolveFocus).toBeTypeOf("function"))
+  expect(rescanBtn.textContent?.trim()).toBe("Rescan")
+  expect(rescanBtn.disabled).toBe(false)
+  expect(revealAlpha.disabled).toBe(false)
+  resolveFocus(new Response(JSON.stringify(snapshot)))
+  await new Promise((resolve) => setTimeout(resolve, 0))
+
+  // 2. Manual rescan shows "Scanning" and disables Rescan, without disabling Reveal
+  rescanBtn.click()
+  await vi.waitFor(() => expect(rescanBtn.textContent?.trim()).toBe("Scanning"))
+  expect(rescanBtn.disabled).toBe(true)
+  expect(revealAlpha.disabled).toBe(false)
+  expect(revealBeta.disabled).toBe(false)
+  resolveRescan(new Response(JSON.stringify(snapshot)))
+  await vi.waitFor(() => expect(rescanBtn.textContent?.trim()).toBe("Rescan"))
+  expect(rescanBtn.disabled).toBe(false)
+
+  // 3. Reveal only disables its own button and leaves Rescan and other Reveals enabled
+  revealAlpha.click()
+  await vi.waitFor(() => expect(revealAlpha.disabled).toBe(true))
+  expect(revealBeta.disabled).toBe(false)
+  expect(rescanBtn.textContent?.trim()).toBe("Rescan")
+  expect(rescanBtn.disabled).toBe(false)
+  resolveReveal(new Response(JSON.stringify({ ok: true })))
+  await vi.waitFor(() => expect(revealAlpha.disabled).toBe(false))
 })

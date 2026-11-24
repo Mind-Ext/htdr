@@ -269,7 +269,7 @@ export function createApp(options?: {
       if (result.docId) refresh(index.updateAnnotations(result.docId))
     } else if (c.req.path === "/api/init" && c.req.method === "POST" && index === libraryIndex) {
       refresh(index.rescan())
-    } else if (c.req.path === "/api/prune" && c.req.method === "POST") refresh(index.refreshCas())
+    }
   })
 
   // 2. Health check

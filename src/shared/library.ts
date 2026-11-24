@@ -10,15 +10,11 @@ export interface LibraryItemSummary {
   lastAnnotatedAt?: string
   annotationCount: number
   noteText: string
-  diskSizeBytes: number
 }
 export interface LibraryStats {
   totalPapers: number
   annotatedPapers: number
   totalAnnotations: number
-  totalStorageBytes: number
-  casStorageBytes: number
-  estimatedSpaceSavedBytes: number
 }
 export interface LibrarySnapshot {
   items: LibraryItemSummary[]

@@ -34,6 +34,8 @@ test("library scans metadata and notes, tolerates bad files, and rescans externa
     await initializeLibrary(dir, { seedSample: false, saveGlobalPointer: false })
     const paper = join(dir, "documents", "paper")
     await mkdir(paper)
+    await mkdir(join(paper, "assets", "nested"), { recursive: true })
+    await symlink(join(paper, "missing-target"), join(paper, "assets", "broken-asset"))
     await writeFile(join(paper, "index.html"), "<title>Fallback title</title>")
     await writeFile(
       join(paper, "htdr-data.js"),
@@ -83,7 +85,7 @@ test("library scans metadata and notes, tolerates bad files, and rescans externa
         .status,
     ).toBe(403)
     let result = await snapshot()
-    expect(result.stats).toMatchObject({ totalPapers: 2, annotatedPapers: 1, totalAnnotations: 2 })
+    expect(result.stats).toEqual({ totalPapers: 2, annotatedPapers: 1, totalAnnotations: 2 })
     expect(result.items.find((i) => i.id === "paper")).toMatchObject({
       title: "Quantum <script>",
       capturedAt: "2025-01-02T00:00:00.000Z",

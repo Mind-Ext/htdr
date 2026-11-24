@@ -54,16 +54,21 @@ export function LibraryApp() {
   const [snapshot, setSnapshot] = useState<LibrarySnapshot | null>(null)
   const [query, setQuery] = useState("")
   const [sort, setSort] = useState("newest")
-  const [busy, setBusy] = useState(false)
+  const [rescanning, setRescanning] = useState(false)
+  const [retrying, setRetrying] = useState(false)
+  const [revealingIds, setRevealingIds] = useState<string[]>([])
   const [error, setError] = useState("")
   const [status, setStatus] = useState("")
   const generation = useRef(0)
   const loading = useRef(false)
-  const acting = useRef(false)
-  async function load(rescan = false) {
+  const acting = useRef(0)
+  async function load(mode: "initial" | "focus" | "rescan" | "retry" = "initial") {
+    const rescan = mode === "rescan"
+    const retry = mode === "retry"
     loading.current = true
     const current = ++generation.current
-    setBusy(true)
+    if (rescan) setRescanning(true)
+    if (retry) setRetrying(true)
     try {
       const next = await request<LibrarySnapshot>(
         rescan ? "/api/library/rescan" : "/api/library",
@@ -79,17 +84,18 @@ export function LibraryApp() {
     } finally {
       if (current === generation.current) {
         loading.current = false
-        setBusy(false)
+        setRescanning(false)
+        setRetrying(false)
       }
     }
   }
   useEffect(() => {
-    void load()
+    void load("initial")
     const cleanup = connectSettings((next) =>
       applyThemeToElement(document.documentElement, next.settings.theme),
     )
     const focus = () => {
-      if (!loading.current && !acting.current) void load()
+      if (!loading.current && acting.current === 0) void load("focus")
     }
     const shortcut = (event: KeyboardEvent) => {
       const target = event.target instanceof Element ? event.target : null
@@ -114,8 +120,8 @@ export function LibraryApp() {
     }
   }, [])
   async function reveal(item: LibraryItemSummary) {
-    acting.current = true
-    setBusy(true)
+    acting.current++
+    setRevealingIds((prev) => (prev.includes(item.id) ? prev : [...prev, item.id]))
     setError("")
     setStatus("")
     try {
@@ -124,8 +130,8 @@ export function LibraryApp() {
     } catch (error) {
       setError(error instanceof Error ? error.message : String(error))
     } finally {
-      acting.current = false
-      setBusy(false)
+      acting.current = Math.max(0, acting.current - 1)
+      setRevealingIds((prev) => prev.filter((id) => id !== item.id))
     }
   }
   const items = filterLibrary(snapshot?.items ?? [], query).sort((a, b) => {
@@ -159,13 +165,13 @@ export function LibraryApp() {
         </h1>
         <div class="heading-actions">
           <Button
-            disabled={busy}
+            disabled={rescanning}
             onClick={() => {
-              void load(true)
+              void load("rescan")
             }}
           >
             <RefreshCwIcon />
-            {busy ? "Working…" : "Rescan"}
+            {rescanning ? "Scanning" : "Rescan"}
           </Button>
           <a class="htdr-btn htdr-btn-secondary" href="/settings">
             <SettingsIcon />
@@ -224,9 +230,9 @@ export function LibraryApp() {
         <div class="notice" role="alert">
           {error}{" "}
           <Button
-            disabled={busy}
+            disabled={retrying || rescanning}
             onClick={() => {
-              void load()
+              void load("retry")
             }}
           >
             Retry
@@ -357,7 +363,7 @@ export function LibraryApp() {
                         Read
                       </a>
                       <Button
-                        disabled={busy}
+                        disabled={revealingIds.includes(item.id)}
                         aria-label={`Reveal ${item.title}`}
                         onClick={() => {
                           void reveal(item)
