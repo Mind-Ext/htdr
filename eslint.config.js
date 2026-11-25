@@ -7,6 +7,8 @@ export default tseslint.config(
     ignores: [
       "dist/**",
       "node_modules/**",
+      "desktop/target/**",
+      "desktop/dist-packages/**",
       "eslint.config.js",
       "vitest.config.ts",
     ],

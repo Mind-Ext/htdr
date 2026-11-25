@@ -1,5 +1,7 @@
 dist/
 node_modules/
+desktop/target/
+desktop/dist-packages/
 src/reader/htdr-annotator.js
 pnpm-lock.yaml
 

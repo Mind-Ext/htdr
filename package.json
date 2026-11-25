@@ -5,7 +5,7 @@
   "type": "module",
   "private": true,
   "engines": {
-    "node": ">=24"
+    "node": ">=26"
   },
   "bin": {
     "htdr": "./dist/daemon.mjs"
@@ -24,7 +24,14 @@
     "build:daemon": "node scripts/build_daemon.ts",
     "build": "pnpm build:connector && pnpm build:extension && pnpm build:reader && pnpm build:settings && pnpm build:library && pnpm build:daemon",
     "build:settings": "node scripts/build_settings.ts",
-    "build:library": "node scripts/build_library.ts"
+    "build:library": "node scripts/build_library.ts",
+    "desktop:icons": "node scripts/generate_desktop_icons.ts",
+    "desktop:sidecar": "node scripts/fetch_node_sidecar.ts",
+    "desktop:sidecar:fallback": "node scripts/fetch_node_sidecar.ts --fallback",
+    "desktop:check": "cargo check --manifest-path desktop/Cargo.toml --all-targets",
+    "desktop:test": "cargo test --manifest-path desktop/Cargo.toml",
+    "desktop:build": "pnpm build && pnpm desktop:sidecar:fallback && cargo build --manifest-path desktop/Cargo.toml",
+    "desktop:package": "pnpm build && pnpm desktop:sidecar && cd desktop && cargo packager --release"
   },
   "dependencies": {
     "@hono/node-server": "^1.19.1",

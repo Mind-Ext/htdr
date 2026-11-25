@@ -1,0 +1,25 @@
+name = "htdr"
+product-name = "htdr"
+version = "0.1.0"
+identifier = "org.htdr.desktop"
+out-dir = "dist-packages"
+before-each-package-command = "cargo build --release"
+formats = ["dmg", "app", "nsis", "appimage"]
+external-binaries = ["binaries/node"]
+resources = [
+  { src = "../dist", target = "dist" },
+  { src = "resources/htdr-cli.cmd", target = "htdr-cli.cmd" },
+]
+icons = [
+  "icons/32x32.png",
+  "icons/128x128.png",
+  "icons/128x128@2x.png",
+  "icons/icon.icns",
+  "icons/icon.ico",
+]
+
+[macos]
+info-plist-path = "resources/Info.plist"
+
+[nsis]
+installer-mode = "currentUser"

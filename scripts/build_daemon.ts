@@ -32,7 +32,7 @@ async function build() {
     outfile,
     platform: "node",
     format: "esm",
-    target: "node24",
+    target: "node26",
     alias: {
       "css-tree": "css-tree/dist/csstree.esm",
     },

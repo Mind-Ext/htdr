@@ -22,3 +22,8 @@ Thumbs.db
 *.md
 !README.md
 !.agents/**/*.md
+
+# Desktop Rust shell & packaging
+desktop/target/
+desktop/dist-packages/
+desktop/binaries/node-*
