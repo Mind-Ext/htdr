@@ -62,6 +62,7 @@ import {
 } from "./state.ts"
 import { A11Y_BASELINE_CSS, applyThemeToElement, DESIGN_TOKENS_CSS } from "../ui/tokens.ts"
 import { AnnotatorPopup } from "./annotator.tsx"
+import { applyLayoutOverride } from "./layout_override.ts"
 import { OutlineSidebarLayer, SidebarLayer } from "./sidebar.tsx"
 import { ArchivalBanner } from "./banner.tsx"
 import { updateFaviconBadge } from "./favicon.ts"
@@ -940,6 +941,8 @@ export async function initReader(): Promise<void> {
     document.querySelector<HTMLElement>(".arxiv-article") ||
     document.querySelector<HTMLElement>("main") ||
     document.body
+
+  applyLayoutOverride(document, container, { sourceUrl: docMetadata.value.sourceUrl })
 
   const parsedOutline = parseDocumentOutline(container, { pageTitle: docMetadata.value.title })
   outlineTree.value = parsedOutline

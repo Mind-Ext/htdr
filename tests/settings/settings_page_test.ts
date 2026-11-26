@@ -482,13 +482,17 @@ test("DOM pruning card renders default rules with summary toggle, allows disabli
   expect(pruningCard).not.toBeNull()
   expect(pruningCard.querySelector("h3")?.textContent).toBe("DOM pruning")
 
+  const defaultCount = DEFAULT_SETTINGS.pruneRules.length
+  const addedIndex = defaultCount
+  const addedLabelIndex = defaultCount + 1
+
   // Check default rules render inside <details class="prune-rule">
   const rules = Array.from(pruningCard.querySelectorAll("details.prune-rule"))
-  expect(rules).toHaveLength(2)
+  expect(rules).toHaveLength(defaultCount)
 
   // Summary titles
   const summaries = rules.map((r) => r.querySelector(".prune-title")?.textContent)
-  expect(summaries).toEqual(["Global (default)", "arXiv (default)"])
+  expect(summaries).toEqual(DEFAULT_SETTINGS.pruneRules.map((r) => r.name))
 
   // Enable toggles: both are checked by default
   const globalToggle = rules[0].querySelector<HTMLInputElement>('input[type="checkbox"]')!
@@ -523,17 +527,21 @@ test("DOM pruning card renders default rules with summary toggle, allows disabli
   addBtn.click()
 
   await vi.waitFor(() => {
-    expect(pruningCard.querySelectorAll("details.prune-rule")).toHaveLength(3)
+    expect(pruningCard.querySelectorAll("details.prune-rule")).toHaveLength(defaultCount + 1)
   })
 
-  const newRule = pruningCard.querySelectorAll("details.prune-rule")[2]
-  const newName = newRule.querySelector<HTMLInputElement>('input[aria-label="Pruning name 3"]')!
-  const newHost = newRule.querySelector<HTMLInputElement>('input[aria-label="Pruning host 3"]')!
+  const newRule = pruningCard.querySelectorAll("details.prune-rule")[addedIndex]
+  const newName = newRule.querySelector<HTMLInputElement>(
+    `input[aria-label="Pruning name ${addedLabelIndex}"]`,
+  )!
+  const newHost = newRule.querySelector<HTMLInputElement>(
+    `input[aria-label="Pruning host ${addedLabelIndex}"]`,
+  )!
   const newSelectors = newRule.querySelector<HTMLTextAreaElement>(
-    'textarea[aria-label="Pruning selectors 3"]',
+    `textarea[aria-label="Pruning selectors ${addedLabelIndex}"]`,
   )!
   const removeBtn = newRule.querySelector<HTMLButtonElement>(
-    'button[aria-label="Remove pruning rule 3"]',
+    `button[aria-label="Remove pruning rule ${addedLabelIndex}"]`,
   )!
 
   expect(newName.value).toBe("Untitled rule")
@@ -549,30 +557,35 @@ test("DOM pruning card renders default rules with summary toggle, allows disabli
   newName.dispatchEvent(new Event("input", { bubbles: true }))
   await vi.waitFor(() =>
     expect(
-      pruningCard.querySelector<HTMLInputElement>('input[aria-label="Pruning name 3"]')!.value,
+      pruningCard.querySelector<HTMLInputElement>(
+        `input[aria-label="Pruning name ${addedLabelIndex}"]`,
+      )!.value,
     ).toBe("Custom Blog"),
   )
 
   const currentHost = pruningCard.querySelector<HTMLInputElement>(
-    'input[aria-label="Pruning host 3"]',
+    `input[aria-label="Pruning host ${addedLabelIndex}"]`,
   )!
   currentHost.value = "myblog.example"
   currentHost.dispatchEvent(new Event("input", { bubbles: true }))
   await vi.waitFor(() =>
     expect(
-      pruningCard.querySelector<HTMLInputElement>('input[aria-label="Pruning host 3"]')!.value,
+      pruningCard.querySelector<HTMLInputElement>(
+        `input[aria-label="Pruning host ${addedLabelIndex}"]`,
+      )!.value,
     ).toBe("myblog.example"),
   )
 
   const currentSelectors = pruningCard.querySelector<HTMLTextAreaElement>(
-    'textarea[aria-label="Pruning selectors 3"]',
+    `textarea[aria-label="Pruning selectors ${addedLabelIndex}"]`,
   )!
   currentSelectors.value = ".cookie\n.ads"
   currentSelectors.dispatchEvent(new Event("input", { bubbles: true }))
   await vi.waitFor(() =>
     expect(
-      pruningCard.querySelector<HTMLTextAreaElement>('textarea[aria-label="Pruning selectors 3"]')!
-        .value,
+      pruningCard.querySelector<HTMLTextAreaElement>(
+        `textarea[aria-label="Pruning selectors ${addedLabelIndex}"]`,
+      )!.value,
     ).toBe(".cookie\n.ads"),
   )
 
@@ -583,7 +596,7 @@ test("DOM pruning card renders default rules with summary toggle, allows disabli
   )
   await vi.waitFor(() => expect(root.textContent).toContain("Changes saved."))
 
-  expect(savedSettings?.pruneRules).toHaveLength(3)
+  expect(savedSettings?.pruneRules).toHaveLength(defaultCount + 1)
   expect(savedSettings?.pruneRules[0]).toMatchObject({
     name: "Global (default)",
     enabled: false,
@@ -594,7 +607,7 @@ test("DOM pruning card renders default rules with summary toggle, allows disabli
     enabled: true,
     isDefault: true,
   })
-  expect(savedSettings?.pruneRules[2]).toMatchObject({
+  expect(savedSettings?.pruneRules[addedIndex]).toMatchObject({
     name: "Custom Blog",
     host: "myblog.example",
     selectors: [".cookie", ".ads"],
@@ -607,14 +620,16 @@ test("DOM pruning card renders default rules with summary toggle, allows disabli
 
   // 3. Remove custom rule
   root
-    .querySelector<HTMLButtonElement>('#pruning button[aria-label="Remove pruning rule 3"]')!
+    .querySelector<HTMLButtonElement>(
+      `#pruning button[aria-label="Remove pruning rule ${addedLabelIndex}"]`,
+    )!
     .click()
   await vi.waitFor(() => {
-    expect(root.querySelectorAll("#pruning details.prune-rule")).toHaveLength(2)
+    expect(root.querySelectorAll("#pruning details.prune-rule")).toHaveLength(defaultCount)
   })
   expect(root.textContent).toContain("Unapplied changes")
   button("Apply pruning rules").click()
-  await vi.waitFor(() => expect(savedSettings?.pruneRules).toHaveLength(2))
+  await vi.waitFor(() => expect(savedSettings?.pruneRules).toHaveLength(defaultCount))
 })
 
 test("auto-save serializes requests, preserves newer edits, and recognizes its disk notification", async () => {
@@ -739,6 +754,7 @@ test("script rules stay local after blur and require explicit Apply", async () =
 })
 
 test("an incomplete new pruning rule stays local while other options auto-save", async () => {
+  const defaultCount = DEFAULT_SETTINGS.pruneRules.length
   let savedSettings: SettingsSnapshot["settings"] | undefined
   vi.stubGlobal(
     "fetch",
@@ -748,16 +764,20 @@ test("an incomplete new pruning rule stays local while other options auto-save",
   )
   await mount()
   button("Add rule").click()
-  await vi.waitFor(() => expect(root.querySelectorAll("details.prune-rule")).toHaveLength(3))
+  await vi.waitFor(() =>
+    expect(root.querySelectorAll("details.prune-rule")).toHaveLength(defaultCount + 1),
+  )
   root.querySelector<HTMLButtonElement>('[aria-label="Dark theme"]')!.click()
   await vi.waitFor(() => expect(savedSettings?.theme).toBe("dark"))
-  expect(savedSettings!.pruneRules).toHaveLength(2)
-  expect(root.querySelectorAll("details.prune-rule")).toHaveLength(3)
+  expect(savedSettings!.pruneRules).toHaveLength(defaultCount)
+  expect(root.querySelectorAll("details.prune-rule")).toHaveLength(defaultCount + 1)
   expect(root.textContent).toContain("Complete the host and selectors before applying this rule.")
   expect(button("Retry save")).toBeUndefined()
 })
 
 test("Apply isolates rule cards from auto-save and validates CSS before writing", async () => {
+  const defaultCount = DEFAULT_SETTINGS.pruneRules.length
+  const addedLabelIndex = defaultCount + 1
   const writes: SettingsSnapshot["settings"][] = []
   vi.stubGlobal(
     "fetch",
@@ -765,10 +785,18 @@ test("Apply isolates rule cards from auto-save and validates CSS before writing"
   )
   await mount()
   button("Add rule").click()
-  await vi.waitFor(() => expect(root.querySelectorAll("details.prune-rule")).toHaveLength(3))
-  const name = root.querySelector<HTMLInputElement>('[aria-label="Pruning name 3"]')!
-  const host = root.querySelector<HTMLInputElement>('[aria-label="Pruning host 3"]')!
-  const css = root.querySelector<HTMLTextAreaElement>('[aria-label="Pruning selectors 3"]')!
+  await vi.waitFor(() =>
+    expect(root.querySelectorAll("details.prune-rule")).toHaveLength(defaultCount + 1),
+  )
+  const name = root.querySelector<HTMLInputElement>(
+    `[aria-label="Pruning name ${addedLabelIndex}"]`,
+  )!
+  const host = root.querySelector<HTMLInputElement>(
+    `[aria-label="Pruning host ${addedLabelIndex}"]`,
+  )!
+  const css = root.querySelector<HTMLTextAreaElement>(
+    `[aria-label="Pruning selectors ${addedLabelIndex}"]`,
+  )!
   const regex = root.querySelector<HTMLTextAreaElement>("#scripts textarea")!
   name.value = "Custom"
   name.dispatchEvent(new Event("input", { bubbles: true }))

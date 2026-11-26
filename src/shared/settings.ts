@@ -71,16 +71,24 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
     name: "Global (default)",
     host: "*",
     selectors: [
-      ".cookie-banner",
-      ".cookie-consent",
-      "#onetrust-banner-sdk",
-      "#onetrust-consent-sdk",
-      ".modal-backdrop",
-      ".feedback-modal",
-      "[id*='cookie-consent']",
-      "[class*='cookie-banner']",
-      "link[rel='manifest']",
-      "script[src*='__vite-plugin-monkey']",
+      ".cookie-banner", // generic cookie banner
+      ".cookie-consent", // generic cookie consent bar
+      "#onetrust-banner-sdk", // OneTrust cookie banner
+      "#onetrust-consent-sdk", // OneTrust cookie overlay/dialog
+      ".modal-backdrop", // modal backdrop overlay
+      ".feedback-modal", // feedback modal dialog
+      "[id*='cookie-consent']", // cookie consent containers (e.g. PLOS)
+      "[class*='cookie-banner']", // cookie banner variants
+      ".osano-cm-window", // Osano cookie consent widget (Wiley, Science)
+      "dialog.cc-banner", // Springer Nature cookie dialog (Nature, Springer)
+      "#sliding-popup", // Drupal EU cookie compliance bar (bioRxiv, JNeurosci)
+      "#gs-casa-c", // Google Scholar CASA floating "PDF Help" badge
+      "#addtoany", // AddToAny share modal/overlay
+      "#crossmark-widget", // CrossMark popup overlay
+      "[id^='div-gpt-ad']", // Google Publisher Tag ad slots
+      "#trendmd-suggestions", // TrendMD recommended articles widget
+      "link[rel='manifest']", // web app manifest link
+      "script[src*='__vite-plugin-monkey']", // dev userscript loader
     ],
     enabled: true,
     isDefault: true,
@@ -94,6 +102,220 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
       "footer.arxiv-footer",
       ".modal-header",
       ".modal-footer",
+    ],
+    enabled: true,
+    isDefault: true,
+  },
+  {
+    name: "Nature (default)",
+    host: "nature.com",
+    selectors: [
+      "a.c-skip-link", // skip-to-content link
+      ".c-grade-c-banner", // legacy browser notice banner
+      "aside.c-ad", // top leaderboard ad banner
+      "header#header.c-header", // site header and navigation
+      "nav[aria-label='breadcrumbs']", // breadcrumb bar
+      "#sidebar", // right reading companion, TOC, PDF button, and ad
+      ".c-context-bar", // sticky top reading bar
+      ".c-pdf-button__container", // mobile "Download PDF" button
+      ".app-masthead-save-research", // "Save article" button
+      ".c-article-metrics-bar__wrapper", // accesses/citations/altmetric strip
+      ".c-article-share-box", // "Share this article" box
+      "a[data-test='author-name'] svg", // mail icon referencing sprite inside pruned footer
+      "section.c-article-recommendations", // "Similar content being viewed by others"
+      "section.app-explore-related-subjects", // "Explore related subjects" chips
+      "footer.composite-layer", // site footer and legal links
+      ".c-site-messages", // Nature Briefing newsletter popup
+    ],
+    enabled: true,
+    isDefault: true,
+  },
+  {
+    name: "ScienceDirect (default)",
+    host: "sciencedirect.com",
+    selectors: [
+      "a.anchor.skip", // skip-to-content / skip-to-article links
+      "header#gh-cnt", // top global header and search bar
+      "#reading-assistant-container", // collapsed LeapSpace AI reading assistant
+      "#reading-assistant-container-expanded", // expanded AI reading assistant drawer
+      "#reading-assistant-main-body-section", // AI assistant body placeholder
+      "nav.navigation-bar", // sticky "Article | Recommended | Cited by | Metrics" bar
+      ".outline-area", // left Outline/Figures/Tables sidebar
+      ".content-details-actions", // "View PDF | Download full issue | Cite | Share" bar
+      ".related-content-area", // recommended articles, cited-by, and PlumX metrics
+      "footer.els-footer", // Elsevier footer
+      "[id^='_pendo-badge']", // floating Pendo "Feedback" badge
+      "[id^='pendo-']", // Pendo answer rating widgets
+    ],
+    enabled: true,
+    isDefault: true,
+  },
+  {
+    name: "bioRxiv (default)",
+    host: "biorxiv.org",
+    selectors: [
+      "#skip-link", // skip-to-content link
+      "header#section-header", // site header, nav menu, and search bar
+      ".sidebar-right-wrapper", // right sidebar (prev/next, PDF, share, related)
+      "aside.csh_panelc", // floating "Reviews and Context" drawer
+      ".pane-highwire-panel-tabs", // "Abstract | Full Text | Info/History | Metrics | PDF" tabs
+      ".pane-highwire-back-to-top", // "Back to top" link
+      "#follow-button", // "Follow this preprint" button
+      "#follow-form", // "Follow this preprint" sign-in popup
+      "hypothesis-notebook", // Hypothes.is annotation sidebar
+      "hypothesis-profile", // Hypothes.is profile widget
+      "hypothesis-adder", // Hypothes.is selection adder popup
+      "hypothesis-highlight-cluster-toolbar", // Hypothes.is highlight toolbar
+      ".ui-dialog", // hidden email/citation modal dialogs
+      "#colorbox", // Colorbox lightbox modal
+      "#cboxOverlay", // Colorbox modal backdrop
+    ],
+    enabled: true,
+    isDefault: true,
+  },
+  {
+    name: "PNAS (default)",
+    host: "pnas.org",
+    selectors: [
+      "header.main-header", // site header, nav bar, and search drawer
+      ".st-header", // sticky "NOW READING" top bar
+      ".core-nav-wrapper", // floating section/collateral icon rail
+      ".core-collateral", // off-canvas info/metrics/figures/references drawer
+      ".meta-panel__share", // inline "Share on" social buttons
+      ".core-crossmark-badge", // "Check for updates" CrossMark badge
+      ".info-panel", // article views/citations metrics and alert bell row
+      ".signup-alert-ad", // inline "Sign up for PNAS alerts" banner
+      ".after-credits", // bottom "View full text | Download PDF" bar
+      ".article-further-reading", // "Further reading in this issue" grid
+      ".multi-search--grid", // "Trending" articles grid
+      ".show-recommended", // floating recommended articles panel
+      "section.signup-ad", // "PNAS Highlights" newsletter signup banner
+      "footer.footer", // site footer
+      "aside.cookie-policy", // bottom cookie policy bar
+      ".references-popup-wrapper", // inline citation tooltip popup
+      ".modal", // login/registration/username modals
+    ],
+    enabled: true,
+    isDefault: true,
+  },
+  {
+    name: "JNeurosci (default)",
+    host: "jneurosci.org",
+    selectors: [
+      "#skip-link", // skip-to-content link
+      "header#section-header", // top ad banner, login, search, and site nav
+      ".pane-highwire-node-pager", // "Previous | Next" article pager
+      ".pane-highwire-article-crossmark", // "Check for updates" CrossMark icon
+      ".pane-highwire-panel-tabs", // "Article | Figures & Data | Info & Metrics | PDF" tabs
+      ".sidebar-right-wrapper", // right sidebar ("In this issue", RHS ad, eLetters, tools)
+      "ul.kwd-group", // keyword bar below abstract
+      ".pane-highwire-back-to-top", // "Back to top" link
+      "footer#section-footer", // site footer and bottom ad slot
+      ".ui-dialog", // hidden share/citation modal dialogs
+      "#colorbox", // Colorbox lightbox modal
+      "#cboxOverlay", // Colorbox modal backdrop
+    ],
+    enabled: true,
+    isDefault: true,
+  },
+  {
+    name: "PLOS (default)",
+    host: "journals.plos.org",
+    selectors: [
+      "body > header", // top ad slot, account bar, and journal nav (keeps article header.title-block)
+      "#floatTitleTop", // sticky floating title bar
+      "ul#almSignposts", // "Save | Citation | View | Share" metric badges
+      "ul.article-tabs", // "Article | Authors | Metrics | Comments | Peer Review" tabs
+      "#nav-article", // left section navigation and Accessible Data sidebar
+      "aside.article-aside", // right sidebar (Download PDF, Print, Share, ad, Subject Areas)
+      "footer#pageftr", // site footer
+      "[id^='hs-web-interactives']", // HubSpot interactive popup anchors
+    ],
+    enabled: true,
+    isDefault: true,
+  },
+  {
+    name: "Cell (default)",
+    host: "cell.com",
+    selectors: [
+      "div.skip", // skip-to-content / skip-to-menu links
+      "header.header", // top "Submit | Log in | Register" bar
+      "#mega-menu-nav", // journal/Cell Press top navigation bar
+      ".widget.literatumAd", // Literatum ad slots
+      ".core-header-aside", // journal cover image beside title
+      ".download-full-issue", // "Download Full Issue" button and alert
+      "[data-core-nav='header']", // sticky "Download PDF | Cite | Share | Set Alert" bar
+      ".core-sections-menu-outer", // left "Show Outline" vertical tab
+      ".core-collateral-aside", // right sidebar (Figures, metrics, supplemental, related)
+      "article > aside", // right-edge ad rail
+      "div.footer", // Cell Press footer
+      ".popup.top-drawer", // password reset drawer
+    ],
+    enabled: true,
+    isDefault: true,
+  },
+  {
+    name: "Wiley (default)",
+    host: "onlinelibrary.wiley.com",
+    selectors: [
+      "nav.skip-links", // skip-to-content links
+      ".pageHeader", // Wiley Online Library header and quick search
+      ".banner-wrapper", // top leaderboard ad wrapper
+      ".fixedCoolBar", // sticky "SECTIONS | PDF | CITE | TOOLS | SHARE" toolbar
+      ".coolBar__download", // mobile PDF download toolbar
+      ".article-row-right", // right column (cover, ad rail, Figures/Related/Info tabs)
+      "div.w-slide", // full-viewport slide-over mobile drawer
+      "#ai-chat-button-control", // floating "Have questions about this article?" AI chat widget
+      ".pageFooter", // Wiley footer
+      ".popup", // login/registration/password drawers
+      ".ux-modal-container", // metrics/QR/citation modal containers
+    ],
+    enabled: true,
+    isDefault: true,
+  },
+  {
+    name: "Science (default)",
+    host: "science.org",
+    selectors: [
+      "#skip-to-main-btn", // skip-to-main-content link
+      ".header-ads", // sticky top advertisement bar
+      "header.main-header", // AAAS/Science top navigation header
+      ".main-header__secondary", // sticky journal sub-navigation bar
+      ".header-sidebar", // slide-out navigation drawer
+      ".st-header", // sticky article reading header
+      "nav.breadcrumbs", // top "HOME > SCIENCE ADVANCES > ..." breadcrumb bar
+      ".core-nav-wrapper", // floating article collateral icon rail
+      ".core-collateral", // off-canvas info/metrics/figures/references drawer
+      ".meta-panel__share", // inline "Share on" social buttons
+      ".info-panel", // downloads/citations metrics row
+      "article > aside", // right sidebar (Current Issue, ads, Latest News)
+      ".after-credits", // bottom "View full text | Download PDF" bar
+      "section#elettersSection", // bottom eLetters forum and TrendMD recommendations
+      ".alert-donation", // fixed bottom ScienceAdviser newsletter banner
+      "footer.footer", // site footer
+      ".references-popup-wrapper", // inline citation tooltip popup
+      "#eletterModalResponse", // eLetter response modal
+    ],
+    enabled: true,
+    isDefault: true,
+  },
+  {
+    name: "Springer (default)",
+    host: "link.springer.com",
+    selectors: [
+      "a.c-skip-link", // skip-to-content link
+      "aside.u-lazy-ad-wrapper", // top leaderboard ad banner
+      "header.eds-c-header", // Springer Nature Link header and site nav
+      "#eds-c-header-popup-search", // header search expander
+      "#eds-c-header-nav", // header navigation expander
+      "nav[aria-label='breadcrumbs']", // "Home > Journal > Article" breadcrumbs
+      ".app-masthead-save-research", // "Save article" button
+      "ul.app-article-metrics-bar", // accesses/citations/altmetric bar
+      "#sidebar", // right reading companion, TOC, and MPU ad
+      ".c-context-bar", // sticky top reading bar
+      ".c-article-share-box", // "Share this article" box
+      "section.app-explore-related-subjects", // "Explore related subjects" chips
+      "div.app-elements", // site footer wrapper
     ],
     enabled: true,
     isDefault: true,

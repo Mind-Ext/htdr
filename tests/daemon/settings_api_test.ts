@@ -352,7 +352,7 @@ test("settings API manages pruning rules, locks default rules, derives active se
   const initial = (await (await app.request("/")).json()) as SettingsSnapshot
 
   // 1. Initial snapshot has both default rules enabled
-  expect(initial.settings.pruneRules).toHaveLength(2)
+  expect(initial.settings.pruneRules).toHaveLength(DEFAULT_SETTINGS.pruneRules.length)
   expect(initial.settings.pruneRules[0]).toMatchObject({
     name: "Global (default)",
     host: "*",
@@ -367,6 +367,16 @@ test("settings API manages pruning rules, locks default rules, derives active se
   })
   expect(initial.settings.pruneSelectors["*"]).toBeDefined()
   expect(initial.settings.pruneSelectors["arxiv.org"]).toBeDefined()
+  expect(initial.settings.pruneSelectors["nature.com"]).toBeDefined()
+  expect(initial.settings.pruneSelectors["sciencedirect.com"]).toBeDefined()
+  expect(initial.settings.pruneSelectors["biorxiv.org"]).toBeDefined()
+  expect(initial.settings.pruneSelectors["pnas.org"]).toBeDefined()
+  expect(initial.settings.pruneSelectors["jneurosci.org"]).toBeDefined()
+  expect(initial.settings.pruneSelectors["journals.plos.org"]).toBeDefined()
+  expect(initial.settings.pruneSelectors["cell.com"]).toBeDefined()
+  expect(initial.settings.pruneSelectors["onlinelibrary.wiley.com"]).toBeDefined()
+  expect(initial.settings.pruneSelectors["science.org"]).toBeDefined()
+  expect(initial.settings.pruneSelectors["link.springer.com"]).toBeDefined()
 
   // 2. Disabling Global (default) removes '*' from pruneSelectors
   const disabledGlobal = structuredClone(initial.settings)
@@ -436,7 +446,7 @@ test("settings API manages pruning rules, locks default rules, derives active se
   })
   expect(savedCustom.status).toBe(200)
   const customData = (await savedCustom.json()) as SettingsSnapshot
-  expect(customData.settings.pruneRules).toHaveLength(5)
+  expect(customData.settings.pruneRules).toHaveLength(DEFAULT_SETTINGS.pruneRules.length + 3)
   // '*' combines default selectors + custom selectors
   expect(customData.settings.pruneSelectors["*"]).toContain(".my-global-ad")
   // 'example.org' contains enabled selectors, excludes disabled rule selectors
