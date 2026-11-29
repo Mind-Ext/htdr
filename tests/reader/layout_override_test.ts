@@ -49,6 +49,28 @@ describe("reader layout overrides", () => {
     expect(resolveHostLayoutCss("unknown.example.org")).toBeNull()
   })
 
+  test.each([
+    ["pmc.ncbi.nlm.nih.gov", ".pmc-wm"],
+    ["elifesciences.org", ".wrapper--content-with-header-and-aside"],
+    ["academic.oup.com", "#ContentColumn"],
+    ["journals.sagepub.com", "#bodymatter"],
+    ["direct.mit.edu", ".page-column-wrap.article-browse_content"],
+    ["www.tandfonline.com", ".publicationContentBody"],
+    ["www.cambridge.org", "#supplementary-materials-tab"],
+    ["www.frontiersin.org", "main.ArticleDetailsV4__main"],
+    ["www.annualreviews.org", "#referenceContainer"],
+    ["journals.aps.org", "#article-page-wrapper"],
+  ])("resolves the publisher layout for %s in site-rules mode", (host, selector) => {
+    const config = getLayoutOverrideConfig(
+      `https://${host}/article`,
+      "site-rules",
+      DEFAULT_SETTINGS.pruneRules,
+    )
+    expect(config.css).toContain(selector)
+    expect(config.css).toContain("var(--htdr-col-width, 820px)")
+    expect(config.automaticFallback).toBe(false)
+  })
+
   test("injects built-in per-host CSS override and stays idempotent", () => {
     const article = document.createElement("article")
     document.body.appendChild(article)

@@ -14,7 +14,7 @@ import {
   saveSettings,
   watchSettings,
 } from "../../src/daemon/settings.ts"
-import type { SettingsSnapshot } from "../../src/shared/settings.ts"
+import { derivePruneSelectors, type SettingsSnapshot } from "../../src/shared/settings.ts"
 
 async function setup(initialize = true) {
   const path = await mkdtemp(join(tmpdir(), "htdr-settings-test-"))
@@ -469,6 +469,30 @@ test("settings API manages pruning rules, locks default rules, derives active se
   expect(savedInvalidCss.status).toBe(400)
   const invalidBody = (await savedInvalidCss.json()) as { error?: string }
   expect(invalidBody.error).toContain("Invalid CSS selector")
+})
+
+test("settings API loads the new built-in publisher rules from an older settings file", async () => {
+  const { app, path } = await setup()
+  const settings = structuredClone(DEFAULT_SETTINGS)
+  const oldHosts = new Set(["*", "arxiv.org", "jneurosci.org"])
+  settings.pruneRules = settings.pruneRules.filter((rule) => oldHosts.has(rule.host))
+  const jneuro = settings.pruneRules.find((rule) => rule.host === "jneurosci.org")!
+  jneuro.selectors.push("ul.kwd-group")
+  jneuro.styleEnabled = false
+  settings.pruneSelectors = derivePruneSelectors(settings.pruneRules)
+  await writeFile(join(path, "settings.json"), JSON.stringify(settings))
+
+  const response = await app.request("/")
+  expect(response.status).toBe(200)
+  const { settings: upgraded } = (await response.json()) as SettingsSnapshot
+  expect(upgraded.pruneSelectors["journals.aps.org"]).toContain(
+    "#article-body > .title-wrapper > .right",
+  )
+  expect(upgraded.pruneSelectors["tandfonline.com"]).toContain(".widget.gql-content-navigation")
+  expect(upgraded.pruneSelectors["jneurosci.org"]).not.toContain("ul.kwd-group")
+  expect(upgraded.pruneRules.find((rule) => rule.host === "jneurosci.org")?.styleEnabled).toBe(
+    false,
+  )
 })
 
 test("settings API persists style-only site rules and validates override CSS", async () => {

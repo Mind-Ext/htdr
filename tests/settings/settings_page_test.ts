@@ -540,6 +540,15 @@ test("site rules show locked defaults and save custom controls independently", a
   expect(arxivCss.value).toBe("")
   expect(arxivCss.readOnly).toBe(true)
 
+  const aps =
+    rules[DEFAULT_SETTINGS.pruneRules.findIndex((rule) => rule.host === "journals.aps.org")]
+  const [apsPruning, apsStyle] = aps.querySelectorAll<HTMLInputElement>('[role="switch"]')
+  expect(apsPruning.checked).toBe(true)
+  expect(apsStyle.checked).toBe(true)
+  const [apsSelectors, apsCss] = aps.querySelectorAll("textarea")
+  expect(apsSelectors.value).toContain("#article-body > .title-wrapper > .right")
+  expect(apsCss.value).toContain("#article-page-wrapper")
+
   const natureIndex = DEFAULT_SETTINGS.pruneRules.findIndex((rule) => rule.host === "nature.com")
   const nature = rules[natureIndex]
   const [naturePruning, natureStyle] = nature.querySelectorAll<HTMLInputElement>('[role="switch"]')

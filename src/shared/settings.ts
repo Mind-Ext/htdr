@@ -221,7 +221,6 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
       ".pane-highwire-article-crossmark", // "Check for updates" CrossMark icon
       ".pane-highwire-panel-tabs", // "Article | Figures & Data | Info & Metrics | PDF" tabs
       ".sidebar-right-wrapper", // right sidebar ("In this issue", RHS ad, eLetters, tools)
-      "ul.kwd-group", // keyword bar below abstract
       ".pane-highwire-back-to-top", // "Back to top" link
       "footer#section-footer", // site footer and bottom ad slot
       ".ui-dialog", // hidden share/citation modal dialogs
@@ -329,6 +328,200 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
       ".c-article-share-box", // "Share this article" box
       "section.app-explore-related-subjects", // "Explore related subjects" chips
       "div.app-elements", // site footer wrapper
+    ],
+    enabled: true,
+    isDefault: true,
+  },
+  {
+    name: "PubMed Central (default)",
+    host: "pmc.ncbi.nlm.nih.gov",
+    selectors: [
+      "a.usa-skipnav",
+      "section.usa-banner",
+      ".ncbi-alerts",
+      ".usa-overlay",
+      "header.usa-header",
+      "section.pmc-header",
+      ".pmc-actions-bar",
+      ".pmc-sidenav", // article actions and on-page outline
+      ".pmc-layout__disclaimer", // NLM site disclaimer above the paper
+      ".citation-dialog-overlay",
+      ".collections-dialog-overlay",
+      "button.back-to-top",
+      ".QSIFeedbackButton",
+      "footer.ncbi-footer",
+    ],
+    enabled: true,
+    isDefault: true,
+  },
+  {
+    name: "eLife (default)",
+    host: "elifesciences.org",
+    selectors: [
+      "#siteHeader",
+      "#mainMenuOverlay",
+      "#overlayMainMenu",
+      "aside.content-aside",
+      "nav.tabbed-navigation",
+      ".wrapper--content-with-header-and-aside > .modal", // article share and citation overlays
+      ".jump-menu__wrapper", // sticky table of contents
+      "#CybotCookiebotDialog",
+      "iframe.CybotCookiebotHiddenIframe",
+      "iframe.CybotCookiebotOffscreenIframe",
+      "[id^='hs-web-interactives-']",
+      ".email-cta",
+      ".investor-logos",
+      "footer.site-footer",
+      "hypothesis-sidebar",
+      "hypothesis-notebook",
+      "hypothesis-profile",
+      "hypothesis-adder",
+      "hypothesis-highlight-cluster-toolbar",
+    ],
+    enabled: true,
+    isDefault: true,
+  },
+  {
+    name: "Oxford Academic (default)",
+    host: "academic.oup.com",
+    selectors: [
+      "section.vt-site-page-header",
+      "#InfoColumn",
+      "#Sidebar.page-column--right",
+      ".js-sticky-toolbar",
+      ".article-browse-mobile-nav",
+      ".mobile-mask",
+      "#prestitialModal",
+      "section.vt-site-footer",
+      "#ContentColumn .toolbar-wrap.js-toolbar-wrap", // PDF, split view, cite, permissions, and share
+    ],
+    enabled: true,
+    isDefault: true,
+  },
+  {
+    name: "Sage Journals (default)",
+    host: "journals.sagepub.com",
+    selectors: [
+      "a.sr-only-focusable",
+      ".top-info-banner-container",
+      ".top-leaderboard-container",
+      "header.header",
+      ".banner-widget--article-page",
+      "main.content > article > div:has(> .core-nav-wrapper)", // sticky article controls
+      ".core-collateral", // off-canvas article controls and duplicate media
+      "main.content > article > aside",
+      ".ux-modal-container",
+      "main.content > .w-slide",
+      "section.more-sage-products__container",
+      "footer.footer",
+    ],
+    enabled: true,
+    isDefault: true,
+  },
+  {
+    name: "MIT Press (default)",
+    host: "direct.mit.edu",
+    selectors: [
+      "nav:has(> a.skipnav)",
+      ".ad-banner",
+      "section.vt-site-header",
+      "#InfoColumn",
+      "#Sidebar.page-column--right",
+      ".article-browse-mobile-nav",
+      ".mobile-mask",
+      ".widget-GdprCookieBanner",
+      ".widget-SiteWideModals",
+      "section.vt-site-footer",
+      "#ContentColumn .toolbar-wrap.vt-toolbar-wrap", // article controls that pin on scroll
+    ],
+    enabled: true,
+    isDefault: true,
+  },
+  {
+    name: "Taylor & Francis (default)",
+    host: "tandfonline.com",
+    selectors: [
+      ".widget.pageHeader",
+      ".widget.pageFooter",
+      ".widget.literatumAd",
+      ".article-sectionsNavigation",
+      ".widget.general-bookmark-share",
+      ".widget.related-research",
+      "#read-speaker-container",
+      "#ref-overlay",
+      ".publication-tabs .tabs-widget .scroll-content", // article navigation that pins on scroll
+      ".widget.gql-content-navigation", // previous article, issue contents, and next article
+    ],
+    enabled: true,
+    isDefault: true,
+  },
+  {
+    name: "Cambridge Core (default)",
+    host: "cambridge.org",
+    selectors: [
+      "body > header",
+      "#platform-header",
+      "#platform-header-wc",
+      "#platform-footer",
+      "#platform-footer-wc",
+      ".breadcrumbs-wrapper",
+      ".column__left",
+      ".column__main__right",
+      "#toc-mobile",
+      "#app-tabs-wrapper", // article tabs that pin on scroll
+      "#article-tab > .action-bar", // save PDF, share, cite, and rights
+    ],
+    enabled: true,
+    isDefault: true,
+  },
+  {
+    name: "Frontiers (default)",
+    host: "frontiersin.org",
+    selectors: [
+      "nav.Ibar",
+      ".ArticleDetailsV4__asideLeft",
+      ".ArticleDetailsV4__asideRight",
+      ".ArticleDetailsV4__main > .ArticleMetrics",
+      ".InfoDrawer",
+      ".SnackbarWrapper",
+      "footer.Footer",
+    ],
+    enabled: true,
+    isDefault: true,
+  },
+  {
+    name: "Annual Reviews (default)",
+    host: "annualreviews.org",
+    selectors: [
+      "#ar-mobile-nav",
+      "header#header",
+      "nav[aria-label='breadcrumbs']",
+      "#sidebar_right",
+      "#mm-blocker",
+      "dialog#messageBox",
+      "ins.adsbygoogle",
+      "footer.cookie-bar-host",
+      "#main-content-container > nav.article-navigation-bar", // article action bar
+    ],
+    enabled: true,
+    isDefault: true,
+  },
+  {
+    name: "APS Journals (default)",
+    host: "journals.aps.org",
+    selectors: [
+      "body > header > #skip",
+      ".global-header2",
+      ".journal-sub",
+      "#article-body > .title-wrapper > .right", // PDF and share controls beside the title
+      "#sidebar-wrapper",
+      "#mobile-nav-wrapper",
+      "#metrics",
+      "#login-dialog",
+      "#article-filter-dialog",
+      "#accepted-papers-filter-dialog",
+      "#article-lookup-dialog",
+      "footer.footer",
     ],
     enabled: true,
     isDefault: true,

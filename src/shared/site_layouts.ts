@@ -151,6 +151,211 @@ export const HOST_LAYOUT_CSS: Record<string, string> = {
       margin-right: auto !important;
     }
   `,
+  "pmc.ncbi.nlm.nih.gov": `
+    .pmc-article-section > .grid-container {
+      max-width: none !important;
+      padding-inline: 16px !important;
+    }
+    #article-container {
+      display: block !important;
+      margin-inline: auto !important;
+    }
+    #article-container > .pmc-layout__content {
+      box-sizing: border-box;
+      width: 100% !important;
+      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
+      margin-inline: auto !important;
+      padding-inline: 0 !important;
+    }
+    .pmc-layout__content .pmc-wm {
+      margin-inline: 0 !important;
+      padding-inline: 0 !important;
+      background-image: none !important;
+    }
+  `,
+  "elifesciences.org": `
+    main#maincontent .wrapper--content-with-header-and-aside {
+      box-sizing: border-box;
+      width: 100% !important;
+      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
+      padding-inline: 16px !important;
+      margin-inline: auto !important;
+    }
+    .wrapper--content-with-header-and-aside > .content-header,
+    .wrapper--content-with-header-and-aside > #content,
+    .wrapper--content-with-header-and-aside .main-content-grid,
+    .wrapper--content-with-header-and-aside .content-container-block {
+      float: none !important;
+      width: 100% !important;
+      max-width: none !important;
+      margin-inline: 0 !important;
+    }
+    .wrapper--content-with-header-and-aside .content-container-grid {
+      display: block !important;
+    }
+  `,
+  "academic.oup.com": `
+    .page-column-wrap:has(> #ContentColumn) {
+      display: block !important;
+      float: none !important;
+      padding-inline: 16px !important;
+    }
+    .page-column-wrap > #ContentColumn {
+      box-sizing: border-box;
+      display: block !important;
+      float: none !important;
+      width: 100% !important;
+      min-width: 0 !important;
+      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
+      margin-inline: auto !important;
+      padding-inline: 0 !important;
+    }
+  `,
+  "journals.sagepub.com": `
+    main.content > article {
+      box-sizing: border-box;
+      display: block !important;
+      width: calc(100% - 32px) !important;
+      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
+      margin-inline: auto !important;
+    }
+    main.content > article > div:has(> #bodymatter),
+    main.content > article .core-container {
+      box-sizing: border-box;
+      float: none !important;
+      width: 100% !important;
+      max-width: none !important;
+      margin-inline: auto !important;
+    }
+  `,
+  "direct.mit.edu": `
+    .page-column-wrap.article-browse_content:has(> #ContentColumn) {
+      display: block !important;
+      padding-inline: 16px !important;
+    }
+    .page-column-wrap.article-browse_content > #ContentColumn {
+      box-sizing: border-box;
+      float: none !important;
+      width: 100% !important;
+      min-width: 0 !important;
+      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
+      margin-inline: auto !important;
+      padding-inline: 0 !important;
+    }
+  `,
+  "tandfonline.com": `
+    .publicationContentHeader,
+    .publicationContentBody {
+      box-sizing: border-box;
+      width: calc(100% - 32px) !important;
+      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
+      margin-inline: auto !important;
+    }
+    .publicationContentHeader .row:has(h1),
+    .publicationContentBody .row:has(> .col-md-7-12) {
+      display: block !important;
+      margin-inline: 0 !important;
+    }
+    .publicationContentHeader .row > .col-md-2-3,
+    .publicationContentBody .row > .col-md-7-12 {
+      box-sizing: border-box;
+      float: none !important;
+      width: 100% !important;
+      max-width: none !important;
+      margin-inline: auto !important;
+      padding-inline: 0 !important;
+    }
+    .publicationContentHeader .row:has(h1) > .col-md-1-6,
+    .publicationContentBody .row:has(> .col-md-7-12) > :is(.col-md-1-6, .col-md-1-4) {
+      display: none !important;
+    }
+  `,
+  "cambridge.org": `
+    .article-wrapper .container__modified {
+      box-sizing: border-box;
+      width: calc(100% - 32px) !important;
+      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
+      margin-inline: auto !important;
+      padding-inline: 0 !important;
+    }
+    .article-wrapper .container__modified > .row,
+    .article-wrapper .column__main > .row {
+      display: block !important;
+      margin-inline: 0 !important;
+    }
+    .article-wrapper .column__main,
+    .article-wrapper .column__main__left {
+      box-sizing: border-box;
+      float: none !important;
+      width: 100% !important;
+      max-width: none !important;
+      padding-inline: 0 !important;
+    }
+    .article-wrapper .column__main__left {
+      border-inline-start: 0 !important;
+    }
+
+    /* The tab bar is pruned. Keep the supplementary file link accessible. */
+    #app-tabs > .tab-content > #supplementary-materials-tab {
+      display: block !important;
+    }
+  `,
+  "frontiersin.org": `
+    .ArticleDetailsV4 {
+      display: block !important;
+      width: calc(100% - 32px) !important;
+      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
+      margin-inline: auto !important;
+    }
+    .ArticleDetailsV4 > main.ArticleDetailsV4__main {
+      box-sizing: border-box;
+      width: 100% !important;
+      max-width: none !important;
+      min-width: 0 !important;
+      margin-inline: auto !important;
+    }
+  `,
+  "annualreviews.org": `
+    #bellowheadercontainer:has(> main#main-content-container) {
+      box-sizing: border-box;
+      display: block !important;
+      width: calc(100% - 32px) !important;
+      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
+      margin-inline: auto !important;
+    }
+    #bellowheadercontainer > main#main-content-container {
+      box-sizing: border-box;
+      float: none !important;
+      width: 100% !important;
+      max-width: none !important;
+      margin-inline: auto !important;
+      padding-inline: 0 !important;
+    }
+    /* The full reference list also appears in the sidebar. Keep the article copy visible. */
+    #main-content-container #referenceContainer {
+      display: block !important;
+    }
+  `,
+  "journals.aps.org": `
+    #article-page-wrapper {
+      display: block !important;
+      width: calc(100% - 32px) !important;
+      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
+      margin-inline: auto !important;
+    }
+    #article-page-wrapper > #article-body {
+      box-sizing: border-box;
+      width: 100% !important;
+      max-width: none !important;
+      min-width: 0 !important;
+      margin-inline: auto !important;
+    }
+
+    /* Osano can reinsert this widget after the initial preview prune. */
+    .osano-cm-window {
+      display: none !important;
+    }
+  `,
 }
 
 export function builtInStyleCss(host: string): string {
