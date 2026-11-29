@@ -38,6 +38,33 @@ test("connector pipeline - end-to-end capture and ingest into real daemon", asyn
         <img id="figure2" src="https://arxiv.org/figures/diagram2.png" alt="Architecture 2">
         <canvas id="benchmark-canvas"></canvas>
         <input type="text" id="note-input">
+        <figure>
+          <figcaption>
+            <p>Caption preview</p>
+            <button type="button" id="expand-caption">See more</button>
+          </figcaption>
+        </figure>
+        <figure><figcaption>
+          <button type="button" class="figure-viewer">Open in figure viewer</button>
+        </figcaption></figure>
+        <figure><figcaption>
+          <button type="button" class="figure-viewer">Expand Figure</button>
+        </figcaption></figure>
+        <figure><figcaption>
+          <button type="button" class="figure-viewer">Expand Image</button>
+        </figcaption></figure>
+        <figure><figcaption>
+          <button type="button" class="figure-viewer">View all</button>
+        </figcaption></figure>
+        <figure><figcaption>
+          <a href="#viewer"><button type="button" class="figure-viewer">See more</button></a>
+        </figcaption></figure>
+        <figure id="supplementary-table">
+          <figcaption>Supplementary table caption</figcaption>
+          <table><tbody><tr><td>Supplementary data</td></tr></tbody></table>
+          <button type="button" id="expand-table" aria-controls="supplementary-table"
+            aria-expanded="false">Expand for more</button>
+        </figure>
       </article>
       <footer class="arxiv-footer">Funder logos and disclaimer</footer>
     `
@@ -45,6 +72,32 @@ test("connector pipeline - end-to-end capture and ingest into real daemon", asyn
     // Populate user dynamic state
     const input = doc.getElementById("note-input") as unknown as HTMLInputElement
     input.value = "Interesting architecture details"
+
+    const captionButton = doc.getElementById("expand-caption")!
+    Object.defineProperty(captionButton, "getClientRects", { value: () => [{}] })
+    captionButton.addEventListener("click", () => {
+      const caption = captionButton.closest("figcaption")!
+      caption.setAttribute("aria-busy", "true")
+      caption.querySelector("p")!.textContent = "A first chunk of caption text"
+      setTimeout(() => {
+        caption.innerHTML = "<p>Full figure caption</p>"
+        caption.removeAttribute("aria-busy")
+      }, 300)
+    })
+    const tableButton = doc.getElementById("expand-table")!
+    Object.defineProperty(tableButton, "getClientRects", { value: () => [{}] })
+    tableButton.addEventListener("click", () => {
+      const row = doc.createElement("tr")
+      const cell = doc.createElement("td")
+      cell.textContent = "Revealed table row"
+      row.appendChild(cell)
+      doc.querySelector("#supplementary-table tbody")!.appendChild(row)
+    })
+    const viewerClicks: string[] = []
+    for (const button of doc.querySelectorAll(".figure-viewer")) {
+      Object.defineProperty(button, "getClientRects", { value: () => [{}] })
+      button.addEventListener("click", () => viewerClicks.push(button.textContent))
+    }
 
     // Mock canvas toDataURL
     const fakeCanvasDataUrl =
@@ -152,6 +205,9 @@ test("connector pipeline - end-to-end capture and ingest into real daemon", asyn
 
     // 1. Content preserved
     expect(savedHtml).toContain("OvisOCR2 Technical Report")
+    expect(savedHtml).toContain("<figcaption><p>Full figure caption</p></figcaption>")
+    expect(savedHtml).toContain("<td>Revealed table row</td>")
+    expect(viewerClicks).toEqual([])
 
     // 2. Dynamic state preserved
     expect(savedHtml).toContain('value="Interesting architecture details"')
