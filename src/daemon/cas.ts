@@ -42,6 +42,20 @@ export function detectMagicExtension(data: Uint8Array): string | null {
     if (data[0] === 0x77 && data[1] === 0x4f && data[2] === 0x46 && data[3] === 0x32) {
       return ".woff2"
     }
+    // OpenType with CFF outlines: OTTO
+    if (data[0] === 0x4f && data[1] === 0x54 && data[2] === 0x54 && data[3] === 0x4f) {
+      return ".otf"
+    }
+    // TrueType outlines: sfnt version 1.0 or the legacy Apple 'true' tag
+    const isTrueType =
+      (data[0] === 0x00 && data[1] === 0x01 && data[2] === 0x00 && data[3] === 0x00) ||
+      (data[0] === 0x74 && data[1] === 0x72 && data[2] === 0x75 && data[3] === 0x65)
+    if (isTrueType && data.length >= 12) {
+      const numTables = data[4] * 256 + data[5]
+      if (numTables > 0 && 12 + numTables * 16 <= data.length) {
+        return ".ttf"
+      }
+    }
     // PDF: %PDF (0x25, 0x50, 0x44, 0x46)
     if (data[0] === 0x25 && data[1] === 0x50 && data[2] === 0x44 && data[3] === 0x46) {
       return ".pdf"
@@ -157,6 +171,7 @@ export function isSharedAsset(options: {
   size: number
   urlOrName?: string
   isCanvasOrBlob?: boolean
+  extension?: string
 }): boolean {
   if (options.isCanvasOrBlob) {
     return false
@@ -180,6 +195,7 @@ export function isSharedAsset(options: {
   if (
     mime.startsWith("font/") ||
     mime.includes("font") ||
+    /^(\.woff2?|\.ttf|\.otf|\.eot)$/.test(options.extension ?? "") ||
     /\.(woff2?|ttf|otf|eot)(\?.*)?$/i.test(name)
   ) {
     return true

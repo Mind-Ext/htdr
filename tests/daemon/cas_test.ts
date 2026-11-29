@@ -43,6 +43,14 @@ test("cas - detectMagicExtension identifies magic bytes", () => {
   const woff2Header = new Uint8Array([0x77, 0x4f, 0x46, 0x32])
   expect(detectMagicExtension(woff2Header)).toStrictEqual(".woff2")
 
+  expect(detectMagicExtension(new TextEncoder().encode("OTTO"))).toBe(".otf")
+  const trueType = new Uint8Array(28)
+  trueType.set([0x00, 0x01, 0x00, 0x00, 0x00, 0x01])
+  expect(detectMagicExtension(trueType)).toBe(".ttf")
+  trueType.set(new TextEncoder().encode("true"))
+  expect(detectMagicExtension(trueType)).toBe(".ttf")
+  expect(detectMagicExtension(new TextEncoder().encode("true story"))).toBeNull()
+
   // SVG text
   const svgData = new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'></svg>")
   expect(detectMagicExtension(svgData)).toStrictEqual(".svg")

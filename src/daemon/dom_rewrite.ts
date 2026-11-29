@@ -75,6 +75,52 @@ export function findFirstBaseHref(node: parse5.DefaultTreeAdapterMap["node"]): s
   return null
 }
 
+function getEffectiveBaseUrl(
+  doc: parse5.DefaultTreeAdapterMap["document"],
+  pageUrl: string,
+): string {
+  const rawBaseHref = findFirstBaseHref(doc)
+  try {
+    return rawBaseHref ? new URL(rawBaseHref, pageUrl).href : pageUrl
+  } catch {
+    return pageUrl
+  }
+}
+
+function isCssStyleElement(element: parse5.DefaultTreeAdapterMap["element"]): boolean {
+  if (element.tagName !== "style") return false
+  const type = element.attrs
+    .find((attr) => attr.name === "type")
+    ?.value.trim()
+    .toLowerCase()
+  return !type || type === "text/css"
+}
+
+export function getInlineStylesheets(
+  html: string,
+  pageUrl: string,
+): {
+  styles: string[]
+  baseUrl: string
+} {
+  const doc = parse5.parse(html, { scriptingEnabled: false })
+  const styles: string[] = []
+
+  function visit(node: parse5.DefaultTreeAdapterMap["node"]) {
+    if ("tagName" in node && isCssStyleElement(node)) {
+      if (!node.attrs.some((attr) => attr.name === "data-htdr-modified")) {
+        const text = node.childNodes[0]
+        if (text && "value" in text) styles.push(text.value)
+      }
+    } else if ("childNodes" in node) {
+      node.childNodes.forEach(visit)
+    }
+  }
+
+  visit(doc)
+  return { styles, baseUrl: getEffectiveBaseUrl(doc, pageUrl) }
+}
+
 /**
  * Resolves an asset URL against page URL and checks the asset map.
  */
@@ -406,15 +452,7 @@ export async function rewriteDom(
     return { html, extractedDataUris: [], modifiedCount: 0 }
   }
 
-  const rawBaseHref = findFirstBaseHref(doc)
-  let effectiveBaseUrl = options.pageUrl
-  if (rawBaseHref) {
-    try {
-      effectiveBaseUrl = new URL(rawBaseHref, options.pageUrl).href
-    } catch {
-      effectiveBaseUrl = options.pageUrl
-    }
-  }
+  const effectiveBaseUrl = getEffectiveBaseUrl(doc, options.pageUrl)
 
   const isHttpPage = /^https?:\/\//i.test(effectiveBaseUrl) || /^https?:\/\//i.test(options.pageUrl)
   const baseUrls: URL[] = []
@@ -487,7 +525,7 @@ export async function rewriteDom(
     }
 
     // 1. <style> tags
-    if (tagName === "style") {
+    if (isCssStyleElement(elem)) {
       if (elem.childNodes && elem.childNodes[0] && "value" in elem.childNodes[0]) {
         const textNode = elem.childNodes[0]
         const textLoc = textNode.sourceCodeLocation
@@ -497,6 +535,8 @@ export async function rewriteDom(
             cssSourceUrl: effectiveBaseUrl,
             isInline: true,
             context: "stylesheet",
+            canUseWoff2: (url) =>
+              Boolean(lookupAssetRelativePath(url, effectiveBaseUrl, options.assetMap)),
             resolveRelativePath: (resolvedUrl, rawUrl) => {
               return (
                 lookupAssetRelativePath(resolvedUrl, effectiveBaseUrl, options.assetMap) ||

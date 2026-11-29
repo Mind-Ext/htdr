@@ -42,8 +42,13 @@ import { formatDate } from "../shared/date.ts"
 import { readHtdrDataFile, serializeHtdrData } from "./storage.ts"
 import { extractCanonicalUrlFromHtml, extractDocumentMetadata } from "./metadata.ts"
 import { loadSettings } from "./settings.ts"
-import { computeCssRelativePath, extractCssUrls, rewriteCss } from "./css_rewrite.ts"
-import { lookupAssetRelativePath, rewriteDom } from "./dom_rewrite.ts"
+import {
+  computeCssRelativePath,
+  extractCssUrls,
+  rewriteCss,
+  type DiscoveredCssAsset,
+} from "./css_rewrite.ts"
+import { getInlineStylesheets, lookupAssetRelativePath, rewriteDom } from "./dom_rewrite.ts"
 
 /**
  * Resolves a clean, filesystem-safe filename for document-specific assets.
@@ -402,6 +407,7 @@ export class IngestionService {
 
         const isShared = isSharedAsset({
           contentType,
+          extension: ext,
           size,
           urlOrName: name || firstItem?.url,
           isCanvasOrBlob: name?.startsWith("blob_") || name?.startsWith("canvas_"),
@@ -549,6 +555,7 @@ export class IngestionService {
           const ext = resolveAssetExtension(fetchedContentType, buffer, item.url)
           const isShared = isSharedAsset({
             contentType: fetchedContentType,
+            extension: ext,
             size: buffer.byteLength,
             urlOrName: item.url,
           })
@@ -601,6 +608,131 @@ export class IngestionService {
       // Secondary subresources in CSS & CSS AST rewriting (Copy-on-Write)
       const existingAssetsJson = await readAssetsJson(this.archiveDir)
       const processedCssPaths = new Set<string>()
+      const hasArchivedCssFont = (url: string) =>
+        Boolean(lookupAssetRelativePath(url, params.url, assetMap))
+
+      const captureCssAsset = async (disc: DiscoveredCssAsset) => {
+        if (
+          disc.assetType
+            ? hasArchivedCssFont(disc.resolvedUrl)
+            : assetMap.has(disc.resolvedUrl) || assetMap.has(disc.rawUrl)
+        ) {
+          return
+        }
+        let casFilename =
+          newAssetsJsonEntries[disc.resolvedUrl] || existingAssetsJson[disc.resolvedUrl] || null
+
+        if (casFilename) {
+          const sourcePath = join(getSharedAssetsDir(this.archiveDir), casFilename)
+          try {
+            const fileStat = await stat(sourcePath)
+            if (fileStat.isFile()) {
+              const targetPath = join(stagingSharedDir, casFilename)
+              await linkOrCopyAsset(sourcePath, targetPath)
+              assetMap.set(disc.resolvedUrl, `./shared_assets/${casFilename}`)
+              if (!disc.assetType) assetMap.set(disc.rawUrl, `./shared_assets/${casFilename}`)
+              if (casFilename.endsWith(".css")) {
+                cssFilesToProcess.push({
+                  path: targetPath,
+                  sourceUrl: disc.resolvedUrl,
+                  isShared: true,
+                })
+              }
+            } else {
+              casFilename = null
+            }
+          } catch {
+            casFilename = null
+          }
+        }
+
+        if (!casFilename && /^https?:\/\//i.test(disc.resolvedUrl)) {
+          try {
+            const resp = await fetch(disc.resolvedUrl, { signal: AbortSignal.timeout(15000) })
+            if (resp.ok) {
+              const mime = resp.headers.get("content-type") || undefined
+              const maxBytes = resolveAssetMaxBytes(
+                { assetType: disc.assetType, contentType: mime, urlOrName: disc.resolvedUrl },
+                settings,
+              )
+              const buf = await readResponseWithLimit(resp, maxBytes)
+              if (!buf) return
+              const h = await computeHash16(buf)
+              const ext = resolveAssetExtension(mime, buf, disc.resolvedUrl)
+              const isShared = isSharedAsset({
+                contentType: mime,
+                extension: ext,
+                size: buf.byteLength,
+                urlOrName: disc.resolvedUrl,
+              })
+
+              if (isShared) {
+                casFilename = await saveSharedAsset(this.archiveDir, h, ext, buf)
+                const sourcePath = join(getSharedAssetsDir(this.archiveDir), casFilename)
+                const targetPath = join(stagingSharedDir, casFilename)
+                await linkOrCopyAsset(sourcePath, targetPath)
+                newAssetsJsonEntries[disc.resolvedUrl] = casFilename
+                assetMap.set(disc.resolvedUrl, `./shared_assets/${casFilename}`)
+                if (!disc.assetType) assetMap.set(disc.rawUrl, `./shared_assets/${casFilename}`)
+                if (casFilename.endsWith(".css")) {
+                  cssFilesToProcess.push({
+                    path: targetPath,
+                    sourceUrl: disc.resolvedUrl,
+                    isShared: true,
+                  })
+                }
+              } else {
+                const docFilename = resolveDocAssetFilename(
+                  disc.resolvedUrl,
+                  h,
+                  ext,
+                  usedDocFilenames,
+                )
+                const targetPath = join(stagingAssetsDir, docFilename)
+                await writeFile(targetPath, buf)
+                assetMap.set(disc.resolvedUrl, `./assets/${docFilename}`)
+                if (!disc.assetType) assetMap.set(disc.rawUrl, `./assets/${docFilename}`)
+                if (docFilename.endsWith(".css")) {
+                  cssFilesToProcess.push({
+                    path: targetPath,
+                    sourceUrl: disc.resolvedUrl,
+                    isShared: false,
+                  })
+                }
+              }
+            }
+          } catch (err) {
+            console.warn(
+              `[htdr] Secondary CSS subresource fetch failed for ${disc.resolvedUrl}:`,
+              err,
+            )
+          }
+        }
+      }
+
+      const captureCssAssets = async (cssText: string, sourceUrl?: string, fontsOnly = false) => {
+        const discovered = extractCssUrls(cssText, sourceUrl, { fontsOnly })
+        for (const asset of discovered) await captureCssAsset(asset)
+
+        // If the preferred font could not be archived, try the original fallbacks.
+        if (
+          discovered.some(
+            (asset) => asset.assetType === "font" && !hasArchivedCssFont(asset.resolvedUrl),
+          )
+        ) {
+          const attempted = new Set(discovered.map((asset) => asset.resolvedUrl))
+          const candidates = extractCssUrls(cssText, sourceUrl, {
+            fontsOnly: true,
+            canUseWoff2: hasArchivedCssFont,
+          })
+          for (const candidate of candidates) {
+            if (!attempted.has(candidate.resolvedUrl)) await captureCssAsset(candidate)
+          }
+        }
+      }
+
+      const inlineCss = getInlineStylesheets(params.html, params.url)
+      for (const css of inlineCss.styles) await captureCssAssets(css, inlineCss.baseUrl, true)
 
       for (const cssEntry of cssFilesToProcess) {
         if (processedCssPaths.has(cssEntry.path)) continue
@@ -608,107 +740,12 @@ export class IngestionService {
 
         try {
           const cssText = await readFile(cssEntry.path, "utf8")
-          const discovered = extractCssUrls(cssText, cssEntry.sourceUrl)
-          for (const disc of discovered) {
-            if (!assetMap.has(disc.resolvedUrl) && !assetMap.has(disc.rawUrl)) {
-              let casFilename =
-                newAssetsJsonEntries[disc.resolvedUrl] ||
-                existingAssetsJson[disc.resolvedUrl] ||
-                null
-
-              if (casFilename) {
-                const sourcePath = join(getSharedAssetsDir(this.archiveDir), casFilename)
-                try {
-                  const fileStat = await stat(sourcePath)
-                  if (fileStat.isFile()) {
-                    const targetPath = join(stagingSharedDir, casFilename)
-                    await linkOrCopyAsset(sourcePath, targetPath)
-                    assetMap.set(disc.resolvedUrl, `./shared_assets/${casFilename}`)
-                    assetMap.set(disc.rawUrl, `./shared_assets/${casFilename}`)
-                    if (casFilename.endsWith(".css")) {
-                      cssFilesToProcess.push({
-                        path: targetPath,
-                        sourceUrl: disc.resolvedUrl,
-                        isShared: true,
-                      })
-                    }
-                  } else {
-                    casFilename = null
-                  }
-                } catch {
-                  casFilename = null
-                }
-              }
-
-              if (!casFilename && /^https?:\/\//i.test(disc.resolvedUrl)) {
-                try {
-                  const resp = await fetch(disc.resolvedUrl, { signal: AbortSignal.timeout(15000) })
-                  if (resp.ok) {
-                    const mime = resp.headers.get("content-type") || undefined
-                    const maxBytes = resolveAssetMaxBytes(
-                      { contentType: mime, urlOrName: disc.resolvedUrl },
-                      settings,
-                    )
-                    const buf = await readResponseWithLimit(resp, maxBytes)
-                    if (!buf) {
-                      continue
-                    }
-                    const h = await computeHash16(buf)
-                    const ext = resolveAssetExtension(mime, buf, disc.resolvedUrl)
-                    const isShared = isSharedAsset({
-                      contentType: mime,
-                      size: buf.byteLength,
-                      urlOrName: disc.resolvedUrl,
-                    })
-
-                    if (isShared) {
-                      casFilename = await saveSharedAsset(this.archiveDir, h, ext, buf)
-                      const sourcePath = join(getSharedAssetsDir(this.archiveDir), casFilename)
-                      const targetPath = join(stagingSharedDir, casFilename)
-                      await linkOrCopyAsset(sourcePath, targetPath)
-                      newAssetsJsonEntries[disc.resolvedUrl] = casFilename
-                      assetMap.set(disc.resolvedUrl, `./shared_assets/${casFilename}`)
-                      assetMap.set(disc.rawUrl, `./shared_assets/${casFilename}`)
-                      if (casFilename.endsWith(".css")) {
-                        cssFilesToProcess.push({
-                          path: targetPath,
-                          sourceUrl: disc.resolvedUrl,
-                          isShared: true,
-                        })
-                      }
-                    } else {
-                      const docFilename = resolveDocAssetFilename(
-                        disc.resolvedUrl,
-                        h,
-                        ext,
-                        usedDocFilenames,
-                      )
-                      const targetPath = join(stagingAssetsDir, docFilename)
-                      await writeFile(targetPath, buf)
-                      assetMap.set(disc.resolvedUrl, `./assets/${docFilename}`)
-                      assetMap.set(disc.rawUrl, `./assets/${docFilename}`)
-                      if (docFilename.endsWith(".css")) {
-                        cssFilesToProcess.push({
-                          path: targetPath,
-                          sourceUrl: disc.resolvedUrl,
-                          isShared: false,
-                        })
-                      }
-                    }
-                  }
-                } catch (err) {
-                  console.warn(
-                    `[htdr] Secondary CSS subresource fetch failed for ${disc.resolvedUrl}:`,
-                    err,
-                  )
-                }
-              }
-            }
-          }
+          await captureCssAssets(cssText, cssEntry.sourceUrl)
 
           const rewriteRes = rewriteCss(cssText, {
             cssSourceUrl: cssEntry.sourceUrl,
             isInline: false,
+            canUseWoff2: hasArchivedCssFont,
             resolveRelativePath: (resolvedUrl, rawUrl) => {
               const docRelPath =
                 lookupAssetRelativePath(resolvedUrl, cssEntry.sourceUrl || params.url, assetMap) ||

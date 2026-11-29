@@ -1,14 +1,17 @@
 import * as csstree from "css-tree"
+import { getFontSourceLists } from "./css_fonts.ts"
 
 export interface DiscoveredCssAsset {
   rawUrl: string
   resolvedUrl: string
   type: "import" | "url"
+  assetType?: "font"
 }
 
 export interface RewriteCssOptions {
   cssSourceUrl?: string
   resolveRelativePath: (resolvedUrl: string, rawUrl: string) => string | null
+  canUseWoff2?: (resolvedUrl: string) => boolean
   isInline?: boolean
   context?: "stylesheet" | "declarationList"
 }
@@ -17,6 +20,17 @@ export interface RewriteCssResult {
   css: string
   modified: boolean
   rewrittenCount: number
+}
+
+interface SliceReplacement {
+  start: number
+  end: number
+  replacement: string
+}
+
+interface CssDiscoveryOptions {
+  fontsOnly?: boolean
+  canUseWoff2?: (resolvedUrl: string) => boolean
 }
 
 /**
@@ -51,7 +65,7 @@ export function computeCssRelativePath(docRelPath: string, cssDir: string): stri
  */
 export function resolveCssUrl(rawUrl: string, baseCssUrl?: string): string {
   const trimmed = rawUrl.trim()
-  if (trimmed.startsWith("data:") || trimmed.startsWith("#") || trimmed.startsWith("blob:")) {
+  if (/^data:/i.test(trimmed) || trimmed.startsWith("#") || trimmed.startsWith("blob:")) {
     return trimmed
   }
   if (!baseCssUrl) {
@@ -67,19 +81,40 @@ export function resolveCssUrl(rawUrl: string, baseCssUrl?: string): string {
 /**
  * Extracts all @import targets and url(...) declarations from CSS text using AST traversal.
  */
-export function extractCssUrls(cssText: string, cssSourceUrl?: string): DiscoveredCssAsset[] {
-  const results: DiscoveredCssAsset[] = []
-  const seen = new Set<string>()
+export function extractCssUrls(
+  cssText: string,
+  cssSourceUrl?: string,
+  options?: CssDiscoveryOptions,
+): DiscoveredCssAsset[] {
+  const results = new Map<string, DiscoveredCssAsset>()
 
   let ast: csstree.CssNode
   try {
     ast = csstree.parse(cssText, { positions: true })
   } catch {
-    return results
+    return []
+  }
+
+  const fontUrls = new Set<csstree.Url>()
+  const skippedUrls = new Set<csstree.Url>()
+  const fontLists = getFontSourceLists(ast, (url) => {
+    return (
+      /^data:/i.test(url) ||
+      !options?.canUseWoff2 ||
+      options.canUseWoff2(resolveCssUrl(url, cssSourceUrl))
+    )
+  })
+  for (const { sources, skipped } of fontLists) {
+    for (const source of sources) {
+      if (!source.url) continue
+      fontUrls.add(source.url)
+      if (skipped.has(source)) skippedUrls.add(source.url)
+    }
   }
 
   csstree.walk(ast, (node: csstree.CssNode) => {
     if (node.type === "Url") {
+      if (skippedUrls.has(node) || (options?.fontsOnly && !fontUrls.has(node))) return
       let raw = ""
       if (typeof node.value === "string") {
         raw = node.value
@@ -88,22 +123,29 @@ export function extractCssUrls(cssText: string, cssSourceUrl?: string): Discover
       }
 
       const trimmed = raw.trim()
-      if (trimmed && !trimmed.startsWith("data:") && !trimmed.startsWith("#")) {
+      if (trimmed && !/^data:/i.test(trimmed) && !trimmed.startsWith("#")) {
         const resolved = resolveCssUrl(trimmed, cssSourceUrl)
-        if (!seen.has(resolved)) {
-          seen.add(resolved)
-          results.push({ rawUrl: trimmed, resolvedUrl: resolved, type: "url" })
+        const asset: DiscoveredCssAsset = results.get(resolved) ?? {
+          rawUrl: trimmed,
+          resolvedUrl: resolved,
+          type: "url",
         }
+        if (fontUrls.has(node)) asset.assetType = "font"
+        results.set(resolved, asset)
       }
-    } else if (node.type === "Atrule" && node.name === "import" && node.prelude) {
+    } else if (
+      !options?.fontsOnly &&
+      node.type === "Atrule" &&
+      node.name === "import" &&
+      node.prelude
+    ) {
       csstree.walk(node.prelude, (child: csstree.CssNode) => {
         if (child.type === "String") {
           const trimmed = child.value.trim()
           if (trimmed && !trimmed.startsWith("data:") && !trimmed.startsWith("#")) {
             const resolved = resolveCssUrl(trimmed, cssSourceUrl)
-            if (!seen.has(resolved)) {
-              seen.add(resolved)
-              results.push({ rawUrl: trimmed, resolvedUrl: resolved, type: "import" })
+            if (!results.has(resolved)) {
+              results.set(resolved, { rawUrl: trimmed, resolvedUrl: resolved, type: "import" })
             }
           }
         }
@@ -111,7 +153,7 @@ export function extractCssUrls(cssText: string, cssSourceUrl?: string): Discover
     }
   })
 
-  return results
+  return [...results.values()]
 }
 
 /**
@@ -130,17 +172,47 @@ export function rewriteCss(cssText: string, options: RewriteCssOptions): Rewrite
     return { css: cssText, modified: false, rewrittenCount: 0 }
   }
 
-  interface SliceReplacement {
-    start: number
-    end: number
-    replacement: string
-  }
-
   const replacements: SliceReplacement[] = []
   const handledOffsets = new Set<number>()
+  const skippedUrls = new Set<csstree.Url>()
+  const fontLists = getFontSourceLists(ast, (raw) => {
+    const resolved = resolveCssUrl(raw, options.cssSourceUrl)
+    return (
+      /^data:/i.test(raw) ||
+      (options.canUseWoff2?.(resolved) ?? Boolean(options.resolveRelativePath(resolved, raw)))
+    )
+  })
+  for (const list of fontLists) {
+    const { sources, skipped } = list
+    for (const source of skipped) {
+      if (source.url) skippedUrls.add(source.url)
+    }
+    if (list.removeDeclaration) {
+      const end = cssText[list.end] === ";" ? list.end + 1 : list.end
+      replacements.push({ start: list.start, end, replacement: "" })
+      continue
+    }
+    let skippedStart: number | undefined
+    let keptEnd: number | undefined
+    for (const source of sources) {
+      if (skipped.has(source)) {
+        skippedStart ??= source.start
+      } else {
+        if (skippedStart !== undefined) {
+          replacements.push({ start: skippedStart, end: source.start, replacement: "" })
+          skippedStart = undefined
+        }
+        keptEnd = source.end
+      }
+    }
+    if (skippedStart !== undefined && keptEnd !== undefined) {
+      replacements.push({ start: keptEnd, end: sources.at(-1)!.end, replacement: "" })
+    }
+  }
 
   csstree.walk(ast, (node: csstree.CssNode) => {
     if (node.type === "Url" && node.loc) {
+      if (skippedUrls.has(node)) return
       let raw = ""
       if (typeof node.value === "string") {
         raw = node.value
@@ -149,7 +221,7 @@ export function rewriteCss(cssText: string, options: RewriteCssOptions): Rewrite
       }
 
       const trimmed = raw.trim()
-      if (trimmed.startsWith("data:") || trimmed.startsWith("#")) {
+      if (/^data:/i.test(trimmed) || trimmed.startsWith("#")) {
         return
       }
 

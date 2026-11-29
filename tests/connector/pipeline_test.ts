@@ -269,10 +269,17 @@ test("connector pipeline - Tier 1 arXiv E2E: recursive @import layer(), whitelis
     doc.head.innerHTML = `
       <title>OvisOCR2 Technical Report</title>
       <link rel="stylesheet" href="/static/browse/0.3.4/css/arxiv-html-papers-20260823.css" type="text/css">
+      <link rel="preload" as="font" href="/static/browse/0.3.4/fonts/STIXTwoMath-Regular.woff2">
       <script src="/static/browse/0.3.4/js/arxiv-html-papers-20260131.js"></script>
       <link rel="icon" type="image/png" sizes="32x32" href="/static/browse/0.3.4/images/icons/favicon-32x32.png">
       <link rel="manifest" href="/static/browse/0.3.4/images/icons/site.webmanifest">
       <script type="module" src="http://127.0.0.1:5173/__vite-plugin-monkey.entry.js"></script>
+      <style>
+        @font-face {
+          font-family: Inline;
+          src: url("/fonts/unavailable.woff2"), url("/fonts/inline") format("opentype");
+        }
+      </style>
     `
 
     doc.body.innerHTML = `
@@ -302,12 +309,16 @@ test("connector pipeline - Tier 1 arXiv E2E: recursive @import layer(), whitelis
 
     const ar5ivCss = `@font-face {
   font-family: "STIX Two Math";
-  src: url("../fonts/STIXTwoMath-Regular.woff2") format("woff2");
+  src: url("../fonts/STIXTwoMath-Regular.woff2?v=3") format("woff2"),
+       url("../fonts/STIXTwoMath-Regular.woff"),
+       url("../fonts/legacy?version=1") format("opentype");
 }
 .ltx_document { max-width: 800px; }`
 
     const themeCss = `html[data-theme="light"] { background: #ffffff; }`
     const fontBytes = new Uint8Array([0x77, 0x4f, 0x46, 0x32, 0x11, 0x22, 0x33, 0x44])
+    const inlineFontBytes = new Uint8Array(9500)
+    inlineFontBytes.set([0x4f, 0x54, 0x54, 0x4f])
     const faviconBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x01, 0x02, 0x03, 0x04])
     const arxivPaperJs = `function toggleReadingMode() { return true; }`
 
@@ -334,6 +345,10 @@ test("connector pipeline - Tier 1 arXiv E2E: recursive @import layer(), whitelis
         body: fontBytes,
         contentType: "font/woff2",
       },
+      "https://arxiv.org/fonts/inline": {
+        body: inlineFontBytes,
+        contentType: "application/octet-stream",
+      },
       "https://arxiv.org/static/browse/0.3.4/js/arxiv-html-papers-20260131.js": {
         body: arxivPaperJs,
         contentType: "application/javascript",
@@ -356,6 +371,7 @@ test("connector pipeline - Tier 1 arXiv E2E: recursive @import layer(), whitelis
       },
     }
 
+    const requestedUrls = new Set<string>()
     const mockFetch: typeof fetch = async (
       inputUrl: string | URL | Request,
       init?: RequestInit,
@@ -371,6 +387,7 @@ test("connector pipeline - Tier 1 arXiv E2E: recursive @import layer(), whitelis
         return await app.request(new Request(urlStr, init))
       }
 
+      requestedUrls.add(urlStr)
       const remote = remoteOriginAssets[urlStr]
       if (remote) {
         return new Response(remote.body, {
@@ -400,6 +417,19 @@ test("connector pipeline - Tier 1 arXiv E2E: recursive @import layer(), whitelis
 
     expect(result.success).toStrictEqual(true)
     expect(result.docId).toStrictEqual("arxiv.org_html_2607.13639v1")
+    expect([...requestedUrls].filter((url) => url.startsWith("https://arxiv.org/fonts/"))).toEqual([
+      "https://arxiv.org/fonts/unavailable.woff2",
+      "https://arxiv.org/fonts/inline",
+    ])
+    expect(requestedUrls).not.toContain(
+      "https://arxiv.org/static/browse/0.3.4/fonts/STIXTwoMath-Regular.woff",
+    )
+    expect(requestedUrls).not.toContain(
+      "https://arxiv.org/static/browse/0.3.4/fonts/STIXTwoMath-Regular.woff2?v=3",
+    )
+    expect(requestedUrls).not.toContain(
+      "https://arxiv.org/static/browse/0.3.4/fonts/legacy?version=1",
+    )
 
     const docDir = join(tmpDir, "documents", result.docId)
     const assetsNames = readdirSync(join(docDir, "assets")).sort()
@@ -416,6 +446,12 @@ test("connector pipeline - Tier 1 arXiv E2E: recursive @import layer(), whitelis
     const readerRes = await app.request(readerPageUrl)
     expect(readerRes.status).toStrictEqual(200)
     const readerHtml = await readerRes.text()
+    const inlineFontPath = readerHtml.match(/url\("(\.\/shared_assets\/[a-f0-9]+\.otf)"\)/)?.[1]
+    expect(inlineFontPath).toBeDefined()
+    const inlineFontRes = await app.request(new URL(inlineFontPath!, readerPageUrl).href)
+    expect(inlineFontRes.status).toBe(200)
+    expect(inlineFontRes.headers.get("content-type")).toBe("font/otf")
+    expect(new Uint8Array(await inlineFontRes.arrayBuffer())).toEqual(inlineFontBytes)
 
     // Pruned elements are absent
     expect(readerHtml.includes("__vite-plugin-monkey")).toStrictEqual(false)

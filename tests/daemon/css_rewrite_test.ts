@@ -6,6 +6,59 @@ import {
   rewriteCss,
 } from "../../src/daemon/css_rewrite.ts"
 
+test("css_rewrite - font selection keeps unrelated URLs, local sources, and conditional fallbacks", () => {
+  const css = `
+    @media screen {
+      @font-face {
+        src: url(old.eot), local("My, Font"), url(legacy) format(opentype),
+             url(modern?v=1) format("WOFF2"), url(old.ttf#font);
+      }
+      @font-face { src: url(color.woff2) tech(color-COLRv1), url(color.woff); }
+    }
+    a { background: url(old.eot); }
+  `
+  const urls = extractCssUrls(css).map((asset) => asset.rawUrl)
+  expect(urls).toEqual(["modern?v=1", "color.woff2", "color.woff", "old.eot"])
+
+  const unavailable = rewriteCss(css, { resolveRelativePath: () => null })
+  expect(unavailable.css).toBe(css)
+  const rewritten = rewriteCss(css, {
+    resolveRelativePath: (url) => (url === "modern?v=1" ? "./cached.woff2" : null),
+  })
+  expect(rewritten.css).toContain('local("My, Font"), url("./cached.woff2")')
+  expect(rewritten.css).toContain("url(color.woff2) tech(color-COLRv1), url(color.woff)")
+  expect(rewritten.css).toContain("background: url(old.eot)")
+  expect(rewritten.css).not.toContain("url(legacy)")
+  expect(rewritten.css).not.toContain("url(old.ttf#font)")
+})
+
+test("css_rewrite - an embedded WOFF2 replaces earlier legacy-only sources in the same rule", () => {
+  const css = `
+    @font-face {
+      src: url(old.eot);
+      src: url("data:font/woff2;base64,d09GMg==") format("woff2"), url(old.woff);
+      font-display: swap;
+    }
+    @font-face { src: url(separate.eot); }
+  `
+  expect(extractCssUrls(css).map((asset) => asset.rawUrl)).toEqual(["separate.eot"])
+  const result = rewriteCss(css, { resolveRelativePath: () => null })
+  expect(result.css).toContain('src: url("data:font/woff2;base64,d09GMg==") format("woff2");')
+  expect(result.css).toContain("font-display: swap;")
+  expect(result.css).toContain("src: url(separate.eot);")
+  expect(result.css).not.toContain("url(old.")
+})
+
+test("css_rewrite - a font reference upgrades an existing URL entry", () => {
+  const css = `
+    a { background: url(dual-use.woff2); }
+    @font-face { src: url(dual-use.woff2); }
+  `
+  expect(extractCssUrls(css)).toEqual([
+    { rawUrl: "dual-use.woff2", resolvedUrl: "dual-use.woff2", type: "url", assetType: "font" },
+  ])
+})
+
 test("css_rewrite - resolveCssUrl handles absolute, relative, and special URLs", () => {
   expect(
     resolveCssUrl("../fonts/KaTeX_Math.woff2", "https://arxiv.org/browse/0.3.4/css/arxiv.css"),
@@ -53,6 +106,7 @@ test("css_rewrite - extractCssUrls discovers @import and url(...) declarations a
     rawUrl: "../fonts/KaTeX_Math.woff2",
     resolvedUrl: "https://arxiv.org/browse/0.3.4/fonts/KaTeX_Math.woff2",
     type: "url",
+    assetType: "font",
   })
   expect(extracted[3]).toStrictEqual({
     rawUrl: "/img/banner.png",
