@@ -1,3 +1,5 @@
+import { BIORXIV_MEDRXIV_HOSTS, splitRuleHosts } from "../shared/settings.ts"
+
 const DISCLOSURE_ACTION = /^(?:show|see|read|view|display|reveal|expand)\b/
 const CAPTION_LABEL = /\b(?:captions?|legends?)\b/
 const TABLE_LABEL = /\b(?:tables?|rows?)\b/
@@ -233,5 +235,53 @@ export async function expandFigureDisclosures(doc: Document): Promise<void> {
       }
     }
     if (pending.size) await new Promise<void>((resolve) => setTimeout(resolve, 40))
+  }
+}
+
+// Both sites insert lazy-loaded table images inside .table-expansion below the original wrapper.
+const HIGHWIRE_TABLE_CONTENT =
+  ".table-expansion :is(table tr, img.fragment-table[src], img.fragment-table[data-src])"
+const HIGHWIRE_TABLE_HOSTS = splitRuleHosts(BIORXIV_MEDRXIV_HOSTS)
+
+/** Load bioRxiv and medRxiv inline table markup before cloning the publisher page. */
+export async function expandHighWireTables(doc: Document, hostname: string): Promise<void> {
+  if (!HIGHWIRE_TABLE_HOSTS.some((host) => hostname === host || hostname.endsWith("." + host))) {
+    return
+  }
+
+  const pending = new Set<Element>()
+  for (const link of doc.querySelectorAll<HTMLAnchorElement>(
+    ".article.fulltext-view .table.pos-float a.table-expand-inline.highwireTablesMarkupProcessor-processed[data-table-url]",
+  )) {
+    const container = link.closest(".table.pos-float")
+    if (!container || !link.getClientRects().length || pending.has(container)) continue
+
+    const label = link.textContent.trim().toLowerCase().replace(/\s+/g, " ")
+    if (label === "view inline") {
+      link.click()
+      pending.add(container)
+    } else if (label === "collapse inline" && !container.querySelector(HIGHWIRE_TABLE_CONTENT)) {
+      // The user may have opened the table just before starting capture.
+      pending.add(container)
+    }
+  }
+
+  const deadline = Date.now() + 3000
+  while (pending.size) {
+    for (const container of pending) {
+      const current = container.isConnected ? container : doc.getElementById(container.id)
+      if (
+        (!container.isConnected && !container.id) ||
+        (current?.matches(".article.fulltext-view .table.pos-float") &&
+          current.querySelector(HIGHWIRE_TABLE_CONTENT))
+      ) {
+        pending.delete(container)
+      }
+    }
+    if (Date.now() >= deadline) break
+    if (pending.size) await new Promise<void>((resolve) => setTimeout(resolve, 40))
+  }
+  if (pending.size) {
+    console.debug("[htdr] Inline tables still pending after the capture deadline:", pending.size)
   }
 }

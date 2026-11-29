@@ -5,7 +5,7 @@
  */
 
 import type { SettingsSnapshot } from "../shared/settings.ts"
-import { expandFigureDisclosures } from "./disclosures.ts"
+import { expandFigureDisclosures, expandHighWireTables } from "./disclosures.ts"
 import { cloneAndPrepareDom, DEFAULT_PRUNE_SELECTORS } from "./dom.ts"
 import { extractClientMetadata } from "./metadata.ts"
 import { discoverAssets, fetchAssetTwoTier, getFixedAssetMaxBytes } from "./assets.ts"
@@ -220,10 +220,14 @@ export async function captureAndIngest(options?: CaptureOptions): Promise<Ingest
     pruneSelectors = { ...selectors, "*": [...(selectors["*"] ?? []), 'link[rel="canonical" i]'] }
   }
   onProgress?.("Expanding captions and tables...", 15)
-  try {
-    await expandFigureDisclosures(doc)
-  } catch (error) {
-    console.debug("[htdr] Could not expand figure disclosures", error)
+  const expansions = await Promise.allSettled([
+    expandFigureDisclosures(doc),
+    expandHighWireTables(doc, hostname),
+  ])
+  for (const expansion of expansions) {
+    if (expansion.status === "rejected") {
+      console.debug("[htdr] Could not expand captions or tables", expansion.reason)
+    }
   }
   const { root, html, canvasSnapshots } = cloneAndPrepareDom(doc, { hostname, pruneSelectors })
   const metadata = extractClientMetadata(doc)
