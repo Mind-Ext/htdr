@@ -42,6 +42,8 @@ import { createInitRouter } from "./routes/init.ts"
 import { createPruneRouter } from "./routes/prune.ts"
 import { cleanupStagingDirectories, IngestionService } from "./ingest_service.ts"
 import { injectAnnotationScript } from "./ingest.ts"
+import { escapeHtmlAttr } from "./dom_rewrite.ts"
+import { READER_LAYOUT_SETTINGS_META, type ReaderLayoutSettings } from "../shared/settings.ts"
 import { isLibraryInitialized, isSamplePaperPresent, renderInitPageHtml } from "./init.ts"
 import { ensureSharedReaderBundle } from "./cas.ts"
 import { requireInitializedLibrary } from "./library_guard.ts"
@@ -394,9 +396,29 @@ export function createApp(options?: {
     }
 
     if (resolved.isHtml) {
-      const rawHtml = await readFile(resolved.filePath, "utf8")
+      const [rawHtml, snapshot] = await Promise.all([
+        readFile(resolved.filePath, "utf8"),
+        readSettingsSnapshot(archiveDir).catch(() => null),
+      ])
       const injectedHtml = injectAnnotationScript(rawHtml, { docId })
-      return c.html(injectedHtml)
+      if (!snapshot) return c.html(injectedHtml)
+      const { styleOverrideMode, pruneRules } = snapshot.settings
+      const layoutSettings: ReaderLayoutSettings = {
+        styleOverrideMode,
+        pruneRules: pruneRules
+          .filter((rule) => (rule.isDefault || rule.styleCss) && rule.styleEnabled !== false)
+          .map(({ host, isDefault, styleCss }) => ({ host, isDefault, styleCss })),
+      }
+      const content = escapeHtmlAttr(JSON.stringify(layoutSettings))
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+      const meta = `<meta name="${READER_LAYOUT_SETTINGS_META}" content="${content}" data-htdr-injected="true">`
+      const head = /<head\b[^>]*>/i
+      return c.html(
+        head.test(injectedHtml)
+          ? injectedHtml.replace(head, (opening) => `${opening}\n${meta}`)
+          : `${injectedHtml}\n${meta}`,
+      )
     }
 
     const fileStat = await stat(resolved.filePath)

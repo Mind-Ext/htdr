@@ -1,4 +1,5 @@
 import { connectSettings } from "../shared/settings_client.ts"
+import { DEFAULT_SETTINGS } from "../shared/settings.ts"
 import { applyReaderSettings, settingsWarning } from "./state.ts"
 import { render } from "preact"
 import {
@@ -62,7 +63,11 @@ import {
 } from "./state.ts"
 import { A11Y_BASELINE_CSS, applyThemeToElement, DESIGN_TOKENS_CSS } from "../ui/tokens.ts"
 import { AnnotatorPopup } from "./annotator.tsx"
-import { applyLayoutOverride } from "./layout_override.ts"
+import {
+  createLayoutControls,
+  readReaderLayoutSettings,
+  type LayoutControls,
+} from "./layout_controls.ts"
 import { OutlineSidebarLayer, SidebarLayer } from "./sidebar.tsx"
 import { ArchivalBanner } from "./banner.tsx"
 import { updateFaviconBadge } from "./favicon.ts"
@@ -348,6 +353,11 @@ ${A11Y_BASELINE_CSS}
   color: var(--htdr-text-primary);
   background: var(--htdr-bg-surface-hover);
 }
+#htdr-style-override[aria-pressed="true"] {
+  background: var(--htdr-bg-surface-hover);
+  color: var(--htdr-text-primary);
+  box-shadow: inset 0 0 0 1px var(--htdr-border);
+}
 .htdr-viewer-note {
   font-size: 13px;
   line-height: 1.45;
@@ -380,6 +390,47 @@ ${A11Y_BASELINE_CSS}
   gap: 3px;
   box-shadow: var(--htdr-shadow-sm);
   transition: opacity 0.15s ease, visibility 0.15s ease, background 0.15s ease;
+}
+.htdr-page-controls {
+  position: fixed;
+  top: 50%;
+  right: calc(12px + var(--htdr-minimap-offset, 0px));
+  transform: translateY(-50%);
+  z-index: 999999;
+}
+.htdr-page-controls .htdr-sticky-toggle {
+  position: static;
+  transform: none;
+}
+.htdr-page-layout-controls,
+.htdr-layout-feedback {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+}
+.htdr-page-layout-controls,
+.htdr-page-layout-controls > button {
+  width: 100%;
+}
+.htdr-layout-feedback {
+  display: grid;
+  gap: 4px;
+  width: max-content;
+}
+.htdr-layout-reset,
+.htdr-layout-status {
+  background: var(--htdr-bg-overlay);
+  color: var(--htdr-text-primary);
+  box-shadow: var(--htdr-shadow-sm);
+}
+.htdr-layout-status:not(:empty) {
+  padding: 3px 7px;
+  border: 1px solid var(--htdr-border);
+  border-radius: var(--htdr-radius-sm);
+  font-size: 12px;
+}
+.htdr-layout-status:empty {
+  position: absolute;
 }
 .htdr-sticky-toggle.open {
   opacity: 0;
@@ -739,6 +790,7 @@ interface ReaderWorkspaceProps {
   onCancelSelection: () => void
   onJumpToAnnotation: (annotationId: string) => void
   onJumpToHeading: (headingId: string) => void
+  layoutControls: LayoutControls
 }
 
 function ReaderWorkspace({
@@ -749,6 +801,7 @@ function ReaderWorkspace({
   onCancelSelection,
   onJumpToAnnotation,
   onJumpToHeading,
+  layoutControls,
 }: ReaderWorkspaceProps) {
   return (
     <div id="htdr-workspace">
@@ -781,6 +834,7 @@ function ReaderWorkspace({
         onSaveNote={onSaveNote}
         onDeleteAnnotation={onDeleteAnnotation}
         onCreateFreeNote={onCreateFreeNote}
+        layoutControls={layoutControls}
       />
     </div>
   )
@@ -942,7 +996,16 @@ export async function initReader(): Promise<void> {
     document.querySelector<HTMLElement>("main") ||
     document.body
 
-  applyLayoutOverride(document, container, { sourceUrl: docMetadata.value.sourceUrl })
+  const initialLayoutSettings = live ? readReaderLayoutSettings(document) : DEFAULT_SETTINGS
+  let onLayoutChange = () => {}
+  const layoutControls = createLayoutControls(
+    document,
+    container,
+    docMetadata.value.sourceUrl,
+    docId,
+    () => onLayoutChange(),
+  )
+  if (initialLayoutSettings) layoutControls.updateSettings(initialLayoutSettings)
 
   const parsedOutline = parseDocumentOutline(container, { pageTitle: docMetadata.value.title })
   outlineTree.value = parsedOutline
@@ -1524,6 +1587,13 @@ export async function initReader(): Promise<void> {
     }
   }
 
+  onLayoutChange = () => {
+    window.requestAnimationFrame(() => {
+      anno?.state?.store?.recalculatePositions()
+      recomputeMinimap()
+    })
+  }
+
   // 8. Mount Preact UI inside Shadow DOM
   render(
     <ReaderWorkspace
@@ -1534,17 +1604,27 @@ export async function initReader(): Promise<void> {
       onCancelSelection={handleCancelSelection}
       onJumpToAnnotation={handleJumpToAnnotation}
       onJumpToHeading={handleJumpToHeading}
+      layoutControls={layoutControls}
     />,
     mountNode,
   )
 
   if (!isReadOnlyMode.value) {
-    const stopSettings = connectSettings((snapshot) => {
-      applyReaderSettings(snapshot.settings)
-      settingsWarning.value = snapshot.warning
-      applyThemeToElement(hostEl, snapshot.settings.theme)
-      applyUpdatedHighlightStyles()
-    }, daemonBaseUrl.value)
+    let loadedSettings = initialLayoutSettings !== null
+    const stopSettings = connectSettings(
+      (snapshot) => {
+        loadedSettings = true
+        layoutControls.updateSettings(snapshot.settings)
+        applyReaderSettings(snapshot.settings)
+        settingsWarning.value = snapshot.warning
+        applyThemeToElement(hostEl, snapshot.settings.theme)
+        applyUpdatedHighlightStyles()
+      },
+      daemonBaseUrl.value,
+      () => {
+        if (!loadedSettings) layoutControls.updateSettings(DEFAULT_SETTINGS)
+      },
+    )
     window.addEventListener("pagehide", (event) => {
       if (!event.persisted) stopSettings()
     })

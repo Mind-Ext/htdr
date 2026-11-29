@@ -1,13 +1,19 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, test, vi } from "vitest"
 import {
-  HOST_LAYOUT_CSS,
   LAYOUT_OVERRIDE_STYLE_ID,
   MOBILE_OVERFLOW_CSS,
   applyLayoutOverride,
   extractHostname,
+  getLayoutOverrideConfig,
+  removeLayoutOverride,
   resolveHostLayoutCss,
 } from "../../src/reader/layout_override.ts"
+import { builtInStyleCss } from "../../src/shared/site_layouts.ts"
+import { DEFAULT_SETTINGS } from "../../src/shared/settings.ts"
+import { createLayoutControls } from "../../src/reader/layout_controls.ts"
+
+const automaticFallback = { css: null, automaticFallback: true }
 
 function mockRect(left: number, width: number, height = 800): DOMRect {
   return {
@@ -25,6 +31,7 @@ function mockRect(left: number, width: number, height = 800): DOMRect {
 
 describe("reader layout overrides", () => {
   afterEach(() => {
+    removeLayoutOverride(document)
     document.head.innerHTML = ""
     document.body.innerHTML = ""
     vi.restoreAllMocks()
@@ -36,13 +43,13 @@ describe("reader layout overrides", () => {
     )
     expect(extractHostname("not-a-url")).toBe("")
 
-    expect(resolveHostLayoutCss("www.nature.com")).toBe(HOST_LAYOUT_CSS["nature.com"])
-    expect(resolveHostLayoutCss("nature.com")).toBe(HOST_LAYOUT_CSS["nature.com"])
-    expect(resolveHostLayoutCss("journals.plos.org")).toBe(HOST_LAYOUT_CSS["journals.plos.org"])
+    expect(resolveHostLayoutCss("www.nature.com")).toBe(builtInStyleCss("nature.com"))
+    expect(resolveHostLayoutCss("nature.com")).toBe(builtInStyleCss("nature.com"))
+    expect(resolveHostLayoutCss("journals.plos.org")).toBe(builtInStyleCss("journals.plos.org"))
     expect(resolveHostLayoutCss("unknown.example.org")).toBeNull()
   })
 
-  test("injects hardcoded per-host CSS override and stays idempotent", () => {
+  test("injects built-in per-host CSS override and stays idempotent", () => {
     const article = document.createElement("article")
     document.body.appendChild(article)
 
@@ -66,6 +73,122 @@ describe("reader layout overrides", () => {
     expect(vp).not.toBeNull()
     expect(vp?.content).toBe("width=device-width, initial-scale=1")
     expect(vp?.getAttribute("data-htdr-injected")).toBe("true")
+  })
+
+  test("uses enabled site rules by specificity, then allows a fallback according to the reader setting", () => {
+    const settings = structuredClone(DEFAULT_SETTINGS)
+    settings.pruneRules.push(
+      {
+        name: "Nature custom",
+        host: "nature.com",
+        selectors: [],
+        enabled: false,
+        styleCss: "article { color: red }",
+      },
+      {
+        name: "Nature subsite",
+        host: "www.nature.com",
+        selectors: [],
+        enabled: true,
+        styleEnabled: false,
+        styleCss: "article { color: blue }",
+      },
+    )
+    const url = "https://www.nature.com/article"
+    expect(getLayoutOverrideConfig(url, "site-rules", settings.pruneRules)).toEqual({
+      css: "article { color: red }",
+      automaticFallback: false,
+    })
+    expect(getLayoutOverrideConfig(url, "never", settings.pruneRules)).toEqual({
+      css: null,
+      automaticFallback: false,
+    })
+    const builtIn = settings.pruneRules.find((rule) => rule.host === "nature.com")!
+    expect(resolveHostLayoutCss("www.nature.com", [settings.pruneRules.at(-2)!, builtIn])).toBe(
+      "article { color: red }",
+    )
+    builtIn.styleEnabled = false
+    settings.pruneRules.at(-2)!.styleEnabled = false
+    expect(getLayoutOverrideConfig(url, "site-rules", settings.pruneRules)).toEqual({
+      css: null,
+      automaticFallback: false,
+    })
+    expect(getLayoutOverrideConfig(url, "automatic-fallback", settings.pruneRules)).toEqual({
+      css: null,
+      automaticFallback: true,
+    })
+  })
+
+  test("remembers a manual choice per saved article and resets to the Reader setting", () => {
+    const values = new Map<string, string>()
+    vi.spyOn(window, "localStorage", "get").mockReturnValue({
+      get length() {
+        return values.size
+      },
+      clear: () => values.clear(),
+      key: (index) => [...values.keys()][index] ?? null,
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => {
+        values.set(key, value)
+      },
+      removeItem: (key) => {
+        values.delete(key)
+      },
+    })
+    const article = document.createElement("article")
+    document.body.appendChild(article)
+    const url = "https://www.nature.com/article"
+    const settings = { ...DEFAULT_SETTINGS, styleOverrideMode: "never" as const }
+    const changes = vi.fn()
+    const controls = createLayoutControls(document, article, url, "article-1", changes)
+    controls.updateSettings(settings)
+    expect(controls.state.value.active).toBe(false)
+    controls.toggle()
+    expect(controls.state.value).toMatchObject({ active: true, hasPreference: true })
+    expect(changes).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('meta[name="viewport"]')).not.toBeNull()
+    removeLayoutOverride(document)
+
+    const other = createLayoutControls(document, article, url, "article-2", changes)
+    other.updateSettings(settings)
+    expect(other.state.value).toMatchObject({ active: false, hasPreference: false })
+
+    const reopened = createLayoutControls(document, article, url, "article-1", changes)
+    reopened.updateSettings(settings)
+    expect(reopened.state.value).toMatchObject({ active: true, hasPreference: true })
+    const unrelated = { ...settings, theme: "dark" }
+    reopened.updateSettings(unrelated)
+    expect(changes).toHaveBeenCalledTimes(2)
+    reopened.toggle()
+    expect(reopened.state.value).toMatchObject({ active: false, hasPreference: true })
+    expect(document.getElementById(LAYOUT_OVERRIDE_STYLE_ID)).toBeNull()
+    expect(document.querySelector('meta[name="viewport"]')).not.toBeNull()
+    reopened.updateSettings(DEFAULT_SETTINGS)
+    expect(reopened.state.value.active).toBe(false)
+    reopened.reset()
+    expect(reopened.state.value).toMatchObject({ active: true, hasPreference: false })
+    expect(values.has("htdr:style-override:article-1")).toBe(false)
+  })
+
+  test("only offers style controls when site CSS or global fallback is available", () => {
+    const article = document.createElement("article")
+    document.body.appendChild(article)
+    const controls = createLayoutControls(
+      document,
+      article,
+      "https://arxiv.org/paper",
+      null,
+      vi.fn(),
+    )
+    controls.updateSettings(DEFAULT_SETTINGS)
+    controls.toggle()
+    expect(controls.state.value).toMatchObject({ visible: false, noFixFound: false })
+    controls.updateSettings({ ...DEFAULT_SETTINGS, styleOverrideMode: "automatic-fallback" })
+    expect(controls.state.value.visible).toBe(true)
+    controls.toggle()
+    expect(controls.state.value).toMatchObject({ active: false, noFixFound: true })
+    controls.updateSettings({ ...DEFAULT_SETTINGS, styleOverrideMode: "never" })
+    expect(controls.state.value).toMatchObject({ visible: false, noFixFound: false })
   })
 
   test("preserves existing viewport meta tag when already present", () => {
@@ -118,7 +241,7 @@ describe("reader layout overrides", () => {
     })
 
     const applied = applyLayoutOverride(document, article, {
-      sourceUrl: "https://unknown-journal.example.com/paper/1",
+      config: automaticFallback,
     })
 
     expect(applied).toBe(true)
@@ -127,6 +250,10 @@ describe("reader layout overrides", () => {
     expect(document.getElementById(LAYOUT_OVERRIDE_STYLE_ID)?.textContent).toContain(
       '[data-htdr-layout-target="true"]',
     )
+    expect(removeLayoutOverride(document)).toBe(true)
+    expect(article.hasAttribute("data-htdr-layout-target")).toBe(false)
+    expect(wrapper.hasAttribute("data-htdr-layout-parent")).toBe(false)
+    expect(document.getElementById(LAYOUT_OVERRIDE_STYLE_ID)).toBeNull()
   })
 
   test("generic fallback targets a single floated inner column inside a full-width container", () => {
@@ -159,7 +286,7 @@ describe("reader layout overrides", () => {
     })
 
     const applied = applyLayoutOverride(document, main, {
-      sourceUrl: "https://unknown-journal.example.com/paper/2",
+      config: automaticFallback,
     })
 
     expect(applied).toBe(true)
@@ -179,7 +306,7 @@ describe("reader layout overrides", () => {
 
     expect(
       applyLayoutOverride(document, centered, {
-        sourceUrl: "https://unknown-journal.example.com/paper/3",
+        config: automaticFallback,
       }),
     ).toBe(false)
     expect(centered.hasAttribute("data-htdr-layout-target")).toBe(false)
@@ -190,7 +317,7 @@ describe("reader layout overrides", () => {
 
     expect(
       applyLayoutOverride(document, wide, {
-        sourceUrl: "https://unknown-journal.example.com/paper/4",
+        config: automaticFallback,
       }),
     ).toBe(true)
     expect(wide.getAttribute("data-htdr-layout-target")).toBe("true")
@@ -212,7 +339,7 @@ describe("reader layout overrides", () => {
 
     expect(
       applyLayoutOverride(document, article, {
-        sourceUrl: "https://unknown-journal.example.com/paper/5",
+        config: automaticFallback,
       }),
     ).toBe(true)
     expect(article.getAttribute("data-htdr-layout-target")).toBe("true")

@@ -11,6 +11,7 @@ import {
   PencilIcon,
   PlusIcon,
   SettingsIcon,
+  SquareTextIcon,
   TrashIcon,
 } from "../ui/icons.tsx"
 import {
@@ -45,12 +46,14 @@ import {
   toggleOutlineNodeExpanded,
   type HighlightColor,
 } from "./state.ts"
+import type { LayoutControls } from "./layout_controls.ts"
 
 export interface SidebarLayerProps {
   onJumpToAnnotation: (annotationId: string) => void
   onSaveNote: (annotationId: string, noteText: string, color: HighlightColor) => void
   onDeleteAnnotation: (annotationId: string) => void
   onCreateFreeNote?: (noteText: string) => void
+  layoutControls?: LayoutControls
 }
 
 function formatTimestamp(iso?: string): string {
@@ -311,6 +314,7 @@ export function SidebarLayer({
   onSaveNote,
   onDeleteAnnotation,
   onCreateFreeNote,
+  layoutControls,
 }: SidebarLayerProps) {
   const open = isSidebarOpen.value
   const list = filteredAnnotations.value
@@ -321,6 +325,11 @@ export function SidebarLayer({
   const [isComposingNote, setIsComposingNote] = useState(false)
   const [freeNoteDraft, setFreeNoteDraft] = useState("")
   const freeNoteInputRef = useRef<HTMLTextAreaElement | null>(null)
+  const styleOverrideButtonRef = useRef<HTMLButtonElement | null>(null)
+  const layout = layoutControls?.state.value
+  const styleOverrideShortcut =
+    readerSettings.value?.shortcuts.toggleStyleOverride ??
+    DEFAULT_SETTINGS.shortcuts.toggleStyleOverride
 
   useEffect(() => {
     if (isComposingNote) {
@@ -384,11 +393,18 @@ export function SidebarLayer({
         ) {
           setOutlineSidebarOpen(false)
         }
+      } else if (
+        layoutControls?.state.value.visible &&
+        !event.shiftKey &&
+        key === (shortcuts.toggleStyleOverride ?? DEFAULT_SETTINGS.shortcuts.toggleStyleOverride)
+      ) {
+        event.preventDefault()
+        layoutControls.toggle()
       }
     }
     document.addEventListener("keydown", handleKeyDown)
     return () => document.removeEventListener("keydown", handleKeyDown)
-  }, [])
+  }, [layoutControls])
 
   const handleResizeStart = (e: PointerEvent) => {
     e.preventDefault()
@@ -427,7 +443,43 @@ export function SidebarLayer({
 
   return (
     <>
-      <StickyNoteToggle />
+      <div class="htdr-page-controls">
+        <StickyNoteToggle />
+        {layoutControls && layout?.visible && (
+          <div class="htdr-page-layout-controls" hidden={open}>
+            <button
+              id="htdr-style-override"
+              ref={styleOverrideButtonRef}
+              type="button"
+              class="htdr-sticky-toggle"
+              aria-label="Style override"
+              aria-pressed={layout.active}
+              aria-keyshortcuts={styleOverrideShortcut || undefined}
+              title={layout.active ? "Disable style override" : "Enable style override"}
+              onClick={() => layoutControls.toggle()}
+            >
+              <SquareTextIcon />
+            </button>
+            <div class="htdr-layout-feedback">
+              {layout.hasPreference && (
+                <button
+                  type="button"
+                  class="htdr-text-btn htdr-layout-reset"
+                  onClick={() => {
+                    styleOverrideButtonRef.current?.focus()
+                    layoutControls.reset()
+                  }}
+                >
+                  Use Reader setting
+                </button>
+              )}
+              <span class="htdr-layout-status" role="status">
+                {layout.noFixFound ? "No layout fix found" : ""}
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
       <SideStripMinimap onJumpToAnnotation={onJumpToAnnotation} />
       <aside
         id="htdr-sidebar-drawer"
@@ -518,6 +570,11 @@ export function SidebarLayer({
               )}
             </div>
           </div>
+          {open && layout?.visible && (
+            <span class="htdr-layout-status" role="status">
+              {layout.noFixFound ? "No layout fix found" : ""}
+            </span>
+          )}
           <input
             id="htdr-sidebar-search"
             type="search"

@@ -1,165 +1,11 @@
-/**
- * Per-host and generic fallback CSS layout overrides applied by the reader
- * after DOM pruning removes sidebars, headers, and floating panels.
- *
- * Hardcoded for now; intended to move into user settings later.
- */
+import {
+  DEFAULT_SETTINGS,
+  type StyleOverrideRule,
+  type StyleOverrideMode,
+} from "../shared/settings.ts"
+import { builtInStyleCss, DEFAULT_LAYOUT_WIDTH } from "../shared/site_layouts.ts"
 
 export const LAYOUT_OVERRIDE_STYLE_ID = "htdr-layout-override"
-export const DEFAULT_LAYOUT_WIDTH = "820px"
-
-export const HOST_LAYOUT_CSS: Record<string, string> = {
-  "nature.com": `
-    .c-article-main { justify-content: center !important; }
-    main.js-main-column {
-      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
-      width: 100% !important;
-      margin-left: auto !important;
-      margin-right: auto !important;
-    }
-  `,
-  "link.springer.com": `
-    .c-article-main { justify-content: center !important; }
-    main.js-main-column, .app-article-masthead {
-      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
-      width: 100% !important;
-      margin-left: auto !important;
-      margin-right: auto !important;
-    }
-  `,
-  "sciencedirect.com": `
-    .inner-grid, #mathjax-container.main-content { display: block !important; }
-    main#main, .body-area, .publication-details-area, .content-details-area {
-      width: 100% !important;
-      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
-      margin-left: auto !important;
-      margin-right: auto !important;
-    }
-    main#main {
-      box-sizing: border-box !important;
-      padding-left: 16px !important;
-      padding-right: 16px !important;
-    }
-  `,
-  "biorxiv.org": `
-    .jcore-2col-layout {
-      width: auto !important;
-      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
-      margin-left: auto !important;
-      margin-right: auto !important;
-    }
-    .main-content-wrapper {
-      float: none !important;
-      width: 100% !important;
-      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
-      margin-left: auto !important;
-      margin-right: auto !important;
-    }
-  `,
-  "jneurosci.org": `
-    .jcore-2col-layout {
-      width: auto !important;
-      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
-      margin-left: auto !important;
-      margin-right: auto !important;
-    }
-    .main-content-wrapper, .top-wrapper {
-      float: none !important;
-      width: 100% !important;
-      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
-      margin-left: auto !important;
-      margin-right: auto !important;
-    }
-  `,
-  "pnas.org": `
-    .core-container {
-      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
-      margin-left: auto !important;
-      margin-right: auto !important;
-    }
-  `,
-  "journals.plos.org": `
-    main#main-content, .set-grid, header.title-block, section.article-body, div.article-content {
-      float: none !important;
-      width: 100% !important;
-      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
-      margin-left: auto !important;
-      margin-right: auto !important;
-    }
-    @media (max-width: 768px) {
-      main#main-content {
-        padding-left: 16px !important;
-        padding-right: 16px !important;
-      }
-      header.title-block .classifications,
-      header.title-block .article-title-etc,
-      header.title-block .title-authors,
-      header.title-block #artTitle,
-      header.title-block #author-list,
-      header.title-block .date-doi,
-      .article-content figshare-widget,
-      .article-content .article-text {
-        width: auto !important;
-        max-width: 100% !important;
-      }
-      .carousel-wrapper, .slider {
-        max-width: 100% !important;
-        overflow-x: hidden !important;
-      }
-    }
-  `,
-  "cell.com": `
-    .widget.axelPublicationContent article, .widget.axelPublicationContent article > div {
-      display: block !important;
-      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
-      margin-left: auto !important;
-      margin-right: auto !important;
-    }
-    .widget.axelPublicationContent article .core-container, .core-content-inner {
-      width: 100% !important;
-      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
-      margin-left: auto !important;
-      margin-right: auto !important;
-    }
-    @media (max-width: 768px) {
-      .display-formula, .display-formula .inner {
-        max-width: 100% !important;
-        overflow-x: auto !important;
-        overflow-y: hidden !important;
-      }
-    }
-  `,
-  "onlinelibrary.wiley.com": `
-    .row.article-row { justify-content: center !important; }
-    #article__content {
-      float: none !important;
-      flex: 0 1 var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
-      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
-      width: 100% !important;
-      margin-left: auto !important;
-      margin-right: auto !important;
-    }
-  `,
-  "science.org": `
-    main#main .article-container > article {
-      box-sizing: border-box !important;
-      display: block !important;
-      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
-      margin-left: auto !important;
-      margin-right: auto !important;
-      padding-left: 16px !important;
-      padding-right: 16px !important;
-    }
-    main#main .article-container > article > header,
-    main#main .article-container > article > div,
-    main#main .article-container > article .core-container {
-      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
-      width: 100% !important;
-      margin-left: auto !important;
-      margin-right: auto !important;
-    }
-  `,
-}
 
 const GENERIC_FALLBACK_CSS = `
   [data-htdr-layout-parent="true"] {
@@ -232,19 +78,28 @@ export function extractHostname(sourceUrl?: string | null): string {
   }
 }
 
-export function resolveHostLayoutCss(hostname: string): string | null {
+export function resolveHostLayoutCss(
+  hostname: string,
+  rules: StyleOverrideRule[] = DEFAULT_SETTINGS.pruneRules,
+): string | null {
   if (!hostname) return null
   const normalized = hostname.toLowerCase()
   let bestHost = ""
   let bestCss: string | null = null
-  for (const [hostPattern, css] of Object.entries(HOST_LAYOUT_CSS)) {
-    const pattern = hostPattern.toLowerCase()
+  let bestIsDefault = false
+  for (const rule of rules) {
+    if (rule.styleEnabled === false) continue
+    const pattern = rule.host.toLowerCase()
+    const css = rule.isDefault ? builtInStyleCss(pattern) : rule.styleCss
     if (
+      css &&
       (normalized === pattern || normalized.endsWith("." + pattern)) &&
-      pattern.length > bestHost.length
+      (pattern.length > bestHost.length ||
+        (pattern.length === bestHost.length && (bestIsDefault || !rule.isDefault)))
     ) {
       bestHost = pattern
       bestCss = css
+      bestIsDefault = rule.isDefault === true
     }
   }
   return bestCss
@@ -339,7 +194,10 @@ function findSingleOffCenterChildColumn(
   return null
 }
 
-function applyGenericLayoutFallback(doc: Document, container: HTMLElement): string | null {
+function findGenericLayoutTarget(
+  doc: Document,
+  container: HTMLElement,
+): { target: HTMLElement; parent: HTMLElement | null } | null {
   const win = doc.defaultView
   if (!win) return null
 
@@ -353,7 +211,6 @@ function applyGenericLayoutFallback(doc: Document, container: HTMLElement): stri
   if (rect.width <= 960 && rect.width < vw * 0.85) {
     const cs = win.getComputedStyle(container)
     if (isFloated(cs.float) || isOffCenter(rect, vw)) {
-      container.setAttribute("data-htdr-layout-target", "true")
       const parent = container.parentElement
       if (parent && parent !== doc.body && parent !== doc.documentElement) {
         const parentCs = win.getComputedStyle(parent)
@@ -361,34 +218,26 @@ function applyGenericLayoutFallback(doc: Document, container: HTMLElement): stri
           isVisibleContentElement(ch, win),
         )
         if (visibleSiblings.length === 1 && isFlexOrGridDisplay(parentCs.display)) {
-          parent.setAttribute("data-htdr-layout-parent", "true")
+          return { target: container, parent }
         }
       }
-      return GENERIC_FALLBACK_CSS
+      return { target: container, parent: null }
     }
     return null
   }
 
   // 2. Container spans full width, check for an off-center/floated inner column
   const inner = findSingleOffCenterChildColumn(container, win, vw)
-  if (inner) {
-    inner.target.setAttribute("data-htdr-layout-target", "true")
-    if (inner.parent) {
-      inner.parent.setAttribute("data-htdr-layout-parent", "true")
-    }
-    return GENERIC_FALLBACK_CSS
-  }
+  if (inner) return inner
 
   // 3. Container expanded overly wide (>960px on desktop) after sidebar pruning
   if (rect.width > 960 && vw > 1024 && container !== doc.body) {
-    container.setAttribute("data-htdr-layout-target", "true")
-    return GENERIC_FALLBACK_CSS
+    return { target: container, parent: null }
   }
 
   // 4. Narrow viewport horizontal overflow (e.g. wide tables or equations on mobile)
   if (vw <= 768 && doc.documentElement.scrollWidth > vw + 2) {
-    container.setAttribute("data-htdr-layout-target", "true")
-    return GENERIC_FALLBACK_CSS
+    return { target: container, parent: null }
   }
 
   return null
@@ -409,26 +258,70 @@ function ensureViewportMeta(doc: Document): void {
   head.appendChild(meta)
 }
 
+type LayoutOverrideConfig = {
+  css: string | null
+  automaticFallback: boolean
+}
+
+export function getLayoutOverrideConfig(
+  sourceUrl: string | null | undefined,
+  mode: StyleOverrideMode,
+  rules: StyleOverrideRule[],
+): LayoutOverrideConfig {
+  const css = mode === "never" ? null : resolveHostLayoutCss(extractHostname(sourceUrl), rules)
+  return { css, automaticFallback: !css && mode === "automatic-fallback" }
+}
+
+const undoOverrides = new WeakMap<Document, () => void>()
+
+export function removeLayoutOverride(doc: Document): boolean {
+  const undo = undoOverrides.get(doc)
+  if (!undo) return false
+  undo()
+  undoOverrides.delete(doc)
+  return true
+}
+
 /**
  * Injects layout normalization CSS and mobile overflow protection into the reader
- * document for the pruned article. Uses hardcoded per-host overrides first, falling
- * back to generic layout detection.
+ * document for the pruned article.
  */
 export function applyLayoutOverride(
   doc: Document,
   container: HTMLElement,
-  options?: { sourceUrl?: string | null },
+  options?: { sourceUrl?: string | null; config?: LayoutOverrideConfig },
 ): boolean {
   if (doc.getElementById(LAYOUT_OVERRIDE_STYLE_ID)) {
     return false
   }
 
-  const hostname = extractHostname(options?.sourceUrl)
-  const css = resolveHostLayoutCss(hostname) ?? applyGenericLayoutFallback(doc, container)
+  const config =
+    options?.config ??
+    getLayoutOverrideConfig(
+      options?.sourceUrl,
+      DEFAULT_SETTINGS.styleOverrideMode,
+      DEFAULT_SETTINGS.pruneRules,
+    )
+  const generic = config.automaticFallback ? findGenericLayoutTarget(doc, container) : null
+  const css = config.css ?? (generic ? GENERIC_FALLBACK_CSS : null)
   if (!css) {
     return false
   }
 
+  const restoreMarkers: Array<() => void> = []
+  const mark = (element: HTMLElement, name: string) => {
+    const previous = element.getAttribute(name)
+    element.setAttribute(name, "true")
+    restoreMarkers.push(() => {
+      if (previous === null) element.removeAttribute(name)
+      else element.setAttribute(name, previous)
+    })
+  }
+  if (generic) {
+    mark(generic.target, "data-htdr-layout-target")
+    if (generic.parent) mark(generic.parent, "data-htdr-layout-parent")
+  }
+  // Keep the mobile viewport stable when styles are replaced or disabled.
   ensureViewportMeta(doc)
 
   const style = doc.createElement("style")
@@ -436,5 +329,9 @@ export function applyLayoutOverride(
   style.setAttribute("data-htdr-injected", "true")
   style.textContent = `${css}\n${MOBILE_OVERFLOW_CSS}`
   ;(doc.head || doc.documentElement).appendChild(style)
+  undoOverrides.set(doc, () => {
+    style.remove()
+    for (const restore of restoreMarkers) restore()
+  })
   return true
 }

@@ -1,4 +1,5 @@
 import { initializeLibrary } from "../../src/daemon/init.ts"
+import { saveSettings } from "../../src/daemon/settings.ts"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { createServer as createHttpServer } from "node:http"
 import { createServer as createNetServer, type AddressInfo } from "node:net"
@@ -44,6 +45,18 @@ test("server - dynamic HTML injection and file preservation on disk", async () =
     await writeFile(join(documentDir, "style.css?v=123.css"), "body { background: #fff; }", "utf8")
 
     await initializeLibrary(tmpDir, { seedSample: false, saveGlobalPointer: false })
+    await saveSettings(tmpDir, {
+      styleOverrideMode: "never",
+      pruneRules: [
+        {
+          name: "Example layout",
+          host: "example.org",
+          selectors: [],
+          enabled: false,
+          styleCss: 'article::after { content: "<tag>"; }',
+        },
+      ],
+    })
     const app = createApp({ archiveDir: tmpDir })
 
     // 1. Redirect /read/doc_xyz to /read/doc_xyz/
@@ -57,6 +70,9 @@ test("server - dynamic HTML injection and file preservation on disk", async () =
     const servedHtml = await docRes.text()
     expect(servedHtml).toContain('<meta name="htdr-doc-id" content="doc_xyz"')
     expect(servedHtml).toContain("/static/htdr-reader.js")
+    expect(servedHtml).toContain('<meta name="htdr-layout-settings"')
+    expect(servedHtml).toContain("&quot;styleOverrideMode&quot;:&quot;never&quot;")
+    expect(servedHtml).toContain("&lt;tag&gt;")
 
     // 3. Verify file on disk is completely untouched!
     const fileOnDiskAfter = await readFile(join(documentDir, "index.html"), "utf8")

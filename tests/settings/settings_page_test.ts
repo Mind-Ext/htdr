@@ -91,6 +91,30 @@ test("theme changes auto-save without manual save controls", async () => {
   expect(button("Discard changes")).toBeUndefined()
 })
 
+test("the Reader style override mode auto-saves", async () => {
+  let savedSettings: SettingsSnapshot["settings"] | undefined
+  vi.stubGlobal(
+    "fetch",
+    createSaveFetch((settings) => {
+      savedSettings = settings
+    }),
+  )
+  await mount()
+  const select = root.querySelector<HTMLSelectElement>("#appearance select")!
+  expect(select.closest("label")?.firstChild?.textContent?.trim()).toBe(
+    "Apply style overrides automatically",
+  )
+  expect(select.value).toBe("site-rules")
+  expect(Array.from(select.options, (option) => option.textContent)).toEqual([
+    "Never",
+    "Site rules only",
+    "Site rules with global fallback",
+  ])
+  select.value = "automatic-fallback"
+  select.dispatchEvent(new Event("change", { bubbles: true }))
+  await vi.waitFor(() => expect(savedSettings?.styleOverrideMode).toBe("automatic-fallback"))
+})
+
 test("Auto-save sends a revision and separate annotation default, then clears the draft", async () => {
   let savedSettings: SettingsSnapshot["settings"] | undefined
   const fetch = createSaveFetch((s) => {
@@ -164,6 +188,7 @@ test("settings layout includes Reader, Library, Ingestion sections, Library link
 
   await mount()
   expect(root.querySelector("header")).toBeNull()
+  expect(root.querySelector(".savebar")).toBeNull()
   expect(root.querySelector(".heading")).not.toBeNull()
   expect(root.querySelector("h1")?.textContent).toContain("Settings")
   expect(root.querySelector('.heading-actions a[href="/"]')?.textContent?.trim()).toBe("Library")
@@ -173,15 +198,14 @@ test("settings layout includes Reader, Library, Ingestion sections, Library link
   const navLinks = Array.from(root.querySelectorAll<HTMLAnchorElement>("nav.sections a")).map((a) =>
     a.getAttribute("href"),
   )
-  expect(navLinks).toEqual(["#reader", "#library", "#ingestion"])
+  expect(navLinks).toEqual(["#reader", "#library", "#sites", "#ingestion"])
 
   const sectionHeadings = Array.from(root.querySelectorAll(".settings-group .group-title")).map(
     (h) => h.textContent?.trim(),
   )
-  expect(sectionHeadings).toEqual(["Reader", "Library", "Ingestion"])
+  expect(sectionHeadings).toEqual(["Reader", "Library", "Sites", "Ingestion"])
   expect(root.querySelector("#styles h3")?.textContent).toBe("Highlight styles")
   expect(Array.from(root.querySelectorAll("#ingestion .card"), (card) => card.id)).toEqual([
-    "pruning",
     "scripts",
     "media",
   ])
@@ -323,9 +347,13 @@ test("Keyboard shortcuts card renders, accepts single keys without modifiers, an
   const annotationInput = root.querySelector<HTMLInputElement>(
     'input[aria-label="Toggle annotation sidebar"]',
   )!
+  const layoutInput = root.querySelector<HTMLInputElement>(
+    'input[aria-label="Toggle style override"]',
+  )!
   expect(style1Input.value).toBe("1")
   expect(outlineInput.value).toBe("q")
   expect(annotationInput.value).toBe("a")
+  expect(layoutInput.value).toBe("s")
 
   // Test onKeyDown: pressing backspace clears the shortcut
   style1Input.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true }))
@@ -345,6 +373,8 @@ test("Keyboard shortcuts card renders, accepts single keys without modifiers, an
   outlineInput.value = "p"
   outlineInput.dispatchEvent(new Event("input", { bubbles: true }))
   await vi.waitFor(() => expect(outlineInput.value).toBe("p"))
+  layoutInput.dispatchEvent(new KeyboardEvent("keydown", { key: "L", bubbles: true }))
+  await vi.waitFor(() => expect(layoutInput.value).toBe("l"))
 
   // Save changes
   expect(root.textContent).toContain("Waiting to save")
@@ -354,6 +384,7 @@ test("Keyboard shortcuts card renders, accepts single keys without modifiers, an
   await vi.waitFor(() => expect(savedSettings?.shortcuts.highlightStyle1).toBe("h"))
   expect(savedSettings?.shortcuts.toggleOutlineSidebar).toBe("p")
   expect(savedSettings?.shortcuts.toggleAnnotationSidebar).toBe("a")
+  expect(savedSettings?.shortcuts.toggleStyleOverride).toBe("l")
 })
 
 test("Library section renders Library folder card with Browse, Confirm, Open Folder, and Storage section with breakdown and BroomIcon", async () => {
@@ -470,166 +501,132 @@ test("Library section renders Library folder card with Browse, Confirm, Open Fol
   expect(broomIcon?.innerHTML).toContain("M13.5 10.5 22 2")
 })
 
-test("DOM pruning card renders default rules with summary toggle, allows disabling default rules, and adding/removing custom rules", async () => {
-  let savedSettings: SettingsSnapshot["settings"] | undefined
-  const fetch = createSaveFetch((s) => {
-    savedSettings = s
-  })
-  vi.stubGlobal("fetch", fetch)
+test("site rules show locked defaults and save custom controls independently", async () => {
+  const writes: SettingsSnapshot["settings"][] = []
+  vi.stubGlobal(
+    "fetch",
+    createSaveFetch((settings) => writes.push(settings)),
+  )
   await mount()
 
-  const pruningCard = root.querySelector("#pruning")!
-  expect(pruningCard).not.toBeNull()
-  expect(pruningCard.querySelector("h3")?.textContent).toBe("DOM pruning")
-
+  const siteCard = root.querySelector("#sites #pruning")!
+  const rules = Array.from(siteCard.querySelectorAll<HTMLDetailsElement>("details.prune-rule"))
   const defaultCount = DEFAULT_SETTINGS.pruneRules.length
-  const addedIndex = defaultCount
-  const addedLabelIndex = defaultCount + 1
-
-  // Check default rules render inside <details class="prune-rule">
-  const rules = Array.from(pruningCard.querySelectorAll("details.prune-rule"))
   expect(rules).toHaveLength(defaultCount)
-
-  // Summary titles
-  const summaries = rules.map((r) => r.querySelector(".prune-title")?.textContent)
-  expect(summaries).toEqual(DEFAULT_SETTINGS.pruneRules.map((r) => r.name))
-
-  // Enable toggles: both are checked by default
-  const globalToggle = rules[0].querySelector<HTMLInputElement>('input[type="checkbox"]')!
-  const arxivToggle = rules[1].querySelector<HTMLInputElement>('input[type="checkbox"]')!
-  expect(globalToggle.checked).toBe(true)
-  expect(arxivToggle.checked).toBe(true)
-
-  // Default rules cannot be edited: inputs and textareas have disabled attribute
-  const name1 = rules[0].querySelector<HTMLInputElement>('input[aria-label="Pruning name 1"]')!
-  const host1 = rules[0].querySelector<HTMLInputElement>('input[aria-label="Pruning host 1"]')!
-  const selectors1 = rules[0].querySelector<HTMLTextAreaElement>(
-    'textarea[aria-label="Pruning selectors 1"]',
-  )!
-  expect(name1.disabled).toBe(true)
-  expect(host1.disabled).toBe(true)
-  expect(selectors1.disabled).toBe(true)
-  expect(rules[0].querySelector(".hint")?.textContent).toContain(
-    "Default rules cannot be edited, but can be disabled.",
+  expect(rules.every((rule) => !rule.open)).toBe(true)
+  expect(rules.map((rule) => rule.querySelector(".prune-title")?.textContent)).toEqual(
+    DEFAULT_SETTINGS.pruneRules.map((rule) => rule.name.replace(/ \(default\)$/, "")),
   )
+  expect(siteCard.querySelector("summary input")).toBeNull()
 
-  // Default rules do not have a Trash button
-  expect(rules[0].querySelector('button[aria-label="Remove pruning rule 1"]')).toBeNull()
+  const [global] = rules
+  const name = global.querySelector<HTMLInputElement>('input[aria-label="Rule name 1"]')!
+  const host = global.querySelector<HTMLInputElement>('input[aria-label="Rule host 1"]')!
+  const selectors = global.querySelector<HTMLTextAreaElement>("textarea")!
+  expect(name.value).toBe("Global")
+  expect(host.value).toBe("*")
+  expect(name.readOnly).toBe(true)
+  expect(host.readOnly).toBe(true)
+  expect(selectors.readOnly).toBe(true)
+  expect(global.querySelectorAll('[role="switch"]')).toHaveLength(1)
+  expect(global.querySelectorAll("button")).toHaveLength(0)
+  expect(global.textContent).toContain("Default rules cannot be edited, but can be disabled.")
 
-  // 1. Disable Global (default) rule
+  const arxiv = rules[DEFAULT_SETTINGS.pruneRules.findIndex((rule) => rule.host === "arxiv.org")]
+  const arxivStyle = arxiv.querySelectorAll<HTMLInputElement>('[role="switch"]')[1]
+  expect(arxivStyle.disabled).toBe(false)
+  expect(arxivStyle.checked).toBe(true)
+  const arxivCss = arxiv.querySelectorAll("textarea")[1]
+  expect(arxivCss.value).toBe("")
+  expect(arxivCss.readOnly).toBe(true)
+
+  const natureIndex = DEFAULT_SETTINGS.pruneRules.findIndex((rule) => rule.host === "nature.com")
+  const nature = rules[natureIndex]
+  const [naturePruning, natureStyle] = nature.querySelectorAll<HTMLInputElement>('[role="switch"]')
+  expect(naturePruning.checked).toBe(true)
+  expect(natureStyle.checked).toBe(true)
+  const natureCss = nature.querySelectorAll("textarea")[1]
+  expect(natureCss.readOnly).toBe(true)
+  expect(natureCss.value.split("\n").slice(0, 3)).toEqual([
+    ".c-article-main { justify-content: center !important; }",
+    "main.js-main-column {",
+    "  max-width: var(--htdr-col-width, 820px) !important;",
+  ])
+  natureStyle.click()
+
+  const globalToggle = global.querySelector<HTMLInputElement>('[role="switch"]')!
   globalToggle.click()
   await vi.waitFor(() => expect(globalToggle.checked).toBe(false))
-  expect(root.textContent).toContain("Unapplied changes")
 
-  // 2. Add custom rule
-  const addBtn = button("Add rule")
-  expect(addBtn).toBeDefined()
-  addBtn.click()
-
-  await vi.waitFor(() => {
-    expect(pruningCard.querySelectorAll("details.prune-rule")).toHaveLength(defaultCount + 1)
-  })
-
-  const newRule = pruningCard.querySelectorAll("details.prune-rule")[addedIndex]
-  const newName = newRule.querySelector<HTMLInputElement>(
-    `input[aria-label="Pruning name ${addedLabelIndex}"]`,
-  )!
-  const newHost = newRule.querySelector<HTMLInputElement>(
-    `input[aria-label="Pruning host ${addedLabelIndex}"]`,
-  )!
-  const newSelectors = newRule.querySelector<HTMLTextAreaElement>(
-    `textarea[aria-label="Pruning selectors ${addedLabelIndex}"]`,
-  )!
-  const removeBtn = newRule.querySelector<HTMLButtonElement>(
-    `button[aria-label="Remove pruning rule ${addedLabelIndex}"]`,
-  )!
-
-  expect(newName.value).toBe("Untitled rule")
-  expect(newRule.querySelector("summary button")).toBeNull()
-  expect(newRule.querySelector("summary")?.textContent).not.toContain("Enabled")
-  expect(newName.disabled).toBe(false)
-  expect(newHost.disabled).toBe(false)
-  expect(newSelectors.disabled).toBe(false)
-  expect(removeBtn).not.toBeNull()
-
-  // Fill in custom rule
-  newName.value = "Custom Blog"
-  newName.dispatchEvent(new Event("input", { bubbles: true }))
+  button("Add rule").click()
   await vi.waitFor(() =>
-    expect(
-      pruningCard.querySelector<HTMLInputElement>(
-        `input[aria-label="Pruning name ${addedLabelIndex}"]`,
-      )!.value,
-    ).toBe("Custom Blog"),
+    expect(siteCard.querySelectorAll("details")).toHaveLength(defaultCount + 1),
   )
-
-  const currentHost = pruningCard.querySelector<HTMLInputElement>(
-    `input[aria-label="Pruning host ${addedLabelIndex}"]`,
+  const custom = siteCard.querySelectorAll("details")[defaultCount]
+  expect(custom.open).toBe(true)
+  const customPruning = custom.querySelector<HTMLInputElement>('[role="switch"]')!
+  expect(customPruning.checked).toBe(true)
+  expect(customPruning.disabled).toBe(false)
+  const customName = custom.querySelector<HTMLInputElement>('input[aria-label^="Rule name"]')!
+  const customHost = custom.querySelector<HTMLInputElement>('input[aria-label^="Rule host"]')!
+  const customCss = custom.querySelector<HTMLTextAreaElement>(
+    'textarea[aria-label^="Style override CSS"]',
   )!
-  currentHost.value = "myblog.example"
-  currentHost.dispatchEvent(new Event("input", { bubbles: true }))
-  await vi.waitFor(() =>
-    expect(
-      pruningCard.querySelector<HTMLInputElement>(
-        `input[aria-label="Pruning host ${addedLabelIndex}"]`,
-      )!.value,
-    ).toBe("myblog.example"),
-  )
-
-  const currentSelectors = pruningCard.querySelector<HTMLTextAreaElement>(
-    `textarea[aria-label="Pruning selectors ${addedLabelIndex}"]`,
-  )!
-  currentSelectors.value = ".cookie\n.ads"
-  currentSelectors.dispatchEvent(new Event("input", { bubbles: true }))
-  await vi.waitFor(() =>
-    expect(
-      pruningCard.querySelector<HTMLTextAreaElement>(
-        `textarea[aria-label="Pruning selectors ${addedLabelIndex}"]`,
-      )!.value,
-    ).toBe(".cookie\n.ads"),
-  )
-
-  // Apply the entire pruning card.
-  button("Apply pruning rules").click()
-  await vi.waitFor(() =>
-    expect(fetch.mock.calls.some(([url]) => url === "/api/settings")).toBe(true),
-  )
-  await vi.waitFor(() => expect(root.textContent).toContain("Changes saved."))
-
-  expect(savedSettings?.pruneRules).toHaveLength(defaultCount + 1)
-  expect(savedSettings?.pruneRules[0]).toMatchObject({
-    name: "Global (default)",
-    enabled: false,
-    isDefault: true,
-  })
-  expect(savedSettings?.pruneRules[1]).toMatchObject({
-    name: "arXiv (default)",
-    enabled: true,
-    isDefault: true,
-  })
-  expect(savedSettings?.pruneRules[addedIndex]).toMatchObject({
+  expect(customName.readOnly).toBe(false)
+  expect(customHost.readOnly).toBe(false)
+  expect(customCss.readOnly).toBe(false)
+  custom.open = false
+  for (const [field, value] of [
+    [customName, "Custom Blog"],
+    [customHost, "myblog.example"],
+    [customCss, "main { max-width: 800px; }"],
+  ] as const) {
+    field.value = value
+    field.dispatchEvent(new Event("input", { bubbles: true }))
+  }
+  const [save, remove] = custom.querySelectorAll("button")
+  expect(save.textContent?.trim()).toBe("Save rule")
+  expect(remove.textContent?.trim()).toBe("Remove rule")
+  await vi.waitFor(() => expect(writes).toHaveLength(2))
+  expect(custom.open).toBe(false)
+  expect(writes[1].pruneRules).toHaveLength(defaultCount)
+  expect(writes[1].pruneRules[natureIndex]).toMatchObject({ enabled: true, styleEnabled: false })
+  expect(writes[1].pruneSelectors["nature.com"]).toBeDefined()
+  expect(writes[1].pruneSelectors["*"]).toBeUndefined()
+  await vi.waitFor(() => expect(save.disabled).toBe(false))
+  save.click()
+  await vi.waitFor(() => expect(writes).toHaveLength(3))
+  expect(writes[2].pruneRules.at(-1)).toMatchObject({
     name: "Custom Blog",
     host: "myblog.example",
-    selectors: [".cookie", ".ads"],
+    selectors: [],
+    styleEnabled: true,
+    styleCss: "main { max-width: 800px; }",
+  })
+  expect(writes[2].pruneSelectors["myblog.example"]).toBeUndefined()
+  await vi.waitFor(() => expect(remove.disabled).toBe(false))
+  remove.click()
+  await vi.waitFor(() => expect(siteCard.querySelectorAll("details")).toHaveLength(defaultCount))
+  expect(writes[3].pruneRules).toHaveLength(defaultCount)
+})
+
+test("site rules for the same saved hostname share a collapsible row", async () => {
+  await mount()
+  const next = initial()
+  next.revision = "with-custom-rule"
+  next.settings.pruneRules.push({
+    name: "Nature",
+    host: "nature.com",
+    selectors: [".custom"],
     enabled: true,
   })
-  // Global was disabled, so '*' is not in pruneSelectors
-  expect(savedSettings?.pruneSelectors["*"]).toBeUndefined()
-  expect(savedSettings?.pruneSelectors["arxiv.org"]).toBeDefined()
-  expect(savedSettings?.pruneSelectors["myblog.example"]).toEqual([".cookie", ".ads"])
-
-  // 3. Remove custom rule
-  root
-    .querySelector<HTMLButtonElement>(
-      `#pruning button[aria-label="Remove pruning rule ${addedLabelIndex}"]`,
-    )!
-    .click()
-  await vi.waitFor(() => {
-    expect(root.querySelectorAll("#pruning details.prune-rule")).toHaveLength(defaultCount)
-  })
-  expect(root.textContent).toContain("Unapplied changes")
-  button("Apply pruning rules").click()
-  await vi.waitFor(() => expect(savedSettings?.pruneRules).toHaveLength(defaultCount))
+  listener(next)
+  const findSite = () => root.querySelectorAll("#sites details")[2]
+  await vi.waitFor(() => expect(findSite().querySelectorAll(".prune-body")).toHaveLength(2))
+  const site = findSite()
+  expect(root.querySelectorAll("#sites details")).toHaveLength(DEFAULT_SETTINGS.pruneRules.length)
+  expect(site.querySelector("summary")?.textContent).toContain("Nature")
+  expect(site.textContent).toContain("Nature (custom)")
 })
 
 test("auto-save serializes requests, preserves newer edits, and recognizes its disk notification", async () => {
@@ -688,52 +685,63 @@ test("failed auto-save retains edits and allows retry without looping requests",
   await vi.waitFor(() => expect(root.textContent).toContain("Changes saved."))
 })
 
-test("script regex validation runs on Apply and retains invalid drafts", async () => {
+test("script regex validation runs on Save and retains invalid drafts", async () => {
   const fetch = createSaveFetch()
   vi.stubGlobal("fetch", fetch)
   await mount()
   const input = root.querySelector<HTMLTextAreaElement>("#scripts textarea")!
   input.value = "["
   input.dispatchEvent(new Event("input", { bubbles: true }))
-  await vi.waitFor(() => expect(button("Apply script rules").disabled).toBe(false))
-  button("Apply script rules").click()
+  await vi.waitFor(() => expect(button("Save").disabled).toBe(false))
+  button("Save").click()
   await vi.waitFor(() => expect(root.querySelector("#scripts [role=alert]")).not.toBeNull())
   expect(fetch.mock.calls.some(([url]) => url === "/api/settings")).toBe(false)
   expect(input.value).toBe("[")
   input.value = "example\\.org"
   input.dispatchEvent(new Event("input", { bubbles: true }))
-  await vi.waitFor(() => expect(button("Apply script rules").disabled).toBe(false))
-  button("Apply script rules").click()
-  await vi.waitFor(() => expect(button("Apply script rules").disabled).toBe(true))
+  await vi.waitFor(() => expect(button("Save").disabled).toBe(false))
+  button("Save").click()
+  await vi.waitFor(() => expect(button("Save").disabled).toBe(true))
   expect(fetch.mock.calls.filter(([url]) => url === "/api/settings")).toHaveLength(1)
 })
 
-test("Apply preserves textarea whitespace and avoids redundant normalized writes", async () => {
+test("Save preserves textarea whitespace and avoids redundant normalized writes", async () => {
   const fetch = createSaveFetch()
   vi.stubGlobal("fetch", fetch)
   await mount()
   const input = root.querySelector<HTMLTextAreaElement>("#scripts textarea")!
   input.value = "example\\.org\n"
   input.dispatchEvent(new Event("input", { bubbles: true }))
-  await vi.waitFor(() => expect(button("Apply script rules").disabled).toBe(false))
-  button("Apply script rules").click()
-  await vi.waitFor(() => expect(button("Apply script rules").disabled).toBe(true))
+  await vi.waitFor(() => expect(button("Save").disabled).toBe(false))
+  button("Save").click()
+  await vi.waitFor(() => expect(button("Save").disabled).toBe(true))
   expect(input.value).toBe("example\\.org\n")
   input.value += "\n"
   input.dispatchEvent(new Event("input", { bubbles: true }))
-  await vi.waitFor(() => expect(root.textContent).toContain("Unapplied changes"))
-  await vi.waitFor(() => expect(button("Apply script rules").disabled).toBe(false))
-  button("Apply script rules").click()
-  await vi.waitFor(() => expect(button("Apply script rules").disabled).toBe(true))
+  await vi.waitFor(() =>
+    expect(root.querySelector("#scripts .rule-save [role=status]")?.textContent).toBe(
+      "Unsaved changes",
+    ),
+  )
+  await vi.waitFor(() => expect(button("Save").disabled).toBe(false))
+  button("Save").click()
+  await vi.waitFor(() => expect(button("Save").disabled).toBe(true))
   expect(input.value).toBe("example\\.org\n\n")
   expect(fetch.mock.calls.filter(([url]) => url === "/api/settings")).toHaveLength(1)
 })
 
-test("script rules stay local after blur and require explicit Apply", async () => {
+test("script rules stay local after blur and require explicit Save", async () => {
   const fetch = createSaveFetch()
   vi.stubGlobal("fetch", fetch)
   await mount()
   const input = root.querySelector<HTMLTextAreaElement>("#scripts textarea")!
+  const testUrl = root.querySelector<HTMLInputElement>('[aria-label="Script URL to test"]')!
+  expect(button("Save").parentElement?.lastElementChild?.textContent).toBe(
+    "One regular expression per line.",
+  )
+  expect(
+    button("Save").compareDocumentPosition(testUrl) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
   input.focus()
   input.value = "^h"
   input.dispatchEvent(new Event("input", { bubbles: true }))
@@ -744,9 +752,10 @@ test("script rules stay local after blur and require explicit Apply", async () =
   input.blur()
   await new Promise((resolve) => setTimeout(resolve, 500))
   expect(fetch.mock.calls.some(([url]) => url === "/api/settings")).toBe(false)
-  await vi.waitFor(() => expect(button("Apply script rules").disabled).toBe(false))
-  button("Apply script rules").click()
-  await vi.waitFor(() => expect(button("Apply script rules").disabled).toBe(true))
+  await vi.waitFor(() => expect(button("Save").disabled).toBe(false))
+  button("Save").click()
+  await vi.waitFor(() => expect(button("Save").disabled).toBe(true))
+  expect(root.querySelector("#scripts .rule-save [role=status]")?.textContent).toBe("")
   const payload = JSON.parse(
     fetch.mock.calls.find(([url]) => url === "/api/settings")![1]!.body!,
   ) as SettingsSnapshot["settings"]
@@ -771,11 +780,14 @@ test("an incomplete new pruning rule stays local while other options auto-save",
   await vi.waitFor(() => expect(savedSettings?.theme).toBe("dark"))
   expect(savedSettings!.pruneRules).toHaveLength(defaultCount)
   expect(root.querySelectorAll("details.prune-rule")).toHaveLength(defaultCount + 1)
-  expect(root.textContent).toContain("Complete the host and selectors before applying this rule.")
+  expect(root.querySelector("#sites .rule-save [role=status]")?.textContent).toBe("Unsaved changes")
+  await vi.waitFor(() =>
+    expect(root.querySelector(".savebar")?.textContent).toContain("Changes saved."),
+  )
   expect(button("Retry save")).toBeUndefined()
 })
 
-test("Apply isolates rule cards from auto-save and validates CSS before writing", async () => {
+test("Saving isolates rule cards from auto-save and validates CSS before writing", async () => {
   const defaultCount = DEFAULT_SETTINGS.pruneRules.length
   const addedLabelIndex = defaultCount + 1
   const writes: SettingsSnapshot["settings"][] = []
@@ -788,15 +800,12 @@ test("Apply isolates rule cards from auto-save and validates CSS before writing"
   await vi.waitFor(() =>
     expect(root.querySelectorAll("details.prune-rule")).toHaveLength(defaultCount + 1),
   )
-  const name = root.querySelector<HTMLInputElement>(
-    `[aria-label="Pruning name ${addedLabelIndex}"]`,
-  )!
-  const host = root.querySelector<HTMLInputElement>(
-    `[aria-label="Pruning host ${addedLabelIndex}"]`,
-  )!
+  const name = root.querySelector<HTMLInputElement>(`[aria-label="Rule name ${addedLabelIndex}"]`)!
+  const host = root.querySelector<HTMLInputElement>(`[aria-label="Rule host ${addedLabelIndex}"]`)!
   const css = root.querySelector<HTMLTextAreaElement>(
     `[aria-label="Pruning selectors ${addedLabelIndex}"]`,
   )!
+  const saveRule = css.closest("details")!.querySelector<HTMLButtonElement>("button")!
   const regex = root.querySelector<HTMLTextAreaElement>("#scripts textarea")!
   name.value = "Custom"
   name.dispatchEvent(new Event("input", { bubbles: true }))
@@ -811,8 +820,8 @@ test("Apply isolates rule cards from auto-save and validates CSS before writing"
   expect(writes[0].theme).toBe("dark")
   expect(writes[0].pruneRules).toEqual(initial().settings.pruneRules)
   expect(writes[0].scriptWhitelist).toEqual(initial().settings.scriptWhitelist)
-  await vi.waitFor(() => expect(button("Apply pruning rules").disabled).toBe(false))
-  button("Apply pruning rules").click()
+  await vi.waitFor(() => expect(saveRule.disabled).toBe(false))
+  saveRule.click()
   await vi.waitFor(() =>
     expect(root.querySelector("#pruning [role=alert]")?.textContent).toContain(
       "Invalid CSS selector",
@@ -822,19 +831,19 @@ test("Apply isolates rule cards from auto-save and validates CSS before writing"
   css.value = ".ads\n"
   css.dispatchEvent(new Event("input", { bubbles: true }))
   await vi.waitFor(() => expect(css.value).toBe(".ads\n"))
-  button("Apply pruning rules").click()
+  saveRule.click()
   await vi.waitFor(() => expect(writes).toHaveLength(2))
   expect(writes[1].pruneRules.at(-1)?.selectors).toEqual([".ads"])
   expect(writes[1].scriptWhitelist).toEqual(initial().settings.scriptWhitelist)
   expect(writes[1].theme).toBe("dark")
-  await vi.waitFor(() => expect(button("Apply script rules").disabled).toBe(false))
-  button("Apply script rules").click()
+  await vi.waitFor(() => expect(button("Save").disabled).toBe(false))
+  button("Save").click()
   await vi.waitFor(() => expect(root.querySelector("#scripts [role=alert]")).not.toBeNull())
   expect(writes).toHaveLength(2)
   regex.value = "example\\.org"
   regex.dispatchEvent(new Event("input", { bubbles: true }))
   await vi.waitFor(() => expect(regex.value).toBe("example\\.org"))
-  button("Apply script rules").click()
+  button("Save").click()
   await vi.waitFor(() => expect(writes).toHaveLength(3))
   expect(writes[2].scriptWhitelist).toEqual(["example\\.org"])
   expect(writes[2].pruneRules).toEqual(writes[1].pruneRules)

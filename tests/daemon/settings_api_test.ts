@@ -110,8 +110,8 @@ test("shortcuts validation accepts single keys, strips legacy style shortcuts, a
   const initial = (await (await app.request("/")).json()) as SettingsSnapshot
 
   const validSettings = structuredClone(initial.settings)
-  validSettings.shortcuts = {
-    highlightStyle1: "X",
+  const legacyShortcuts = {
+    highlightStyle1: "S",
     highlightStyle2: "",
     highlightStyle3: "",
     highlightStyle4: "",
@@ -124,11 +124,12 @@ test("shortcuts validation accepts single keys, strips legacy style shortcuts, a
   const saved = await app.request("/", {
     method: "PUT",
     headers: { "If-Match": initial.revision, "Content-Type": "application/json" },
-    body: JSON.stringify(validSettings),
+    body: JSON.stringify({ ...validSettings, shortcuts: legacyShortcuts }),
   })
   expect(saved.status).toBe(200)
   const savedData = (await saved.json()) as SettingsSnapshot
-  expect(savedData.settings.shortcuts.highlightStyle1).toBe("x")
+  expect(savedData.settings.shortcuts.highlightStyle1).toBe("s")
+  expect(savedData.settings.shortcuts.toggleStyleOverride).toBe("")
   expect(savedData.settings.shortcuts.toggleOutlineSidebar).toBe("y")
   expect(savedData.settings.shortcuts.toggleAnnotationSidebar).toBe("z")
   expect(
@@ -468,4 +469,46 @@ test("settings API manages pruning rules, locks default rules, derives active se
   expect(savedInvalidCss.status).toBe(400)
   const invalidBody = (await savedInvalidCss.json()) as { error?: string }
   expect(invalidBody.error).toContain("Invalid CSS selector")
+})
+
+test("settings API persists style-only site rules and validates override CSS", async () => {
+  const { app } = await setup()
+  const initial = (await (await app.request("/")).json()) as SettingsSnapshot
+  expect(initial.settings.styleOverrideMode).toBe("site-rules")
+  const next = structuredClone(initial.settings)
+  next.styleOverrideMode = "automatic-fallback"
+  next.pruneRules.find((rule) => rule.host === "nature.com")!.styleEnabled = false
+  next.pruneRules.push({
+    name: "Example layout",
+    host: "example.org",
+    selectors: [],
+    enabled: true,
+    styleCss: "main { margin: auto }",
+  })
+  const put = (settings: unknown, revision: string) =>
+    app.request("/", {
+      method: "PUT",
+      headers: { "If-Match": revision, "Content-Type": "application/json" },
+      body: JSON.stringify(settings),
+    })
+  expect((await put(next, initial.revision)).status).toBe(200)
+  const saved = (await (await app.request("/")).json()) as SettingsSnapshot
+  expect(saved.settings.styleOverrideMode).toBe("automatic-fallback")
+  expect(saved.settings.pruneRules.find((rule) => rule.host === "nature.com")).toMatchObject({
+    enabled: true,
+    styleEnabled: false,
+  })
+  expect(saved.settings.pruneRules.at(-1)).toMatchObject({
+    styleCss: "main { margin: auto }",
+    styleEnabled: true,
+  })
+  expect(saved.settings.pruneSelectors["example.org"]).toBeUndefined()
+
+  const invalid = structuredClone(saved.settings)
+  invalid.pruneRules.at(-1)!.styleCss = "main[ { margin: auto }"
+  const response = await put(invalid, saved.revision)
+  expect(response.status).toBe(400)
+  expect(await response.json()).toMatchObject({
+    error: "Invalid style override CSS for example.org.",
+  })
 })

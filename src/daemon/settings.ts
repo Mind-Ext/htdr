@@ -25,6 +25,17 @@ function validateSettings(value: unknown): Settings {
     for (const selector of rule.selectors) {
       allSelectors.add(selector)
     }
+    if (rule.styleCss) {
+      try {
+        parseCss(rule.styleCss, {
+          onParseError: (error) => {
+            throw error
+          },
+        })
+      } catch {
+        throw new Error(`Invalid style override CSS for ${rule.host}.`)
+      }
+    }
   }
   for (const selectors of Object.values(settings.pruneSelectors ?? {})) {
     for (const selector of selectors) {

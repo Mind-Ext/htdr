@@ -65,6 +65,7 @@ import {
   updateFaviconBadge,
 } from "../../src/reader/favicon.ts"
 import type { W3CAnnotation } from "../../src/shared/types.ts"
+import { DEFAULT_SETTINGS, READER_LAYOUT_SETTINGS_META } from "../../src/shared/settings.ts"
 
 const originalLocationDesc = Object.getOwnPropertyDescriptor(window, "location")
 const originalLocalStorageDesc = Object.getOwnPropertyDescriptor(window, "localStorage")
@@ -380,6 +381,69 @@ test("reader - initReader mounts isolated Shadow DOM workspace and renders UI co
   const resizerEl = host?.shadowRoot?.getElementById("htdr-sidebar-resizer")
   expect(resizerEl?.getAttribute("role")).toStrictEqual("separator")
   expect(resizerEl?.getAttribute("aria-orientation")).toStrictEqual("vertical")
+})
+
+test("reader - style override button follows the Reader setting and supports a manual override", async () => {
+  const settings = { ...DEFAULT_SETTINGS, styleOverrideMode: "never" }
+  let finishSettings!: (response: Response) => void
+  const settingsResponse = new Promise<Response>((resolve) => {
+    finishSettings = resolve
+  })
+  globalThis.fetch = vi.fn(async (url) =>
+    String(url).endsWith("/api/settings") ? settingsResponse : Response.json([]),
+  )
+  Object.defineProperty(window, "location", {
+    value: {
+      protocol: "http:",
+      origin: "http://127.0.0.1:23742",
+      pathname: "/read/layout-test/",
+      href: "http://127.0.0.1:23742/read/layout-test/",
+      port: "23742",
+      hostname: "127.0.0.1",
+    },
+    configurable: true,
+  })
+  window.__HTDR_DATA__ = {
+    metadata: { id: "layout-test", sourceUrl: "https://www.nature.com/article" },
+    annotations: [],
+  }
+  document.body.innerHTML = "<article><p>Article text.</p></article>"
+  const layoutMeta = document.createElement("meta")
+  layoutMeta.name = READER_LAYOUT_SETTINGS_META
+  layoutMeta.content = JSON.stringify(settings)
+  document.head.appendChild(layoutMeta)
+
+  vi.stubGlobal("EventSource", undefined)
+  try {
+    await initReader()
+    const shadow = document.getElementById("htdr-root")!.shadowRoot!
+    const toggle = await vi.waitFor(() => {
+      const button = shadow.querySelector<HTMLButtonElement>("#htdr-style-override")
+      expect(button).not.toBeNull()
+      return button!
+    })
+    const style = () => document.getElementById("htdr-layout-override")
+    expect(shadow.querySelector("#htdr-sidebar-toggle")!.nextElementSibling).toBe(
+      toggle.parentElement,
+    )
+    expect(toggle.title).toBe("Enable style override")
+    expect(toggle.getAttribute("aria-pressed")).toBe("false")
+    expect(toggle.getAttribute("aria-keyshortcuts")).toBe("s")
+    expect(style()).toBeNull()
+    finishSettings(Response.json({ settings }))
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "s", bubbles: true }))
+    await vi.waitFor(() => expect(toggle.title).toBe("Disable style override"))
+    expect(toggle.getAttribute("aria-pressed")).toBe("true")
+    expect(style()?.textContent).toContain("main.js-main-column")
+    shadow.querySelector<HTMLButtonElement>(".htdr-layout-reset")!.click()
+    await vi.waitFor(() => expect(toggle.title).toBe("Enable style override"))
+    expect(style()).toBeNull()
+    expect(shadow.querySelector(".htdr-layout-reset")).toBeNull()
+  } finally {
+    window.dispatchEvent(new PageTransitionEvent("pagehide"))
+    vi.unstubAllGlobals()
+  }
 })
 
 test("reader - live mode selection -> toolbar -> Highlight commits annotation, syncs PUT, and pulses on jump", async () => {

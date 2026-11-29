@@ -1,4 +1,5 @@
 import { SETTINGS_CSS } from "./styles.ts"
+import { SiteRules, type SiteRow } from "./site_rules.tsx"
 import { LibraryFolderCard, StorageSection } from "./storage.tsx"
 import { render } from "preact"
 import { useEffect, useRef, useState } from "preact/hooks"
@@ -7,52 +8,46 @@ import {
   getOrderedStyleKeys,
   parseSettings,
   STYLE_MODES,
+  type PruneRule,
+  type StyleOverrideMode,
   type Settings,
   type SettingsSnapshot,
 } from "../shared/settings.ts"
+import { builtInStyleCss } from "../shared/site_layouts.ts"
 import { connectSettings } from "../shared/settings_client.ts"
 import { applyThemeToElement, resolveHighlightColors, type HighlightColor } from "../ui/tokens.ts"
 import { Button, ThemeToggle } from "../ui/primitives.tsx"
-import {
-  ChevronRightIcon,
-  PlusIcon,
-  GripHorizontalIcon,
-  LibraryIcon,
-  RefreshCwIcon,
-  SettingsIcon,
-  TrashIcon,
-} from "../ui/icons.tsx"
+import { GripHorizontalIcon, LibraryIcon, RefreshCwIcon, SettingsIcon } from "../ui/icons.tsx"
 
-type PruneRow = {
-  name: string
-  host: string
-  selectors: string
-  enabled: boolean
-  isDefault?: boolean
-}
-const rowsFor = (settings: Settings): PruneRow[] =>
-  (settings.pruneRules ?? []).map((rule) => ({
-    name: rule.name,
-    host: rule.host,
-    selectors: rule.selectors.join("\n"),
-    enabled: rule.enabled,
-    ...(rule.isDefault ? { isDefault: true } : {}),
-  }))
 const lines = (text: string) =>
   text
     .split("\n")
     .map((s) => s.trim())
     .filter(Boolean)
 
+function siteRule(row: SiteRow): PruneRule {
+  return {
+    name: row.name.trim(),
+    host: row.host.trim().toLowerCase(),
+    selectors: lines(row.selectors),
+    enabled: row.enabled,
+    ...(row.isDefault
+      ? { isDefault: true, styleEnabled: row.styleEnabled }
+      : { styleCss: row.styleCss, styleEnabled: row.styleEnabled }),
+  }
+}
+
 export function SettingsApp() {
   const [snapshot, setSnapshot] = useState<SettingsSnapshot | null>(null)
   const [draft, setDraft] = useState<Settings>(structuredClone(DEFAULT_SETTINGS))
-  const [rows, setRows] = useState<PruneRow[]>([])
+  const [rows, setRows] = useState<SiteRow[]>([])
+  const nextRowId = useRef(0)
   const [patterns, setPatterns] = useState("")
   const [savedEdits, setSavedEdits] = useState("")
-  const [savedRows, setSavedRows] = useState("")
+  const [savedRows, setSavedRows] = useState<SiteRow[]>([])
   const [savedPatterns, setSavedPatterns] = useState("")
-  const [ruleErrors, setRuleErrors] = useState({ pruning: "", scripts: "" })
+  const [scriptError, setScriptError] = useState("")
+  const [siteErrors, setSiteErrors] = useState<ReadonlyMap<number, string>>(new Map())
   const [retryable, setRetryable] = useState(false)
   const [conflict, setConflict] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -65,21 +60,41 @@ export function SettingsApp() {
   const [testResult, setTestResult] = useState("")
   const edits = JSON.stringify(draft)
   const autoDirty = snapshot !== null && edits !== savedEdits
-  const pruningDirty = snapshot !== null && JSON.stringify(rows) !== savedRows
+  const savedRowsById = new Map(savedRows.map((row) => [row.id, row]))
+  const dirtyRowIds = new Set(
+    rows
+      .filter((row) => JSON.stringify(row) !== JSON.stringify(savedRowsById.get(row.id)))
+      .map((row) => row.id),
+  )
+  const sitesDirty = snapshot !== null && dirtyRowIds.size > 0
+  const defaultToSave = rows.find(
+    (row) => row.isDefault && dirtyRowIds.has(row.id) && !siteErrors.has(row.id),
+  )
   const scriptsDirty = snapshot !== null && patterns !== savedPatterns
-  const dirty = autoDirty || pruningDirty || scriptsDirty
+  const dirty = autoDirty || sitesDirty || scriptsDirty
   const latest = useRef({ dirty, revision: snapshot?.revision })
   latest.current = { dirty, revision: snapshot?.revision }
 
   function accept(next: SettingsSnapshot) {
+    const nextRows = next.settings.pruneRules.map((rule): SiteRow => ({
+      id: nextRowId.current++,
+      name: rule.name,
+      host: rule.host,
+      selectors: rule.selectors.join("\n"),
+      enabled: rule.enabled,
+      styleCss: rule.isDefault ? builtInStyleCss(rule.host) : (rule.styleCss ?? ""),
+      styleEnabled: rule.styleEnabled ?? true,
+      ...(rule.isDefault ? { isDefault: true } : {}),
+    }))
     attempted.current = ""
     setSavedEdits(JSON.stringify(next.settings))
-    setSavedRows(JSON.stringify(rowsFor(next.settings)))
+    setSavedRows(nextRows)
     setSavedPatterns(next.settings.scriptWhitelist.join("\n"))
-    setRuleErrors({ pruning: "", scripts: "" })
+    setScriptError("")
+    setSiteErrors(new Map())
     setSnapshot(next)
     setDraft(structuredClone(next.settings))
-    setRows(rowsFor(next.settings))
+    setRows(nextRows)
     setPatterns(next.settings.scriptWhitelist.join("\n"))
     setConflict(false)
   }
@@ -139,6 +154,15 @@ export function SettingsApp() {
     setError("")
   }
 
+  function clearSiteError(id: number) {
+    setSiteErrors((previous) => {
+      if (!previous.has(id)) return previous
+      const errors = new Map(previous)
+      errors.delete(id)
+      return errors
+    })
+  }
+
   async function reload() {
     setBusy(true)
     try {
@@ -156,47 +180,64 @@ export function SettingsApp() {
 
   useEffect(() => {
     if (attempted.current !== edits) attempted.current = ""
-    if (!autoDirty || busy || saving || conflict || attempted.current === edits) return
+    if (busy || saving || conflict) return
+    const saveOptions = autoDirty && attempted.current !== edits
+    if (!saveOptions && !defaultToSave) return
     const timer = window.setTimeout(() => {
-      void save()
+      if (saveOptions) void save()
+      else if (defaultToSave) void save({ row: defaultToSave })
     }, 350)
     return () => window.clearTimeout(timer)
-  }, [edits, autoDirty, busy, saving, conflict, snapshot])
+  }, [edits, autoDirty, busy, saving, conflict, snapshot, defaultToSave])
 
-  async function save(section: "options" | "pruning" | "scripts" = "options") {
+  async function save(
+    section: "options" | "scripts" | { row: SiteRow; remove?: boolean } = "options",
+  ) {
     if (pending.current || saving || busy || !snapshot || conflict) return
+    const site = typeof section === "object" ? section : null
+    const previousSite = site && savedRowsById.get(site.row.id)
     if (section === "options") attempted.current = edits
     setSaving(true)
     if (section === "options") {
       setError("")
       setRetryable(false)
-    } else {
-      setRuleErrors((previous) => ({ ...previous, [section]: "" }))
+    } else if (section === "scripts") {
+      setScriptError("")
+    } else if (site) {
+      clearSiteError(site.row.id)
     }
     let validated = false
     try {
-      const pruneRules =
-        section === "pruning"
-          ? rows.map((r) => ({
-              name: r.name.trim(),
-              host: r.host.trim().toLowerCase(),
-              selectors: lines(r.selectors),
-              enabled: r.enabled,
-              ...(r.isDefault ? { isDefault: true } : {}),
-            }))
-          : snapshot.settings.pruneRules
+      if (
+        site &&
+        !site.remove &&
+        !site.row.isDefault &&
+        DEFAULT_SETTINGS.pruneRules.some((rule) => rule.name === site.row.name.trim())
+      ) {
+        throw new Error("Choose a name different from the built-in rule names.")
+      }
+      let nextSavedRows = savedRows
+      if (site?.remove) {
+        nextSavedRows = savedRows.filter((row) => row.id !== site.row.id)
+      } else if (site) {
+        nextSavedRows = previousSite
+          ? savedRows.map((row) => (row.id === site.row.id ? site.row : row))
+          : [...savedRows, site.row]
+      }
       const { pruneSelectors: _ignored, ...restDraft } =
         section === "options" ? draft : snapshot.settings
       const settings = parseSettings({
         ...restDraft,
         scriptWhitelist:
           section === "scripts" ? lines(patterns) : snapshot.settings.scriptWhitelist,
-        pruneRules,
+        pruneRules: site ? nextSavedRows.map(siteRule) : snapshot.settings.pruneRules,
       })
       const markSaved = () => {
         if (section === "options") setSavedEdits(edits)
-        else if (section === "pruning") setSavedRows(JSON.stringify(rows))
-        else setSavedPatterns(patterns)
+        else if (site) {
+          setSavedRows(nextSavedRows)
+          if (site.remove) setRows((previous) => previous.filter((row) => row.id !== site.row.id))
+        } else setSavedPatterns(patterns)
       }
       for (const rule of settings.pruneRules) {
         for (const selector of rule.selectors) {
@@ -234,9 +275,8 @@ export function SettingsApp() {
       if (section === "options") {
         setError(message)
         setRetryable(validated)
-      } else {
-        setRuleErrors((previous) => ({ ...previous, [section]: message }))
-      }
+      } else if (site) setSiteErrors((previous) => new Map(previous).set(site.row.id, message))
+      else setScriptError(message)
     } finally {
       pending.current = null
       setSaving(false)
@@ -335,6 +375,17 @@ export function SettingsApp() {
       </select>
     </label>
   )
+  const saveStatus = busy
+    ? "Loading…"
+    : saving
+      ? "Saving…"
+      : conflict
+        ? "Auto-save paused: reload settings to continue"
+        : autoDirty && error
+          ? "Changes not saved"
+          : autoDirty || defaultToSave
+            ? "Waiting to save…"
+            : status
 
   return (
     <>
@@ -345,7 +396,10 @@ export function SettingsApp() {
               <SettingsIcon size={21} />
               Settings
             </h1>
-            <p>Preferences save automatically. Apply script and pruning rule changes explicitly.</p>
+            <p>
+              Preferences save automatically. Custom site rules and script rules require manual
+              saving.
+            </p>
           </div>
           <div class="heading-actions">
             <a class="htdr-btn htdr-btn-secondary" href="/">
@@ -386,6 +440,7 @@ export function SettingsApp() {
           <nav class="sections" aria-label="Settings sections">
             <a href="#reader">Reader</a>
             <a href="#library">Library</a>
+            <a href="#sites">Sites</a>
             <a href="#ingestion">Ingestion</a>
           </nav>
           <div>
@@ -401,7 +456,7 @@ export function SettingsApp() {
                   />
                 </div>
                 <label class="row">
-                  Show the reader minimap
+                  Show annotation markers beside the scrollbar
                   <input
                     type="checkbox"
                     role="switch"
@@ -409,6 +464,19 @@ export function SettingsApp() {
                     checked={draft.minimapVisible}
                     onChange={(e) => change("minimapVisible", e.currentTarget.checked)}
                   />
+                </label>
+                <label class="row style-override-mode">
+                  Apply style overrides automatically
+                  <select
+                    value={draft.styleOverrideMode}
+                    onChange={(e) =>
+                      change("styleOverrideMode", e.currentTarget.value as StyleOverrideMode)
+                    }
+                  >
+                    <option value="never">Never</option>
+                    <option value="site-rules">Site rules only</option>
+                    <option value="automatic-fallback">Site rules with global fallback</option>
+                  </select>
                 </label>
               </div>
               <div class="card" id="styles">
@@ -581,6 +649,7 @@ export function SettingsApp() {
                       { key: "highlightStyle5", label: "Apply highlight style 5" },
                       { key: "toggleOutlineSidebar", label: "Toggle outline sidebar" },
                       { key: "toggleAnnotationSidebar", label: "Toggle annotation sidebar" },
+                      { key: "toggleStyleOverride", label: "Toggle style override" },
                     ] as const
                   ).map(({ key, label }) => (
                     <label class="shortcut-field" key={key}>
@@ -631,142 +700,34 @@ export function SettingsApp() {
               />
               <StorageSection archiveDir={snapshot.path.replace(/[/\\]settings\.json$/, "")} />
             </section>
+            <SiteRules
+              rows={rows}
+              savedRowsById={savedRowsById}
+              dirtyRowIds={dirtyRowIds}
+              controlsDisabled={busy || saving || conflict}
+              errors={siteErrors}
+              onUpdate={(id, fields) => {
+                clearSiteError(id)
+                setRows((previous) =>
+                  previous.map((row) => (row.id === id ? { ...row, ...fields } : row)),
+                )
+              }}
+              onAdd={() => {
+                const row: SiteRow = {
+                  id: nextRowId.current++,
+                  name: "Untitled rule",
+                  host: "",
+                  selectors: "",
+                  enabled: true,
+                  styleCss: "",
+                  styleEnabled: true,
+                }
+                setRows((previous) => [...previous, row])
+              }}
+              onSave={(row, remove) => void save({ row, remove })}
+            />
             <section id="ingestion" class="settings-group">
               <h2 class="group-title">Ingestion</h2>
-              <div class="card" id="pruning">
-                <h3>DOM pruning</h3>
-                <p>
-                  Remove page clutter before fetching assets in future captures. Use * for all
-                  sites; host rules also apply to subdomains.
-                </p>
-                {rows.map((row, i) => (
-                  <details
-                    class="prune-rule"
-                    key={row.isDefault ? `default-${row.name}` : `custom-${i}`}
-                  >
-                    <summary class="prune-summary">
-                      <span class="prune-title">
-                        <ChevronRightIcon class="prune-chevron" />
-                        {row.name.trim() || "Untitled rule"}
-                      </span>
-                      <div class="prune-controls" onClick={(e) => e.stopPropagation()}>
-                        <label class="prune-toggle">
-                          <input
-                            type="checkbox"
-                            role="switch"
-                            class="settings-switch"
-                            aria-label={`Enable ${row.name || `pruning rule ${i + 1}`}`}
-                            checked={row.enabled}
-                            onChange={(e) => {
-                              const checked = e.currentTarget.checked
-                              setRows((prev) =>
-                                prev.map((r, j) => (j === i ? { ...r, enabled: checked } : r)),
-                              )
-                            }}
-                          />
-                        </label>
-                      </div>
-                    </summary>
-                    <div class="prune-body">
-                      <div class="prune-head">
-                        <label class="field">
-                          Name
-                          <input
-                            aria-label={`Pruning name ${i + 1}`}
-                            value={row.name}
-                            placeholder="Untitled rule"
-                            disabled={Boolean(row.isDefault)}
-                            onInput={(e) => {
-                              const value = e.currentTarget.value
-                              setRows((prev) =>
-                                prev.map((r, j) => (j === i ? { ...r, name: value } : r)),
-                              )
-                            }}
-                          />
-                        </label>
-                        <label class="field">
-                          Host
-                          <input
-                            aria-label={`Pruning host ${i + 1}`}
-                            value={row.host}
-                            placeholder="example.org"
-                            disabled={Boolean(row.isDefault)}
-                            onInput={(e) => {
-                              const value = e.currentTarget.value
-                              setRows((prev) =>
-                                prev.map((r, j) => (j === i ? { ...r, host: value } : r)),
-                              )
-                            }}
-                          />
-                        </label>
-                      </div>
-                      <label class="field">
-                        CSS selectors
-                        <textarea
-                          aria-label={`Pruning selectors ${i + 1}`}
-                          spellcheck={false}
-                          value={row.selectors}
-                          disabled={Boolean(row.isDefault)}
-                          onInput={(e) => {
-                            const value = e.currentTarget.value
-                            setRows((prev) =>
-                              prev.map((r, j) => (j === i ? { ...r, selectors: value } : r)),
-                            )
-                          }}
-                        />
-                      </label>
-                      <span class="hint">
-                        {row.isDefault
-                          ? "Default rules cannot be edited, but can be disabled."
-                          : !row.host.trim() || !lines(row.selectors).length
-                            ? "Complete the host and selectors before applying this rule."
-                            : "One selector per line."}
-                      </span>
-                      {!row.isDefault && (
-                        <Button
-                          aria-label={`Remove pruning rule ${i + 1}`}
-                          onClick={() => setRows((prev) => prev.filter((_, j) => j !== i))}
-                        >
-                          <TrashIcon />
-                          Remove rule
-                        </Button>
-                      )}
-                    </div>
-                  </details>
-                ))}
-                <div class="row prune-add-rule">
-                  <Button
-                    onClick={() =>
-                      setRows([
-                        ...rows,
-                        { name: "Untitled rule", host: "", selectors: "", enabled: true },
-                      ])
-                    }
-                  >
-                    <PlusIcon />
-                    Add rule
-                  </Button>
-                </div>
-
-                <div class="row">
-                  <span class="hint">
-                    {pruningDirty ? "Unapplied changes" : "All changes applied"}
-                  </span>
-                  <Button
-                    disabled={!pruningDirty || busy || saving || conflict}
-                    onClick={() => {
-                      void save("pruning")
-                    }}
-                  >
-                    Apply pruning rules
-                  </Button>
-                </div>
-                {ruleErrors.pruning && (
-                  <div class="notice error" role="alert">
-                    {ruleErrors.pruning}
-                  </div>
-                )}
-              </div>
               <div class="card" id="scripts">
                 <h3>Third-party script rules</h3>
                 <p>
@@ -784,9 +745,25 @@ export function SettingsApp() {
                     }}
                   />
                 </label>
-                <div class="hint">
-                  One regular expression per line. Use Apply script rules to activate changes.
+                <div class="row rule-save">
+                  <Button
+                    disabled={!scriptsDirty || busy || saving || conflict}
+                    onClick={() => {
+                      void save("scripts")
+                    }}
+                  >
+                    Save
+                  </Button>
+                  <span class="hint" role="status">
+                    {scriptsDirty ? "Unsaved changes" : ""}
+                  </span>
+                  <span class="hint script-rule-hint">One regular expression per line.</span>
                 </div>
+                {scriptError && (
+                  <div class="notice error" role="alert">
+                    {scriptError}
+                  </div>
+                )}
                 <div class="test-row">
                   <input
                     aria-label="Script URL to test"
@@ -810,25 +787,6 @@ export function SettingsApp() {
                 <div role="status" class="hint">
                   {testResult}
                 </div>
-
-                <div class="row">
-                  <span class="hint">
-                    {scriptsDirty ? "Unapplied changes" : "All changes applied"}
-                  </span>
-                  <Button
-                    disabled={!scriptsDirty || busy || saving || conflict}
-                    onClick={() => {
-                      void save("scripts")
-                    }}
-                  >
-                    Apply script rules
-                  </Button>
-                </div>
-                {ruleErrors.scripts && (
-                  <div class="notice error" role="alert">
-                    {ruleErrors.scripts}
-                  </div>
-                )}
               </div>
               <div class="card" id="media">
                 <h3>Media archival</h3>
@@ -875,35 +833,25 @@ export function SettingsApp() {
           </div>
         </fieldset>
       </main>
-      <div class="savebar">
-        <div class="save-inner">
-          <span role="status" aria-live="polite">
-            {busy
-              ? "Loading…"
-              : saving
-                ? "Saving…"
-                : conflict
-                  ? "Auto-save paused: reload settings to continue"
-                  : autoDirty
-                    ? error
-                      ? "Changes not saved"
-                      : "Waiting to save…"
-                    : pruningDirty || scriptsDirty
-                      ? "Unapplied rule changes"
-                      : status || "All changes saved"}
-          </span>
-          {autoDirty && error && retryable && !conflict && (
-            <Button
-              disabled={busy || saving}
-              onClick={() => {
-                void save()
-              }}
-            >
-              Retry save
-            </Button>
-          )}
+      {saveStatus && (
+        <div class="savebar">
+          <div class="save-inner">
+            <span role="status" aria-live="polite">
+              {saveStatus}
+            </span>
+            {autoDirty && error && retryable && !conflict && (
+              <Button
+                disabled={busy || saving}
+                onClick={() => {
+                  void save()
+                }}
+              >
+                Retry save
+              </Button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </>
   )
 }

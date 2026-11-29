@@ -117,6 +117,14 @@ section:not(.settings-group) h2 {
   margin: 2px 0 0;
   font-size: 12px;
 }
+.style-override-mode {
+  flex-wrap: wrap;
+}
+.style-override-mode select {
+  width: auto;
+  max-width: min(100%, 15.5rem);
+  field-sizing: content;
+}
 .field {
   display: grid;
   gap: 5px;
@@ -288,20 +296,6 @@ input[type="color"] {
   font-weight: 500;
   color: var(--htdr-text-primary);
 }
-.prune-controls {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.prune-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--htdr-text-muted);
-  cursor: pointer;
-  user-select: none;
-}
 .settings-switch {
   appearance: none;
   flex: 0 0 auto;
@@ -344,13 +338,17 @@ input[type="color"] {
   gap: 12px;
   grid-column: 1;
 }
-.shortcut-field:nth-child(6),
-.shortcut-field:nth-child(7) {
+.shortcut-field:nth-child(n + 6) {
   grid-column: 2;
+}
+.shortcut-field:nth-child(6) {
   grid-row: 1;
 }
 .shortcut-field:nth-child(7) {
   grid-row: 2;
+}
+.shortcut-field:nth-child(8) {
+  grid-row: 3;
 }
 .shortcut-field input {
   max-width: 48px;
@@ -361,8 +359,26 @@ input[type="color"] {
   gap: 10px;
   padding: 10px 0 4px;
 }
-.prune-body > .htdr-btn {
-  justify-self: start;
+.site-rule-actions {
+  margin-top: 4px;
+}
+.rule-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.script-rule-hint {
+  margin-inline-start: auto;
+}
+.prune-body + .prune-body {
+  margin-top: 12px;
+  border-top: 1px solid var(--htdr-border);
+}
+.prune-body h4 {
+  margin: 4px 0 0;
+  font-size: 13px;
 }
 .prune-head {
   display: grid;
@@ -370,7 +386,8 @@ input[type="color"] {
   gap: 12px;
 }
 input:disabled,
-textarea:disabled {
+textarea:disabled,
+.prune-body :is(input, textarea)[readonly] {
   opacity: 0.7;
   cursor: not-allowed;
   background: var(--htdr-bg-subtle);

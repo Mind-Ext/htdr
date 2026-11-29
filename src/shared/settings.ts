@@ -48,6 +48,7 @@ export interface ReaderShortcuts {
   highlightStyle5: string
   toggleOutlineSidebar: string
   toggleAnnotationSidebar: string
+  toggleStyleOverride: string
 }
 export const SHORTCUT_KEYS = [
   "highlightStyle1",
@@ -57,6 +58,7 @@ export const SHORTCUT_KEYS = [
   "highlightStyle5",
   "toggleOutlineSidebar",
   "toggleAnnotationSidebar",
+  "toggleStyleOverride",
 ] as const
 export interface PruneRule {
   name: string
@@ -64,6 +66,17 @@ export interface PruneRule {
   selectors: string[]
   enabled: boolean
   isDefault?: boolean
+  styleCss?: string
+  styleEnabled?: boolean
+}
+
+export const STYLE_OVERRIDE_MODES = ["never", "site-rules", "automatic-fallback"] as const
+export type StyleOverrideMode = (typeof STYLE_OVERRIDE_MODES)[number]
+export const READER_LAYOUT_SETTINGS_META = "htdr-layout-settings"
+export type StyleOverrideRule = Pick<PruneRule, "host" | "isDefault" | "styleCss" | "styleEnabled">
+export interface ReaderLayoutSettings {
+  styleOverrideMode: StyleOverrideMode
+  pruneRules: StyleOverrideRule[]
 }
 
 export const DEFAULT_PRUNE_RULES: PruneRule[] = [
@@ -325,9 +338,9 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
 export function derivePruneSelectors(rules: PruneRule[]): Record<string, string[]> {
   const result: Record<string, string[]> = {}
   for (const rule of rules) {
-    if (!rule.enabled) continue
+    if (!rule.enabled || rule.selectors.length === 0) continue
     const host = rule.host.toLowerCase()
-    if (!result[host]) {
+    if (!Object.hasOwn(result, host)) {
       result[host] = []
     }
     for (const selector of rule.selectors) {
@@ -380,7 +393,7 @@ export function synthesizePruneRules(pruneSelectors: Record<string, string[]>): 
   }
 
   for (const [host, selectors] of Object.entries(normalizedSelectors)) {
-    if (!handledHosts.has(host)) {
+    if (!handledHosts.has(host) && selectors.length > 0) {
       customRules.push({
         name: host,
         host,
@@ -401,6 +414,7 @@ export interface Settings {
   defaultHighlightStyle: HighlightColor
   defaultAnnotationStyle: HighlightColor
   minimapVisible: boolean
+  styleOverrideMode: StyleOverrideMode
   maxVideoSizeMb: number
   maxAudioSizeMb: number
   scriptWhitelist: string[]
@@ -430,10 +444,12 @@ export const DEFAULT_SETTINGS: Settings = {
     highlightStyle5: "5",
     toggleOutlineSidebar: "q",
     toggleAnnotationSidebar: "a",
+    toggleStyleOverride: "s",
   },
   defaultHighlightStyle: "yellow",
   defaultAnnotationStyle: "blue",
   minimapVisible: true,
+  styleOverrideMode: "site-rules",
   maxVideoSizeMb: 0,
   maxAudioSizeMb: 0,
   scriptWhitelist: ["^https?://([^/]+\\.)?arxiv\\.org/.*\\.js"],
@@ -475,6 +491,8 @@ export function parseSettings(value: unknown): Settings {
   if (!isValidThemeMode(result.theme)) throw new Error("Choose system, light, or dark theme.")
   if (typeof result.minimapVisible !== "boolean")
     throw new Error("Minimap visibility must be a boolean.")
+  if (!STYLE_OVERRIDE_MODES.includes(result.styleOverrideMode))
+    throw new Error("Choose a valid style override mode.")
   if (
     typeof result.maxVideoSizeMb !== "number" ||
     !Number.isFinite(result.maxVideoSizeMb) ||
@@ -544,9 +562,21 @@ export function parseSettings(value: unknown): Settings {
       }
     }
   }
+  const rawShortcuts = record(value.shortcuts) ? value.shortcuts : {}
   const mergedShortcuts = {
     ...structuredClone(DEFAULT_SETTINGS.shortcuts),
-    ...(record(value.shortcuts) ? value.shortcuts : {}),
+    ...rawShortcuts,
+  }
+  // Preserve older custom bindings that already use the new shortcut's default.
+  if (
+    !Object.hasOwn(rawShortcuts, "toggleStyleOverride") &&
+    Object.values(rawShortcuts).some(
+      (key) =>
+        typeof key === "string" &&
+        key.toLowerCase() === DEFAULT_SETTINGS.shortcuts.toggleStyleOverride,
+    )
+  ) {
+    mergedShortcuts.toggleStyleOverride = ""
   }
   const shortcutSet = new Set<string>()
   for (const key of SHORTCUT_KEYS) {
@@ -614,10 +644,16 @@ export function parseSettings(value: unknown): Settings {
         } else if (match.enabled !== undefined) {
           throw new Error("Pruning rule enabled flag must be a boolean.")
         }
+        if (match.styleEnabled !== undefined && typeof match.styleEnabled !== "boolean") {
+          throw new Error("Style override enabled flag must be a boolean.")
+        }
       }
       return {
         ...structuredClone(defaultRule),
         enabled,
+        ...(defaultRule.host !== "*" && match?.styleEnabled === false
+          ? { styleEnabled: false }
+          : {}),
       }
     })
 
@@ -643,7 +679,6 @@ export function parseSettings(value: unknown): Settings {
       }
       if (
         !Array.isArray(rule.selectors) ||
-        rule.selectors.length === 0 ||
         rule.selectors.some((s: unknown) => typeof s !== "string" || !s.trim())
       ) {
         throw new Error(`Enter nonempty CSS selectors for ${rule.host}.`)
@@ -651,12 +686,29 @@ export function parseSettings(value: unknown): Settings {
       if (typeof rule.enabled !== "boolean") {
         throw new Error("Pruning rule enabled flag must be a boolean.")
       }
+      if (rule.styleCss !== undefined && typeof rule.styleCss !== "string") {
+        throw new Error("Style override CSS must be text.")
+      }
+      if (rule.styleEnabled !== undefined && typeof rule.styleEnabled !== "boolean") {
+        throw new Error("Style override enabled flag must be a boolean.")
+      }
       const selectors = rule.selectors as string[]
+      const styleCss = typeof rule.styleCss === "string" ? rule.styleCss.trim() : ""
+      if (styleCss && rule.host === "*") {
+        throw new Error("Style overrides need a site hostname.")
+      }
+      if (selectors.length === 0 && !styleCss) {
+        throw new Error(`Enter CSS selectors or a style override for ${rule.host}.`)
+      }
       validatedCustomRules.push({
         name: rule.name.trim(),
         host: rule.host.toLowerCase(),
         selectors: selectors.map((s) => s.trim()),
         enabled: rule.enabled,
+        ...(styleCss ? { styleCss, styleEnabled: rule.styleEnabled ?? true } : {}),
+        ...(!styleCss && rule.host !== "*" && rule.styleEnabled === false
+          ? { styleEnabled: false }
+          : {}),
       })
     }
 
