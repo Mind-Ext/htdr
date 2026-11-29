@@ -78,6 +78,8 @@ const LIGHT_DOM_RECOGITO_CSS = `
 #htdr-root {
   width: 100%;
   grid-column: 1 / -1;
+  /* An unmatched negative named line creates a row before the publisher's explicit grid. */
+  grid-row: htdr-banner -1;
 }
 .r6o-annotatable .r6o-span-highlight-layer {
   position: absolute;
