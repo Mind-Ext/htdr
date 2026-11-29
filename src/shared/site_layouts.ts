@@ -1,3 +1,5 @@
+import { splitRuleHosts } from "./settings.ts"
+
 export const DEFAULT_LAYOUT_WIDTH = "820px"
 
 export const HOST_LAYOUT_CSS: Record<string, string> = {
@@ -358,8 +360,9 @@ export const HOST_LAYOUT_CSS: Record<string, string> = {
   `,
 }
 
-export function builtInStyleCss(host: string): string {
-  if (!Object.hasOwn(HOST_LAYOUT_CSS, host)) return ""
+export function builtInStyleCss(ruleHosts: string): string {
+  const host = splitRuleHosts(ruleHosts).find((pattern) => Object.hasOwn(HOST_LAYOUT_CSS, pattern))
+  if (!host) return ""
   const css = HOST_LAYOUT_CSS[host]
   const indent = Math.min(...Array.from(css.matchAll(/^([ \t]*)\S/gm), (match) => match[1].length))
   return css

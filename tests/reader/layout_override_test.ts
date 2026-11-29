@@ -46,7 +46,20 @@ describe("reader layout overrides", () => {
     expect(resolveHostLayoutCss("www.nature.com")).toBe(builtInStyleCss("nature.com"))
     expect(resolveHostLayoutCss("nature.com")).toBe(builtInStyleCss("nature.com"))
     expect(resolveHostLayoutCss("journals.plos.org")).toBe(builtInStyleCss("journals.plos.org"))
+    expect(resolveHostLayoutCss("www.medrxiv.org")).toBe(builtInStyleCss("biorxiv.org"))
+    expect(resolveHostLayoutCss("www.biorxiv.org")).toBe(builtInStyleCss("biorxiv.org"))
     expect(resolveHostLayoutCss("unknown.example.org")).toBeNull()
+  })
+
+  test("compares the matching host within each layout rule", () => {
+    const css = "main { width: 100% }"
+    const rules = [
+      { host: "example.org, a-very-long.example.com", styleCss: css },
+      { host: "journal.example.org", styleCss: "main { width: 90% }" },
+    ]
+    expect(resolveHostLayoutCss("journal.example.org", rules)).toBe(rules[1].styleCss)
+    expect(resolveHostLayoutCss("a-very-long.example.com", rules)).toBe(css)
+    expect(resolveHostLayoutCss("notexample.org", rules)).toBeNull()
   })
 
   test.each([

@@ -75,6 +75,8 @@ test("settings rejects malformed schemas, colors, regexes, shortcuts and selecto
     { pruneRules: [null] },
     { pruneRules: [{ name: "" }] },
     { pruneRules: [{ name: "Rule", host: "bad host", selectors: [".a"], enabled: true }] },
+    { pruneRules: [{ name: "Rule", host: "example.org,", selectors: [".a"], enabled: true }] },
+    { pruneRules: [{ name: "Rule", host: "*, example.org", selectors: [".a"], enabled: true }] },
     { pruneRules: [{ name: "Rule", host: "*", selectors: [], enabled: true }] },
     { pruneRules: [{ name: "Rule", host: "*", selectors: [""], enabled: true }] },
     { pruneRules: [{ name: "Rule", host: "*", selectors: [".a"], enabled: "not-a-boolean" }] },
@@ -355,13 +357,13 @@ test("settings API manages pruning rules, locks default rules, derives active se
   // 1. Initial snapshot has both default rules enabled
   expect(initial.settings.pruneRules).toHaveLength(DEFAULT_SETTINGS.pruneRules.length)
   expect(initial.settings.pruneRules[0]).toMatchObject({
-    name: "Global (default)",
+    name: "Global",
     host: "*",
     enabled: true,
     isDefault: true,
   })
   expect(initial.settings.pruneRules[1]).toMatchObject({
-    name: "arXiv (default)",
+    name: "arXiv",
     host: "arxiv.org",
     enabled: true,
     isDefault: true,
@@ -371,6 +373,9 @@ test("settings API manages pruning rules, locks default rules, derives active se
   expect(initial.settings.pruneSelectors["nature.com"]).toBeDefined()
   expect(initial.settings.pruneSelectors["sciencedirect.com"]).toBeDefined()
   expect(initial.settings.pruneSelectors["biorxiv.org"]).toBeDefined()
+  expect(initial.settings.pruneSelectors["medrxiv.org"]).toEqual(
+    initial.settings.pruneSelectors["biorxiv.org"],
+  )
   expect(initial.settings.pruneSelectors["pnas.org"]).toBeDefined()
   expect(initial.settings.pruneSelectors["jneurosci.org"]).toBeDefined()
   expect(initial.settings.pruneSelectors["journals.plos.org"]).toBeDefined()
@@ -379,7 +384,7 @@ test("settings API manages pruning rules, locks default rules, derives active se
   expect(initial.settings.pruneSelectors["science.org"]).toBeDefined()
   expect(initial.settings.pruneSelectors["link.springer.com"]).toBeDefined()
 
-  // 2. Disabling Global (default) removes '*' from pruneSelectors
+  // 2. Disabling Global removes '*' from pruneSelectors
   const disabledGlobal = structuredClone(initial.settings)
   disabledGlobal.pruneRules[0].enabled = false
   const savedDisabled = await app.request("/", {
@@ -396,11 +401,11 @@ test("settings API manages pruning rules, locks default rules, derives active se
   // 3. Default rules are locked: host, name, selectors, and isDefault cannot be changed
   const tamperDefaults = structuredClone(disabledData.settings)
   tamperDefaults.pruneRules[0] = {
-    name: "Global (default)",
+    name: "Global",
     host: "tampered.com",
     selectors: [".tampered"],
     enabled: true,
-    isDefault: false,
+    isDefault: true,
   }
   const savedTamper = await app.request("/", {
     method: "PUT",
@@ -410,7 +415,7 @@ test("settings API manages pruning rules, locks default rules, derives active se
   expect(savedTamper.status).toBe(200)
   const tamperData = (await savedTamper.json()) as SettingsSnapshot
   expect(tamperData.settings.pruneRules[0]).toMatchObject({
-    name: "Global (default)",
+    name: "Global",
     host: "*",
     enabled: true,
     isDefault: true,
@@ -422,14 +427,14 @@ test("settings API manages pruning rules, locks default rules, derives active se
   const withCustom = structuredClone(tamperData.settings)
   withCustom.pruneRules.push(
     {
-      name: "Custom Global",
+      name: "Global",
       host: "*",
       selectors: [".my-global-ad"],
       enabled: true,
     },
     {
       name: "Example Blog",
-      host: "example.org",
+      host: " Example.ORG, example.com ",
       selectors: [".sidebar", "#comments"],
       enabled: true,
     },
@@ -448,10 +453,16 @@ test("settings API manages pruning rules, locks default rules, derives active se
   expect(savedCustom.status).toBe(200)
   const customData = (await savedCustom.json()) as SettingsSnapshot
   expect(customData.settings.pruneRules).toHaveLength(DEFAULT_SETTINGS.pruneRules.length + 3)
+  const globalRules = customData.settings.pruneRules.filter((rule) => rule.name === "Global")
+  expect(globalRules).toHaveLength(2)
+  expect(globalRules[0].isDefault).toBe(true)
+  expect(globalRules[1].isDefault).toBeUndefined()
   // '*' combines default selectors + custom selectors
   expect(customData.settings.pruneSelectors["*"]).toContain(".my-global-ad")
   // 'example.org' contains enabled selectors, excludes disabled rule selectors
   expect(customData.settings.pruneSelectors["example.org"]).toEqual([".sidebar", "#comments"])
+  expect(customData.settings.pruneSelectors["example.com"]).toEqual([".sidebar", "#comments"])
+  expect(customData.settings.pruneRules.at(-2)?.host).toBe("example.org, example.com")
 
   // 5. CSS selector syntax is validated on all rules, even disabled ones
   const invalidCssRule = structuredClone(customData.settings)

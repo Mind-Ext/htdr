@@ -24,8 +24,7 @@ interface SiteRulesProps {
   onSave: (row: SiteRow, remove?: boolean) => void
 }
 
-const displayName = (row: SiteRow) =>
-  (row.isDefault ? row.name.replace(/ \(default\)$/, "") : row.name).trim() || "Untitled rule"
+const displayName = (row: SiteRow) => row.name.trim() || "Untitled rule"
 
 export function SiteRules({
   rows,
@@ -47,16 +46,33 @@ export function SiteRules({
     else groups.set(key, [{ row, i }])
   })
 
+  const compareNames = (a: SiteRow, b: SiteRow) => {
+    const savedA = savedRowsById.get(a.id)
+    const savedB = savedRowsById.get(b.id)
+    if (!savedA || !savedB) return Number(!savedA) - Number(!savedB)
+    return displayName(savedA).localeCompare(displayName(savedB), undefined, {
+      sensitivity: "base",
+    })
+  }
+  const globalGroup = groups.get("*")
+  const sortedGroups = Array.from(groups.values())
+    .filter((group) => group !== globalGroup)
+    .sort((a, b) => compareNames(a[0].row, b[0].row))
+  if (globalGroup) sortedGroups.unshift(globalGroup)
+
   return (
     <section id="sites" class="settings-group">
       <h2 class="group-title">Sites</h2>
       <div class="card" id="pruning">
         <h3>Site rules</h3>
-        <p>Use * for pruning on all sites. Host rules also apply to subdomains.</p>
-        {Array.from(groups.values(), (entries) => {
+        <p>
+          Separate hosts with commas. Rules also apply to subdomains. Use * to prune on all sites.
+        </p>
+        {sortedGroups.map((entries) => {
           const [{ row: first }] = entries
           const host = (savedRowsById.get(first.id)?.host ?? first.host).trim()
           const builtIn = entries.find(({ row }) => row.isDefault)?.row
+          const sortedEntries = entries.toSorted((a, b) => compareNames(a.row, b.row))
           return (
             <details
               class="prune-rule"
@@ -75,7 +91,7 @@ export function SiteRules({
                 </span>
                 {host && <span class="hint">{host}</span>}
               </summary>
-              {entries.map(({ row, i }) => {
+              {sortedEntries.map(({ row, i }) => {
                 const update = (fields: Partial<SiteRow>) => onUpdate(row.id, fields)
                 const hasCss = Boolean(row.styleCss.trim())
                 const rowDirty = dirtyRowIds.has(row.id)
@@ -107,7 +123,7 @@ export function SiteRules({
                         <input
                           aria-label={`Rule host ${i + 1}`}
                           value={row.host}
-                          placeholder="example.org"
+                          placeholder="example.org, example.com"
                           readOnly={row.isDefault}
                           onInput={(e) => update({ host: e.currentTarget.value })}
                         />

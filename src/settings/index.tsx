@@ -208,14 +208,6 @@ export function SettingsApp() {
     }
     let validated = false
     try {
-      if (
-        site &&
-        !site.remove &&
-        !site.row.isDefault &&
-        DEFAULT_SETTINGS.pruneRules.some((rule) => rule.name === site.row.name.trim())
-      ) {
-        throw new Error("Choose a name different from the built-in rule names.")
-      }
       let nextSavedRows = savedRows
       if (site?.remove) {
         nextSavedRows = savedRows.filter((row) => row.id !== site.row.id)

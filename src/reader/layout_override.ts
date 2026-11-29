@@ -1,5 +1,6 @@
 import {
   DEFAULT_SETTINGS,
+  splitRuleHosts,
   type StyleOverrideRule,
   type StyleOverrideMode,
 } from "../shared/settings.ts"
@@ -89,17 +90,18 @@ export function resolveHostLayoutCss(
   let bestIsDefault = false
   for (const rule of rules) {
     if (rule.styleEnabled === false) continue
-    const pattern = rule.host.toLowerCase()
-    const css = rule.isDefault ? builtInStyleCss(pattern) : rule.styleCss
-    if (
-      css &&
-      (normalized === pattern || normalized.endsWith("." + pattern)) &&
-      (pattern.length > bestHost.length ||
-        (pattern.length === bestHost.length && (bestIsDefault || !rule.isDefault)))
-    ) {
-      bestHost = pattern
-      bestCss = css
-      bestIsDefault = rule.isDefault === true
+    const css = rule.isDefault ? builtInStyleCss(rule.host) : rule.styleCss
+    if (!css) continue
+    for (const pattern of splitRuleHosts(rule.host)) {
+      if (
+        (normalized === pattern || normalized.endsWith("." + pattern)) &&
+        (pattern.length > bestHost.length ||
+          (pattern.length === bestHost.length && (bestIsDefault || !rule.isDefault)))
+      ) {
+        bestHost = pattern
+        bestCss = css
+        bestIsDefault = rule.isDefault === true
+      }
     }
   }
   return bestCss

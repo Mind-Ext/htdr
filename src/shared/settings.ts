@@ -79,9 +79,20 @@ export interface ReaderLayoutSettings {
   pruneRules: StyleOverrideRule[]
 }
 
+export const BIORXIV_MEDRXIV_HOSTS = "biorxiv.org, medrxiv.org"
+
+export function splitRuleHosts(host: string): string[] {
+  return host
+    .toLowerCase()
+    .split(",")
+    .map((pattern) => pattern.trim())
+}
+
+const PRUNE_HOSTNAME = /^(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)*[a-z\d](?:[a-z\d-]*[a-z\d])?$/i
+
 export const DEFAULT_PRUNE_RULES: PruneRule[] = [
   {
-    name: "Global (default)",
+    name: "Global",
     host: "*",
     selectors: [
       ".cookie-banner", // generic cookie banner
@@ -107,7 +118,7 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
     isDefault: true,
   },
   {
-    name: "arXiv (default)",
+    name: "arXiv",
     host: "arxiv.org",
     selectors: [
       ".ds-funder-logo",
@@ -120,7 +131,7 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
     isDefault: true,
   },
   {
-    name: "Nature (default)",
+    name: "Nature",
     host: "nature.com",
     selectors: [
       "a.c-skip-link", // skip-to-content link
@@ -144,7 +155,7 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
     isDefault: true,
   },
   {
-    name: "ScienceDirect (default)",
+    name: "ScienceDirect",
     host: "sciencedirect.com",
     selectors: [
       "a.anchor.skip", // skip-to-content / skip-to-article links
@@ -164,8 +175,8 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
     isDefault: true,
   },
   {
-    name: "bioRxiv (default)",
-    host: "biorxiv.org",
+    name: "bioRxiv & medRxiv",
+    host: BIORXIV_MEDRXIV_HOSTS,
     selectors: [
       "#skip-link", // skip-to-content link
       "header#section-header", // site header, nav menu, and search bar
@@ -187,7 +198,7 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
     isDefault: true,
   },
   {
-    name: "PNAS (default)",
+    name: "PNAS",
     host: "pnas.org",
     selectors: [
       "header.main-header", // site header, nav bar, and search drawer
@@ -212,7 +223,7 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
     isDefault: true,
   },
   {
-    name: "JNeurosci (default)",
+    name: "JNeurosci",
     host: "jneurosci.org",
     selectors: [
       "#skip-link", // skip-to-content link
@@ -231,7 +242,7 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
     isDefault: true,
   },
   {
-    name: "PLOS (default)",
+    name: "PLOS",
     host: "journals.plos.org",
     selectors: [
       "body > header", // top ad slot, account bar, and journal nav (keeps article header.title-block)
@@ -247,7 +258,7 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
     isDefault: true,
   },
   {
-    name: "Cell (default)",
+    name: "Cell",
     host: "cell.com",
     selectors: [
       "div.skip", // skip-to-content / skip-to-menu links
@@ -267,7 +278,7 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
     isDefault: true,
   },
   {
-    name: "Wiley (default)",
+    name: "Wiley",
     host: "onlinelibrary.wiley.com",
     selectors: [
       "nav.skip-links", // skip-to-content links
@@ -286,7 +297,7 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
     isDefault: true,
   },
   {
-    name: "Science (default)",
+    name: "Science",
     host: "science.org",
     selectors: [
       "#skip-to-main-btn", // skip-to-main-content link
@@ -312,7 +323,7 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
     isDefault: true,
   },
   {
-    name: "Springer (default)",
+    name: "Springer",
     host: "link.springer.com",
     selectors: [
       "a.c-skip-link", // skip-to-content link
@@ -333,7 +344,7 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
     isDefault: true,
   },
   {
-    name: "PubMed Central (default)",
+    name: "PubMed Central",
     host: "pmc.ncbi.nlm.nih.gov",
     selectors: [
       "a.usa-skipnav",
@@ -355,7 +366,7 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
     isDefault: true,
   },
   {
-    name: "eLife (default)",
+    name: "eLife",
     host: "elifesciences.org",
     selectors: [
       "#siteHeader",
@@ -382,7 +393,7 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
     isDefault: true,
   },
   {
-    name: "Oxford Academic (default)",
+    name: "Oxford Academic",
     host: "academic.oup.com",
     selectors: [
       "section.vt-site-page-header",
@@ -399,7 +410,7 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
     isDefault: true,
   },
   {
-    name: "Sage Journals (default)",
+    name: "Sage Journals",
     host: "journals.sagepub.com",
     selectors: [
       "a.sr-only-focusable",
@@ -419,7 +430,7 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
     isDefault: true,
   },
   {
-    name: "MIT Press (default)",
+    name: "MIT Press",
     host: "direct.mit.edu",
     selectors: [
       "nav:has(> a.skipnav)",
@@ -438,7 +449,7 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
     isDefault: true,
   },
   {
-    name: "Taylor & Francis (default)",
+    name: "Taylor & Francis",
     host: "tandfonline.com",
     selectors: [
       ".widget.pageHeader",
@@ -456,7 +467,7 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
     isDefault: true,
   },
   {
-    name: "Cambridge Core (default)",
+    name: "Cambridge Core",
     host: "cambridge.org",
     selectors: [
       "body > header",
@@ -475,7 +486,7 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
     isDefault: true,
   },
   {
-    name: "Frontiers (default)",
+    name: "Frontiers",
     host: "frontiersin.org",
     selectors: [
       "nav.Ibar",
@@ -490,7 +501,7 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
     isDefault: true,
   },
   {
-    name: "Annual Reviews (default)",
+    name: "Annual Reviews",
     host: "annualreviews.org",
     selectors: [
       "#ar-mobile-nav",
@@ -507,7 +518,7 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
     isDefault: true,
   },
   {
-    name: "APS Journals (default)",
+    name: "APS Journals",
     host: "journals.aps.org",
     selectors: [
       "body > header > #skip",
@@ -532,13 +543,14 @@ export function derivePruneSelectors(rules: PruneRule[]): Record<string, string[
   const result: Record<string, string[]> = {}
   for (const rule of rules) {
     if (!rule.enabled || rule.selectors.length === 0) continue
-    const host = rule.host.toLowerCase()
-    if (!Object.hasOwn(result, host)) {
-      result[host] = []
-    }
-    for (const selector of rule.selectors) {
-      if (!result[host].includes(selector)) {
-        result[host].push(selector)
+    for (const host of splitRuleHosts(rule.host)) {
+      if (!Object.hasOwn(result, host)) {
+        result[host] = []
+      }
+      for (const selector of rule.selectors) {
+        if (!result[host].includes(selector)) {
+          result[host].push(selector)
+        }
       }
     }
   }
@@ -556,29 +568,23 @@ export function synthesizePruneRules(pruneSelectors: Record<string, string[]>): 
   }
 
   for (const defaultRule of defaultRules) {
-    handledHosts.add(defaultRule.host.toLowerCase())
-    const hostSelectors = normalizedSelectors[defaultRule.host.toLowerCase()]
-    const hasAll =
-      Array.isArray(hostSelectors) && defaultRule.selectors.every((s) => hostSelectors.includes(s))
-
-    if (hasAll) {
-      defaultRule.enabled = true
-      const remaining = hostSelectors.filter((s) => !defaultRule.selectors.includes(s))
-      if (remaining.length > 0) {
+    const hosts = splitRuleHosts(defaultRule.host)
+    defaultRule.enabled = hosts.every((host) => {
+      const selectors = normalizedSelectors[host]
+      return Array.isArray(selectors) && defaultRule.selectors.every((s) => selectors.includes(s))
+    })
+    for (const host of hosts) {
+      handledHosts.add(host)
+      const hostSelectors = normalizedSelectors[host]
+      if (Array.isArray(hostSelectors)) {
+        const remaining = defaultRule.enabled
+          ? hostSelectors.filter((s) => !defaultRule.selectors.includes(s))
+          : hostSelectors
+        if (remaining.length === 0) continue
         customRules.push({
-          name: defaultRule.host === "*" ? "Global" : defaultRule.host,
-          host: defaultRule.host,
-          selectors: remaining,
-          enabled: true,
-        })
-      }
-    } else {
-      defaultRule.enabled = false
-      if (Array.isArray(hostSelectors) && hostSelectors.length > 0) {
-        customRules.push({
-          name: defaultRule.host === "*" ? "Global" : defaultRule.host,
-          host: defaultRule.host,
-          selectors: [...hostSelectors],
+          name: host === "*" ? "Global" : host,
+          host,
+          selectors: [...remaining],
           enabled: true,
         })
       }
@@ -822,13 +828,9 @@ export function parseSettings(value: unknown): Settings {
       }
     }
 
-    const defaultNames = new Set(DEFAULT_PRUNE_RULES.map((r) => r.name))
-
     const lockedDefaults = DEFAULT_PRUNE_RULES.map((defaultRule) => {
       const match = rawPruneRules.find(
-        (r) =>
-          (typeof r.isDefault === "boolean" && r.isDefault && r.name === defaultRule.name) ||
-          r.name === defaultRule.name,
+        (rule) => rule.isDefault === true && rule.name === defaultRule.name,
       )
       let enabled = true
       if (match) {
@@ -850,25 +852,19 @@ export function parseSettings(value: unknown): Settings {
       }
     })
 
-    const customEntries = rawPruneRules.filter(
-      (r) =>
-        !(
-          (typeof r.isDefault === "boolean" && r.isDefault && defaultNames.has(String(r.name))) ||
-          defaultNames.has(String(r.name))
-        ),
-    )
-
     const validatedCustomRules: PruneRule[] = []
-    for (const rule of customEntries) {
+    for (const rule of rawPruneRules) {
+      if (rule.isDefault === true) continue
       if (typeof rule.name !== "string" || !rule.name.trim() || rule.name.length > 80) {
         throw new Error("Enter a name for each pruning rule (up to 80 characters).")
       }
-      if (
-        typeof rule.host !== "string" ||
-        (rule.host !== "*" &&
-          !/^(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)*[a-z\d](?:[a-z\d-]*[a-z\d])?$/i.test(rule.host))
-      ) {
+      if (typeof rule.host !== "string") {
         throw new Error(`Invalid pruning host: ${String(rule.host)}`)
+      }
+      const hosts = splitRuleHosts(rule.host)
+      const global = hosts.length === 1 && hosts[0] === "*"
+      if (!global && hosts.some((host) => !PRUNE_HOSTNAME.test(host))) {
+        throw new Error(`Invalid pruning host: ${rule.host}`)
       }
       if (
         !Array.isArray(rule.selectors) ||
@@ -887,7 +883,7 @@ export function parseSettings(value: unknown): Settings {
       }
       const selectors = rule.selectors as string[]
       const styleCss = typeof rule.styleCss === "string" ? rule.styleCss.trim() : ""
-      if (styleCss && rule.host === "*") {
+      if (styleCss && global) {
         throw new Error("Style overrides need a site hostname.")
       }
       if (selectors.length === 0 && !styleCss) {
@@ -895,13 +891,11 @@ export function parseSettings(value: unknown): Settings {
       }
       validatedCustomRules.push({
         name: rule.name.trim(),
-        host: rule.host.toLowerCase(),
+        host: [...new Set(hosts)].join(", "),
         selectors: selectors.map((s) => s.trim()),
         enabled: rule.enabled,
         ...(styleCss ? { styleCss, styleEnabled: rule.styleEnabled ?? true } : {}),
-        ...(!styleCss && rule.host !== "*" && rule.styleEnabled === false
-          ? { styleEnabled: false }
-          : {}),
+        ...(!styleCss && !global && rule.styleEnabled === false ? { styleEnabled: false } : {}),
       })
     }
 
@@ -911,10 +905,7 @@ export function parseSettings(value: unknown): Settings {
     if (!record(result.pruneSelectors))
       throw new Error("Pruning rules must map hosts to selector lists.")
     for (const [host, selectors] of Object.entries(result.pruneSelectors)) {
-      if (
-        host !== "*" &&
-        !/^(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)*[a-z\d](?:[a-z\d-]*[a-z\d])?$/i.test(host)
-      )
+      if (host !== "*" && !PRUNE_HOSTNAME.test(host))
         throw new Error(`Invalid pruning host: ${host}`)
       if (!Array.isArray(selectors) || selectors.some((s) => typeof s !== "string" || !s.trim()))
         throw new Error(`Enter nonempty CSS selectors for ${host}.`)

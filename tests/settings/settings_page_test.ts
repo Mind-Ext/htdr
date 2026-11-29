@@ -512,14 +512,20 @@ test("site rules show locked defaults and save custom controls independently", a
   const siteCard = root.querySelector("#sites #pruning")!
   const rules = Array.from(siteCard.querySelectorAll<HTMLDetailsElement>("details.prune-rule"))
   const defaultCount = DEFAULT_SETTINGS.pruneRules.length
+  const ruleTitle = (rule: Element) => rule.querySelector(".prune-title")?.textContent ?? ""
+  const findRule = (name: string) => rules.find((rule) => ruleTitle(rule) === name)!
   expect(rules).toHaveLength(defaultCount)
   expect(rules.every((rule) => !rule.open)).toBe(true)
-  expect(rules.map((rule) => rule.querySelector(".prune-title")?.textContent)).toEqual(
-    DEFAULT_SETTINGS.pruneRules.map((rule) => rule.name.replace(/ \(default\)$/, "")),
+  expect(ruleTitle(rules[0])).toBe("Global")
+  expect(rules.slice(1).map(ruleTitle)).toEqual(
+    DEFAULT_SETTINGS.pruneRules
+      .filter((rule) => rule.host !== "*")
+      .map((rule) => rule.name)
+      .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" })),
   )
   expect(siteCard.querySelector("summary input")).toBeNull()
 
-  const [global] = rules
+  const global = findRule("Global")
   const name = global.querySelector<HTMLInputElement>('input[aria-label="Rule name 1"]')!
   const host = global.querySelector<HTMLInputElement>('input[aria-label="Rule host 1"]')!
   const selectors = global.querySelector<HTMLTextAreaElement>("textarea")!
@@ -532,7 +538,7 @@ test("site rules show locked defaults and save custom controls independently", a
   expect(global.querySelectorAll("button")).toHaveLength(0)
   expect(global.textContent).toContain("Default rules cannot be edited, but can be disabled.")
 
-  const arxiv = rules[DEFAULT_SETTINGS.pruneRules.findIndex((rule) => rule.host === "arxiv.org")]
+  const arxiv = findRule("arXiv")
   const arxivStyle = arxiv.querySelectorAll<HTMLInputElement>('[role="switch"]')[1]
   expect(arxivStyle.disabled).toBe(false)
   expect(arxivStyle.checked).toBe(true)
@@ -540,8 +546,11 @@ test("site rules show locked defaults and save custom controls independently", a
   expect(arxivCss.value).toBe("")
   expect(arxivCss.readOnly).toBe(true)
 
-  const aps =
-    rules[DEFAULT_SETTINGS.pruneRules.findIndex((rule) => rule.host === "journals.aps.org")]
+  const rxiv = findRule("bioRxiv & medRxiv")
+  expect(rxiv.querySelector("summary")?.textContent).toContain("biorxiv.org, medrxiv.org")
+  expect(rxiv.querySelectorAll("textarea")[1].value).toContain(".jcore-2col-layout")
+
+  const aps = findRule("APS Journals")
   const [apsPruning, apsStyle] = aps.querySelectorAll<HTMLInputElement>('[role="switch"]')
   expect(apsPruning.checked).toBe(true)
   expect(apsStyle.checked).toBe(true)
@@ -550,7 +559,7 @@ test("site rules show locked defaults and save custom controls independently", a
   expect(apsCss.value).toContain("#article-page-wrapper")
 
   const natureIndex = DEFAULT_SETTINGS.pruneRules.findIndex((rule) => rule.host === "nature.com")
-  const nature = rules[natureIndex]
+  const nature = findRule("Nature")
   const [naturePruning, natureStyle] = nature.querySelectorAll<HTMLInputElement>('[role="switch"]')
   expect(naturePruning.checked).toBe(true)
   expect(natureStyle.checked).toBe(true)
@@ -586,8 +595,8 @@ test("site rules show locked defaults and save custom controls independently", a
   expect(customCss.readOnly).toBe(false)
   custom.open = false
   for (const [field, value] of [
-    [customName, "Custom Blog"],
-    [customHost, "myblog.example"],
+    [customName, "arXiv"],
+    [customHost, "myblog.example, alt.example"],
     [customCss, "main { max-width: 800px; }"],
   ] as const) {
     field.value = value
@@ -606,13 +615,21 @@ test("site rules show locked defaults and save custom controls independently", a
   save.click()
   await vi.waitFor(() => expect(writes).toHaveLength(3))
   expect(writes[2].pruneRules.at(-1)).toMatchObject({
-    name: "Custom Blog",
-    host: "myblog.example",
+    name: "arXiv",
+    host: "myblog.example, alt.example",
     selectors: [],
     styleEnabled: true,
     styleCss: "main { max-width: 800px; }",
   })
   expect(writes[2].pruneSelectors["myblog.example"]).toBeUndefined()
+  await vi.waitFor(() => {
+    const [pinned, ...names] = Array.from(siteCard.querySelectorAll("details"), ruleTitle)
+    expect(pinned).toBe("Global")
+    expect(names.filter((name) => name === "arXiv")).toHaveLength(2)
+    expect(names).toEqual(
+      names.toSorted((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" })),
+    )
+  })
   await vi.waitFor(() => expect(remove.disabled).toBe(false))
   remove.click()
   await vi.waitFor(() => expect(siteCard.querySelectorAll("details")).toHaveLength(defaultCount))
@@ -623,19 +640,24 @@ test("site rules for the same saved hostname share a collapsible row", async () 
   await mount()
   const next = initial()
   next.revision = "with-custom-rule"
-  next.settings.pruneRules.push({
-    name: "Nature",
-    host: "nature.com",
-    selectors: [".custom"],
-    enabled: true,
-  })
+  next.settings.pruneRules.push(
+    { name: "Nature", host: "nature.com", selectors: [".custom"], enabled: true },
+    { name: "Article cleanup", host: "nature.com", selectors: [".extra"], enabled: true },
+  )
   listener(next)
-  const findSite = () => root.querySelectorAll("#sites details")[2]
-  await vi.waitFor(() => expect(findSite().querySelectorAll(".prune-body")).toHaveLength(2))
+  const findSite = () =>
+    Array.from(root.querySelectorAll("#sites details")).find(
+      (rule) => rule.querySelector(".prune-title")?.textContent === "Nature",
+    )!
+  await vi.waitFor(() => expect(findSite().querySelectorAll(".prune-body")).toHaveLength(3))
   const site = findSite()
   expect(root.querySelectorAll("#sites details")).toHaveLength(DEFAULT_SETTINGS.pruneRules.length)
   expect(site.querySelector("summary")?.textContent).toContain("Nature")
-  expect(site.textContent).toContain("Nature (custom)")
+  expect(Array.from(site.querySelectorAll("h4"), (heading) => heading.textContent)).toEqual([
+    "Article cleanup",
+    "Nature",
+    "Nature (custom)",
+  ])
 })
 
 test("auto-save serializes requests, preserves newer edits, and recognizes its disk notification", async () => {
