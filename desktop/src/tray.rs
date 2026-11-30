@@ -13,6 +13,7 @@ use tray_icon::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use crate::config::resolve_autostart_executable;
 use crate::daemon::{DaemonState, DaemonSupervisor, SupervisorConfig};
 use crate::icons::{build_tray_icon, TrayIconState};
+use crate::updater::{self, PreparedUpdate, Release};
 use crate::VERSION;
 
 const ID_LIBRARY: &str = "open_library";
@@ -23,12 +24,23 @@ const ID_STOP: &str = "daemon_stop";
 const ID_RESTART: &str = "daemon_restart";
 const ID_AUTOSTART: &str = "toggle_autostart";
 const ID_QUIT: &str = "quit";
+const ID_CHECK_UPDATE: &str = "check_update";
+const ID_INSTALL_UPDATE: &str = "install_update";
 
 #[derive(Debug, Clone)]
 enum TrayUserEvent {
     StateUpdated(DaemonState),
     MenuClicked(MenuId),
     TrayLeftClicked,
+    UpdateChecking,
+    UpdateChecked(Result<Option<Release>, String>),
+    UpdateStaged(Result<PreparedUpdate, String>),
+    UpdateHandoff(Result<(), String>),
+}
+
+enum UpdateCommand {
+    Check,
+    Stage(String),
 }
 
 enum SupervisorCommand {
@@ -36,6 +48,7 @@ enum SupervisorCommand {
     Stop,
     Restart,
     Quit(mpsc::Sender<()>),
+    Install(PreparedUpdate),
 }
 
 pub fn format_status_label(state: &DaemonState) -> String {
@@ -134,6 +147,10 @@ pub fn run_tray_app() -> Result<(), Box<dyn std::error::Error>> {
         None,
     );
     let quit_item = MenuItem::with_id(ID_QUIT, "Quit", true, None);
+    let update_status = MenuItem::new("Updates: not checked", false, None);
+    let check_update_item = MenuItem::with_id(ID_CHECK_UPDATE, "Check for Updates…", true, None);
+    let install_update_item =
+        MenuItem::with_id(ID_INSTALL_UPDATE, "Install Update and Restart", false, None);
 
     let menu = Menu::new();
     menu.append(&status_item)?;
@@ -147,6 +164,10 @@ pub fn run_tray_app() -> Result<(), Box<dyn std::error::Error>> {
     menu.append(&restart_item)?;
     menu.append(&PredefinedMenuItem::separator())?;
     menu.append(&autostart_item)?;
+    menu.append(&PredefinedMenuItem::separator())?;
+    menu.append(&update_status)?;
+    menu.append(&check_update_item)?;
+    menu.append(&install_update_item)?;
     menu.append(&PredefinedMenuItem::separator())?;
     menu.append(&quit_item)?;
 
@@ -196,6 +217,28 @@ pub fn run_tray_app() -> Result<(), Box<dyn std::error::Error>> {
                     let _ = ack.send(());
                     break;
                 }
+                Ok(SupervisorCommand::Install(update)) => {
+                    if matches!(supervisor.state(), DaemonState::RunningAttached { .. }) {
+                        let _ = worker_proxy.send_event(TrayUserEvent::UpdateHandoff(Err(
+                            "Stop the external CLI daemon before updating".into(),
+                        )));
+                        continue;
+                    }
+                    let was_running =
+                        matches!(supervisor.state(), DaemonState::RunningManaged { .. });
+                    supervisor.shutdown_for_quit();
+                    let result = updater::handoff(&update);
+                    let succeeded = result.is_ok();
+                    if !succeeded && was_running {
+                        supervisor.start();
+                    }
+                    let _ = worker_proxy
+                        .send_event(TrayUserEvent::StateUpdated(supervisor.state().clone()));
+                    let _ = worker_proxy.send_event(TrayUserEvent::UpdateHandoff(result));
+                    if succeeded {
+                        break;
+                    }
+                }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     let notify_proxy = worker_proxy.clone();
                     let changed = supervisor.tick_with_notify(|intermediate| {
@@ -217,6 +260,41 @@ pub fn run_tray_app() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut current_state = initial_state;
     let mut current_icon_state = TrayIconState::Stopped;
+    let can_install = updater::install_target().is_ok();
+    let (update_tx, update_rx) = mpsc::channel();
+    let update_proxy = proxy.clone();
+    thread::spawn(move || {
+        // Installed apps check on startup and every six hours. Development builds
+        // check only on explicit request and never replace the checkout.
+        let mut delay = if can_install {
+            Duration::ZERO
+        } else {
+            Duration::from_secs(6 * 3600)
+        };
+        loop {
+            match update_rx.recv_timeout(delay) {
+                Ok(UpdateCommand::Stage(version)) => {
+                    let _ = update_proxy
+                        .send_event(TrayUserEvent::UpdateStaged(updater::stage(&version)));
+                }
+                Ok(UpdateCommand::Check) => {
+                    let _ = update_proxy.send_event(TrayUserEvent::UpdateChecking);
+                    let _ = update_proxy.send_event(TrayUserEvent::UpdateChecked(updater::check()));
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if can_install {
+                        let _ = update_proxy.send_event(TrayUserEvent::UpdateChecking);
+                        let _ =
+                            update_proxy.send_event(TrayUserEvent::UpdateChecked(updater::check()));
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+            delay = Duration::from_secs(6 * 3600);
+        }
+    });
+    let mut available_release: Option<Release> = None;
+    let mut update_busy = false;
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -237,6 +315,15 @@ pub fn run_tray_app() -> Result<(), Box<dyn std::error::Error>> {
                 start_item.set_enabled(is_stopped || is_error);
                 stop_item.set_enabled(is_managed);
                 restart_item.set_enabled(is_managed || is_error);
+                install_update_item.set_enabled(
+                    can_install
+                        && available_release.is_some()
+                        && !update_busy
+                        && !matches!(
+                            new_state,
+                            DaemonState::RunningAttached { .. } | DaemonState::Starting { .. }
+                        ),
+                );
 
                 let next_icon_state = icon_state_for_daemon(&new_state);
                 if next_icon_state != current_icon_state {
@@ -247,6 +334,69 @@ pub fn run_tray_app() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 current_state = new_state;
             }
+            Event::UserEvent(TrayUserEvent::UpdateChecking) => {
+                update_busy = true;
+                check_update_item.set_enabled(false);
+                install_update_item.set_enabled(false);
+                update_status.set_text("Updates: checking…");
+            }
+            Event::UserEvent(TrayUserEvent::UpdateChecked(result)) => {
+                update_busy = false;
+                check_update_item.set_enabled(true);
+                match result {
+                    Ok(release) => {
+                        available_release = release;
+                        if let Some(ref release) = available_release {
+                            update_status
+                                .set_text(format!("Update available: v{}", release.version));
+                            install_update_item
+                                .set_text(format!("Install v{} and Restart", release.version));
+                        } else {
+                            update_status.set_text("Updates: up to date");
+                        }
+                    }
+                    Err(error) => {
+                        update_status.set_text(format!(
+                            "Update check failed: {}",
+                            error.chars().take(100).collect::<String>()
+                        ));
+                        available_release = None;
+                    }
+                }
+                install_update_item.set_enabled(
+                    can_install
+                        && available_release.is_some()
+                        && !matches!(
+                            current_state,
+                            DaemonState::RunningAttached { .. } | DaemonState::Starting { .. }
+                        ),
+                );
+            }
+            Event::UserEvent(TrayUserEvent::UpdateStaged(result)) => match result {
+                Ok(update) => {
+                    update_status.set_text("Updates: stopping daemon and restarting…");
+                    let _ = cmd_tx.send(SupervisorCommand::Install(update));
+                }
+                Err(error) => {
+                    update_busy = false;
+                    check_update_item.set_enabled(true);
+                    update_status.set_text(format!(
+                        "Update failed: {}",
+                        error.chars().take(100).collect::<String>()
+                    ));
+                }
+            },
+            Event::UserEvent(TrayUserEvent::UpdateHandoff(result)) => match result {
+                Ok(()) => *control_flow = ControlFlow::Exit,
+                Err(error) => {
+                    update_busy = false;
+                    check_update_item.set_enabled(true);
+                    update_status.set_text(format!(
+                        "Update failed: {}",
+                        error.chars().take(100).collect::<String>()
+                    ));
+                }
+            },
             Event::UserEvent(TrayUserEvent::TrayLeftClicked) => {
                 if !cfg!(target_os = "macos") {
                     if let Some(url) = current_state.url() {
@@ -288,6 +438,28 @@ pub fn run_tray_app() -> Result<(), Box<dyn std::error::Error>> {
                             autostart_item.set_checked(!enabled);
                         } else {
                             autostart_item.set_checked(enabled);
+                        }
+                    }
+                }
+                ID_CHECK_UPDATE if !update_busy => {
+                    update_busy = true;
+                    check_update_item.set_enabled(false);
+                    install_update_item.set_enabled(false);
+                    let _ = update_tx.send(UpdateCommand::Check);
+                }
+                ID_INSTALL_UPDATE if !update_busy => {
+                    if let Some(ref release) = available_release {
+                        if can_install
+                            && !matches!(
+                                current_state,
+                                DaemonState::RunningAttached { .. } | DaemonState::Starting { .. }
+                            )
+                        {
+                            update_busy = true;
+                            check_update_item.set_enabled(false);
+                            install_update_item.set_enabled(false);
+                            update_status.set_text("Updates: downloading and verifying…");
+                            let _ = update_tx.send(UpdateCommand::Stage(release.version.clone()));
                         }
                     }
                 }

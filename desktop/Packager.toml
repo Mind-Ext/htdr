@@ -3,7 +3,9 @@ product-name = "htdr"
 version = "0.1.0"
 identifier = "org.htdr.desktop"
 out-dir = "dist-packages"
-before-each-package-command = "cargo build --release"
+binaries-dir = "target/release"
+binaries = [{ path = "htdr", main = true }]
+before-packaging-command = "cargo build --release"
 formats = ["dmg", "app", "nsis", "appimage"]
 external-binaries = ["binaries/node"]
 resources = [
