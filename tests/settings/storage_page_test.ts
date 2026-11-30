@@ -26,8 +26,10 @@ test("storage inspection shows metrics breakdown, uses BroomIcon, and pruning re
     totalBytes: 3584,
     sharedAssetsBytes: 1024,
     privateAssetsBytes: 0,
+    privateAssetsCount: 0,
     htmlPapersBytes: 2048,
     metadataAnnotationsBytes: 512,
+    metadataAnnotationsCount: 4,
   }
   const fetch = vi.fn(
     async (_url: string, options?: RequestInit) =>
@@ -49,9 +51,9 @@ test("storage inspection shows metrics breakdown, uses BroomIcon, and pruning re
   await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
   await vi.waitFor(() => expect(root.textContent).toContain("3.5 KB")) // Total
   expect(root.textContent).toContain("Shared assets (3)")
-  expect(root.textContent).toContain("Private assets")
-  expect(root.textContent).toContain("HTML Papers (2)")
-  expect(root.textContent).toContain("Metadata & Annotations")
+  expect(root.textContent).toContain("Private assets (0)")
+  expect(root.textContent).toContain("HTML papers (2)")
+  expect(root.textContent).toContain("Paper metadata & annotations (4)")
   expect(root.textContent).toContain("Unreferenced assets eligible for pruning (1)")
 
   const button = (text: string) =>

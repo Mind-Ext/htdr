@@ -113,6 +113,9 @@ section:not(.settings-group) h2 {
   align-items: center;
   margin-top: 14px;
 }
+.storage-section {
+  margin-top: 16px;
+}
 .row p {
   margin: 2px 0 0;
   font-size: 12px;

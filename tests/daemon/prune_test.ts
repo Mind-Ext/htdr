@@ -122,7 +122,8 @@ test("storage_maintenance - collectStorageStats and pruneSharedAssets with dry-r
       stats.sharedAssetsBytes +
         stats.privateAssetsBytes +
         stats.htmlPapersBytes +
-        stats.metadataAnnotationsBytes,
+        stats.metadataAnnotationsBytes +
+        stats.libraryMetadataBytes,
     )
 
     // 2. Run Dry-Run
@@ -460,13 +461,17 @@ test("storage_maintenance - storage breakdown accurately categorizes shared, pri
     expect(stats.sharedAssetsBytes).toStrictEqual(expectedSharedBytes)
     expect(stats.htmlPapersBytes).toStrictEqual(expectedHtmlBytes)
     expect(stats.privateAssetsBytes).toStrictEqual(expectedPrivateBytes)
-    expect(stats.metadataAnnotationsBytes).toStrictEqual(expectedMetadataBytes)
+    expect(stats.privateAssetsCount).toBe(3)
+    expect(stats.metadataAnnotationsBytes).toBe(Buffer.byteLength(doc1Data))
+    expect(stats.metadataAnnotationsCount).toBe(1)
+    expect(stats.libraryMetadataBytes).toBe(expectedMetadataBytes - Buffer.byteLength(doc1Data))
     expect(stats.totalBytes).toStrictEqual(expectedTotal)
     expect(stats.totalBytes).toStrictEqual(
       stats.sharedAssetsBytes +
         stats.privateAssetsBytes +
         stats.htmlPapersBytes +
-        stats.metadataAnnotationsBytes,
+        stats.metadataAnnotationsBytes +
+        stats.libraryMetadataBytes,
     )
   } finally {
     await rm(tmpDir, { recursive: true, force: true })

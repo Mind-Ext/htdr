@@ -33,8 +33,11 @@ export interface StorageStats {
   totalBytes: number
   sharedAssetsBytes: number
   privateAssetsBytes: number
+  privateAssetsCount: number
   htmlPapersBytes: number
   metadataAnnotationsBytes: number
+  metadataAnnotationsCount: number
+  libraryMetadataBytes: number
 }
 
 export interface CollectStorageStatsOptions {
@@ -125,7 +128,12 @@ export async function validateLibraryDir(archiveDir: string): Promise<void> {
  * Recursively computes the total size in bytes of all files inside a directory.
  */
 export async function getDirSizeBytes(dirPath: string): Promise<number> {
+  return (await getDirFileStats(dirPath)).bytes
+}
+
+async function getDirFileStats(dirPath: string): Promise<{ bytes: number; count: number }> {
   let total = 0
+  let count = 0
   try {
     const entries = await readdir(dirPath, { withFileTypes: true })
     for (const entry of entries) {
@@ -134,17 +142,20 @@ export async function getDirSizeBytes(dirPath: string): Promise<number> {
         try {
           const s = await stat(fullPath)
           total += s.size
+          count++
         } catch {
           // ignore
         }
       } else if (entry.isDirectory()) {
-        total += await getDirSizeBytes(fullPath)
+        const nested = await getDirFileStats(fullPath)
+        total += nested.bytes
+        count += nested.count
       }
     }
   } catch {
     // ignore
   }
-  return total
+  return { bytes: total, count }
 }
 
 /**
@@ -163,8 +174,16 @@ export async function collectStorageStats(
   let documentsCount = 0
   let documentsSizeBytes = 0
   let privateAssetsBytes = 0
+  let privateAssetsCount = 0
   let htmlPapersBytes = 0
   let metadataAnnotationsBytes = 0
+  let metadataAnnotationsCount = 0
+
+  async function addPrivateDirectory(dirPath: string) {
+    const files = await getDirFileStats(dirPath)
+    privateAssetsBytes += files.bytes
+    privateAssetsCount += files.count
+  }
 
   // 1. Scan documents/ to find active shared assets and calculate breakdown
   try {
@@ -198,12 +217,13 @@ export async function collectStorageStats(
                   // ignore
                 }
               } else if (entry.name === "assets") {
-                privateAssetsBytes += await getDirSizeBytes(fullPath)
+                await addPrivateDirectory(fullPath)
               } else if (entry.name === "htdr-data.js") {
                 try {
                   const s = await stat(fullPath)
                   if (s.isFile()) {
                     metadataAnnotationsBytes += s.size
+                    metadataAnnotationsCount++
                   }
                 } catch {
                   // ignore
@@ -220,11 +240,12 @@ export async function collectStorageStats(
                 }
               } else {
                 if (entry.isDirectory()) {
-                  privateAssetsBytes += await getDirSizeBytes(fullPath)
+                  await addPrivateDirectory(fullPath)
                 } else if (entry.isFile()) {
                   try {
                     const s = await stat(fullPath)
                     privateAssetsBytes += s.size
+                    privateAssetsCount++
                   } catch {
                     // ignore
                   }
@@ -256,7 +277,8 @@ export async function collectStorageStats(
     }
   }
 
-  // 2. Scan root metadata files
+  // 2. Keep library-level metadata in the total, separate from paper metadata.
+  let libraryMetadataBytes = 0
   const rootMetaFiles = [
     getAssetsJsonPath(archiveDir),
     join(archiveDir, SETTINGS_JSON_FILE),
@@ -266,7 +288,7 @@ export async function collectStorageStats(
     try {
       const s = await stat(p)
       if (s.isFile()) {
-        metadataAnnotationsBytes += s.size
+        libraryMetadataBytes += s.size
       }
     } catch {
       // ignore
@@ -325,7 +347,11 @@ export async function collectStorageStats(
 
   const sharedAssetsBytes = totalSharedAssetsBytes
   const totalBytes =
-    sharedAssetsBytes + privateAssetsBytes + htmlPapersBytes + metadataAnnotationsBytes
+    sharedAssetsBytes +
+    privateAssetsBytes +
+    htmlPapersBytes +
+    metadataAnnotationsBytes +
+    libraryMetadataBytes
 
   return {
     archiveDir,
@@ -339,8 +365,11 @@ export async function collectStorageStats(
     totalBytes,
     sharedAssetsBytes,
     privateAssetsBytes,
+    privateAssetsCount,
     htmlPapersBytes,
     metadataAnnotationsBytes,
+    metadataAnnotationsCount,
+    libraryMetadataBytes,
   }
 }
 

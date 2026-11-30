@@ -115,7 +115,7 @@ export function LibraryFolderCard({ archiveDir, theme, onLibraryChange }: Librar
   }
 
   return (
-    <div class="card" id="library-folder">
+    <div id="library-folder">
       <h3>Library folder</h3>
       <div class="folder-row">
         <input
@@ -251,7 +251,7 @@ export function StorageSection({ archiveDir }: { archiveDir: string }) {
     : 0
 
   return (
-    <div class="card" id="storage">
+    <div class="storage-section" id="storage">
       <h3>Storage</h3>
       {stats && (
         <dl>
@@ -259,11 +259,11 @@ export function StorageSection({ archiveDir }: { archiveDir: string }) {
           <dd>{bytes(totalBytes)}</dd>
           <dt>Shared assets ({stats.totalSharedAssetsCount})</dt>
           <dd>{bytes(sharedAssetsBytes)}</dd>
-          <dt>Private assets</dt>
+          <dt>Private assets ({stats.privateAssetsCount ?? 0})</dt>
           <dd>{bytes(privateAssetsBytes)}</dd>
-          <dt>HTML Papers ({stats.documentsCount})</dt>
+          <dt>HTML papers ({stats.documentsCount})</dt>
           <dd>{bytes(htmlPapersBytes)}</dd>
-          <dt>Metadata & Annotations</dt>
+          <dt>Paper metadata & annotations ({stats.metadataAnnotationsCount ?? 0})</dt>
           <dd>{bytes(metadataAnnotationsBytes)}</dd>
           <dt>Unreferenced assets eligible for pruning ({stats.unreferencedCount})</dt>
           <dd>{bytes(stats.unreferencedBytes)}</dd>
@@ -292,7 +292,6 @@ export function StorageSection({ archiveDir }: { archiveDir: string }) {
           </Button>
         )}
       </div>
-      <p>New assets have a one-minute grace period before becoming eligible for pruning.</p>
       <div role="status">{busy ? "Working…" : message}</div>
       {error && <div role="alert">{error}</div>}
     </div>

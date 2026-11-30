@@ -17,7 +17,13 @@ import { builtInStyleCss } from "../shared/site_layouts.ts"
 import { connectSettings } from "../shared/settings_client.ts"
 import { applyThemeToElement, resolveHighlightColors, type HighlightColor } from "../ui/tokens.ts"
 import { Button, ThemeToggle } from "../ui/primitives.tsx"
-import { GripHorizontalIcon, LibraryIcon, RefreshCwIcon, SettingsIcon } from "../ui/icons.tsx"
+import {
+  DownloadIcon,
+  GripHorizontalIcon,
+  LibraryIcon,
+  RefreshCwIcon,
+  SettingsIcon,
+} from "../ui/icons.tsx"
 
 const lines = (text: string) =>
   text
@@ -432,6 +438,7 @@ export function SettingsApp() {
           <nav class="sections" aria-label="Settings sections">
             <a href="#reader">Reader</a>
             <a href="#library">Library</a>
+            <a href="#connector">Connector</a>
             <a href="#sites">Sites</a>
             <a href="#ingestion">Ingestion</a>
           </nav>
@@ -683,14 +690,41 @@ export function SettingsApp() {
             </section>
             <section id="library" class="settings-group">
               <h2 class="group-title">Library</h2>
-              <LibraryFolderCard
-                archiveDir={snapshot.path.replace(/[/\\]settings\.json$/, "")}
-                theme={draft.theme}
-                onLibraryChange={() => {
-                  void reload()
-                }}
-              />
-              <StorageSection archiveDir={snapshot.path.replace(/[/\\]settings\.json$/, "")} />
+              <div class="card">
+                <LibraryFolderCard
+                  archiveDir={snapshot.path.replace(/[/\\]settings\.json$/, "")}
+                  theme={draft.theme}
+                  onLibraryChange={() => {
+                    void reload()
+                  }}
+                />
+                <StorageSection archiveDir={snapshot.path.replace(/[/\\]settings\.json$/, "")} />
+              </div>
+            </section>
+            <section id="connector" class="settings-group">
+              <h2 class="group-title">Connector</h2>
+              <div class="card">
+                <h3>Browser connector</h3>
+                <p>
+                  Install a userscript manager such as{" "}
+                  <a
+                    href="https://violentmonkey.github.io/get-it/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Violentmonkey
+                  </a>{" "}
+                  or{" "}
+                  <a href="https://www.tampermonkey.net/" target="_blank" rel="noopener noreferrer">
+                    Tampermonkey
+                  </a>
+                  , then use the button below to install or reinstall the connector.
+                </p>
+                <a class="htdr-btn htdr-btn-secondary" href="/static/htdr-connector.user.js">
+                  <DownloadIcon />
+                  Install Connector Userscript
+                </a>
+              </div>
             </section>
             <SiteRules
               rows={rows}

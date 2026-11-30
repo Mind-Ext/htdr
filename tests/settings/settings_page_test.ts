@@ -198,12 +198,18 @@ test("settings layout includes Reader, Library, Ingestion sections, Library link
   const navLinks = Array.from(root.querySelectorAll<HTMLAnchorElement>("nav.sections a")).map((a) =>
     a.getAttribute("href"),
   )
-  expect(navLinks).toEqual(["#reader", "#library", "#sites", "#ingestion"])
+  expect(navLinks).toEqual(["#reader", "#library", "#connector", "#sites", "#ingestion"])
 
   const sectionHeadings = Array.from(root.querySelectorAll(".settings-group .group-title")).map(
     (h) => h.textContent?.trim(),
   )
-  expect(sectionHeadings).toEqual(["Reader", "Library", "Sites", "Ingestion"])
+  expect(sectionHeadings).toEqual(["Reader", "Library", "Connector", "Sites", "Ingestion"])
+  expect(root.querySelector("#library-folder")?.closest(".card")).toBe(
+    root.querySelector("#storage")?.closest(".card"),
+  )
+  expect(
+    root.querySelector('#connector a[href="/static/htdr-connector.user.js"]')?.textContent?.trim(),
+  ).toBe("Install Connector Userscript")
   expect(root.querySelector("#styles h3")?.textContent).toBe("Highlight styles")
   expect(Array.from(root.querySelectorAll("#ingestion .card"), (card) => card.id)).toEqual([
     "scripts",
@@ -399,8 +405,10 @@ test("Library section renders Library folder card with Browse, Confirm, Open Fol
     totalBytes: 8192,
     sharedAssetsBytes: 2048,
     privateAssetsBytes: 1024,
+    privateAssetsCount: 3,
     htmlPapersBytes: 4096,
     metadataAnnotationsBytes: 1024,
+    metadataAnnotationsCount: 7,
   }
 
   const fetch = vi.fn(async (url: string, options?: RequestInit) => {
@@ -488,9 +496,9 @@ test("Library section renders Library folder card with Browse, Confirm, Open Fol
 
   await vi.waitFor(() => expect(storageCard.textContent).toContain("8.0 KB")) // Total
   expect(storageCard.textContent).toContain("Shared assets (5)")
-  expect(storageCard.textContent).toContain("Private assets")
-  expect(storageCard.textContent).toContain("HTML Papers (4)")
-  expect(storageCard.textContent).toContain("Metadata & Annotations")
+  expect(storageCard.textContent).toContain("Private assets (3)")
+  expect(storageCard.textContent).toContain("HTML papers (4)")
+  expect(storageCard.textContent).toContain("Paper metadata & annotations (7)")
   expect(storageCard.textContent).toContain("Unreferenced assets eligible for pruning (2)")
 
   // BroomIcon in prune button
