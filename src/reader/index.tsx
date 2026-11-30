@@ -355,7 +355,7 @@ ${A11Y_BASELINE_CSS}
   color: var(--htdr-text-primary);
   background: var(--htdr-bg-surface-hover);
 }
-#htdr-style-override[aria-pressed="true"] {
+.htdr-sticky-toggle[aria-pressed="true"] {
   background: var(--htdr-bg-surface-hover);
   color: var(--htdr-text-primary);
   box-shadow: inset 0 0 0 1px var(--htdr-border);
@@ -375,51 +375,44 @@ ${A11Y_BASELINE_CSS}
 
 /* Floating Sticky Note Toggle */
 .htdr-sticky-toggle {
-  position: fixed;
-  top: 50%;
-  right: calc(12px + var(--htdr-minimap-offset, 0px));
-  transform: translateY(-50%);
-  z-index: 999999;
+  position: relative;
+  width: 30px;
+  height: 30px;
+  box-sizing: border-box;
+  flex-shrink: 0;
   background: var(--htdr-bg-overlay);
   color: var(--htdr-text-primary);
   border: 1px solid var(--htdr-border);
   border-radius: var(--htdr-radius);
-  padding: 6px 7px;
+  padding: 5px;
   cursor: pointer;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 3px;
+  justify-content: center;
   box-shadow: var(--htdr-shadow-sm);
   transition: opacity 0.15s ease, visibility 0.15s ease, background 0.15s ease;
 }
 .htdr-page-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   position: fixed;
   top: 50%;
   right: calc(12px + var(--htdr-minimap-offset, 0px));
   transform: translateY(-50%);
   z-index: 999999;
 }
-.htdr-page-controls .htdr-sticky-toggle {
-  position: static;
-  transform: none;
+.htdr-page-layout-controls {
+  position: relative;
 }
-.htdr-page-layout-controls,
 .htdr-layout-feedback {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-}
-.htdr-page-layout-controls,
-.htdr-page-layout-controls > button {
-  width: 100%;
-}
-.htdr-layout-feedback {
   display: grid;
   gap: 4px;
   width: max-content;
 }
-.htdr-layout-reset,
 .htdr-layout-status {
   background: var(--htdr-bg-overlay);
   color: var(--htdr-text-primary);
@@ -434,24 +427,20 @@ ${A11Y_BASELINE_CSS}
 .htdr-layout-status:empty {
   position: absolute;
 }
-.htdr-sticky-toggle.open {
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
-.htdr-outline-toggle {
-  right: auto;
-  left: 12px;
-}
 .htdr-sticky-toggle:hover {
   background: var(--htdr-bg-surface-hover);
 }
 .htdr-badge-count {
-  font-size: 11px;
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  font-size: 10px;
+  line-height: 12px;
+  pointer-events: none;
   font-family: var(--htdr-font-mono);
   background: var(--htdr-bg-subtle);
   color: var(--htdr-text-primary);
-  padding: 1px 4px;
+  padding: 0 2px;
   border-radius: var(--htdr-radius-sm);
 }
 

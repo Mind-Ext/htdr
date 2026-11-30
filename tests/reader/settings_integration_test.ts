@@ -189,6 +189,13 @@ test("toggleOutlineSidebar and toggleAnnotationSidebar single-key shortcuts togg
   const callbacks = props()
   render(h(SidebarLayer, callbacks), root)
 
+  expect(root.querySelector<HTMLButtonElement>("#htdr-outline-toggle")?.title).toBe(
+    "Open outline sidebar (O)",
+  )
+  expect(root.querySelector<HTMLButtonElement>("#htdr-sidebar-toggle")?.title).toBe(
+    "Open annotations sidebar (A)",
+  )
+
   // Toggle outline sidebar with "o"
   await vi.waitFor(() => {
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "o", bubbles: true }))
@@ -234,6 +241,19 @@ test("toggleOutlineSidebar and toggleAnnotationSidebar single-key shortcuts togg
   }
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }))
   expect(isSidebarOpen.value).toBe(false)
+
+  const updatedSettings = structuredClone(settings)
+  updatedSettings.shortcuts.toggleOutlineSidebar = ""
+  updatedSettings.shortcuts.toggleAnnotationSidebar = "z"
+  applyReaderSettings(updatedSettings)
+  await vi.waitFor(() => {
+    expect(root!.querySelector<HTMLButtonElement>("#htdr-outline-toggle")?.title).toBe(
+      "Open outline sidebar",
+    )
+    expect(root!.querySelector<HTMLButtonElement>("#htdr-sidebar-toggle")?.title).toBe(
+      "Open annotations sidebar (Z)",
+    )
+  })
 })
 
 test("minimap preference hides existing ticks", () => {

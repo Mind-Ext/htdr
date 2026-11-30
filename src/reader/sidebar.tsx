@@ -72,21 +72,30 @@ function formatTimestamp(iso?: string): string {
   }
 }
 
+function shortcutTitle(label: string, shortcut: string): string {
+  return shortcut ? `${label} (${shortcut.toUpperCase()})` : label
+}
+
 export function StickyNoteToggle() {
   const count = annotations.value.length
   const open = isSidebarOpen.value
+  const shortcut = (readerSettings.value?.shortcuts ?? DEFAULT_SETTINGS.shortcuts)
+    .toggleAnnotationSidebar
 
   return (
     <button
       id="htdr-sidebar-toggle"
       type="button"
-      class={`htdr-sticky-toggle ${open ? "open" : ""}`}
-      title="Open annotations sidebar"
-      aria-label="Open annotations sidebar"
+      class="htdr-sticky-toggle"
+      title={shortcutTitle(
+        open ? "Close annotations sidebar" : "Open annotations sidebar",
+        shortcut,
+      )}
+      aria-label="Annotations sidebar"
+      aria-pressed={open}
+      aria-keyshortcuts={shortcut || undefined}
       aria-expanded={open}
       aria-controls="htdr-sidebar-drawer"
-      aria-hidden={open}
-      tabIndex={open ? -1 : 0}
       onClick={() => {
         const nextOpen = !isSidebarOpen.value
         isSidebarOpen.value = nextOpen
@@ -101,8 +110,12 @@ export function StickyNoteToggle() {
         }
       }}
     >
-      <NotebookIcon />
-      {count > 0 && <span class="htdr-badge-count">{count}</span>}
+      <NotebookIcon size={16} />
+      {count > 0 && (
+        <span class="htdr-badge-count" aria-hidden="true">
+          {count > 99 ? "99+" : count}
+        </span>
+      )}
     </button>
   )
 }
@@ -325,7 +338,6 @@ export function SidebarLayer({
   const [isComposingNote, setIsComposingNote] = useState(false)
   const [freeNoteDraft, setFreeNoteDraft] = useState("")
   const freeNoteInputRef = useRef<HTMLTextAreaElement | null>(null)
-  const styleOverrideButtonRef = useRef<HTMLButtonElement | null>(null)
   const layout = layoutControls?.state.value
   const styleOverrideShortcut =
     readerSettings.value?.shortcuts.toggleStyleOverride ??
@@ -443,36 +455,27 @@ export function SidebarLayer({
 
   return (
     <>
-      <div class="htdr-page-controls">
+      <div class="htdr-page-controls" aria-hidden={open} inert={open}>
         <StickyNoteToggle />
+        <OutlineToggle />
         {layoutControls && layout?.visible && (
-          <div class="htdr-page-layout-controls" hidden={open}>
+          <div class="htdr-page-layout-controls">
             <button
               id="htdr-style-override"
-              ref={styleOverrideButtonRef}
               type="button"
               class="htdr-sticky-toggle"
               aria-label="Style override"
               aria-pressed={layout.active}
               aria-keyshortcuts={styleOverrideShortcut || undefined}
-              title={layout.active ? "Disable style override" : "Enable style override"}
+              title={shortcutTitle(
+                layout.active ? "Disable style override" : "Enable style override",
+                styleOverrideShortcut,
+              )}
               onClick={() => layoutControls.toggle()}
             >
-              <SquareTextIcon />
+              <SquareTextIcon size={16} />
             </button>
             <div class="htdr-layout-feedback">
-              {layout.hasPreference && (
-                <button
-                  type="button"
-                  class="htdr-text-btn htdr-layout-reset"
-                  onClick={() => {
-                    styleOverrideButtonRef.current?.focus()
-                    layoutControls.reset()
-                  }}
-                >
-                  Use Reader setting
-                </button>
-              )}
               <span class="htdr-layout-status" role="status">
                 {layout.noFixFound ? "No layout fix found" : ""}
               </span>
@@ -665,6 +668,8 @@ export interface OutlineSidebarLayerProps {
 export function OutlineToggle() {
   const hasOutline = outlineTree.value.length > 0
   const open = isOutlineSidebarOpen.value
+  const shortcut = (readerSettings.value?.shortcuts ?? DEFAULT_SETTINGS.shortcuts)
+    .toggleOutlineSidebar
 
   if (!hasOutline) return null
 
@@ -672,18 +677,18 @@ export function OutlineToggle() {
     <button
       id="htdr-outline-toggle"
       type="button"
-      class={`htdr-sticky-toggle htdr-outline-toggle ${open ? "open" : ""}`}
-      title="Open outline sidebar"
-      aria-label="Open outline sidebar"
+      class="htdr-sticky-toggle htdr-outline-toggle"
+      title={shortcutTitle(open ? "Close outline sidebar" : "Open outline sidebar", shortcut)}
+      aria-label="Outline sidebar"
+      aria-pressed={open}
+      aria-keyshortcuts={shortcut || undefined}
       aria-expanded={open}
       aria-controls="htdr-outline-drawer"
-      aria-hidden={open}
-      tabIndex={open ? -1 : 0}
       onClick={() => {
         setOutlineSidebarOpen(!isOutlineSidebarOpen.value)
       }}
     >
-      <ListIcon />
+      <ListIcon size={16} />
     </button>
   )
 }
@@ -786,7 +791,6 @@ export function OutlineSidebarLayer({ onJumpToHeading }: OutlineSidebarLayerProp
 
   return (
     <>
-      <OutlineToggle />
       <aside
         id="htdr-outline-drawer"
         class={`htdr-sidebar-drawer htdr-outline-drawer ${open ? "open" : ""} ${isResizing ? "resizing" : ""}`}

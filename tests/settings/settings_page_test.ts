@@ -357,9 +357,9 @@ test("Keyboard shortcuts card renders, accepts single keys without modifiers, an
     'input[aria-label="Toggle style override"]',
   )!
   expect(style1Input.value).toBe("1")
-  expect(outlineInput.value).toBe("q")
+  expect(outlineInput.value).toBe("s")
   expect(annotationInput.value).toBe("a")
-  expect(layoutInput.value).toBe("s")
+  expect(layoutInput.value).toBe("d")
 
   // Test onKeyDown: pressing backspace clears the shortcut
   style1Input.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true }))

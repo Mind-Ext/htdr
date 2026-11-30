@@ -6,6 +6,7 @@ import {
   DEFAULT_SETTINGS,
   isScriptWhitelisted,
   loadSettings,
+  parseSettings,
   saveSettings,
 } from "../../src/daemon/settings.ts"
 
@@ -110,4 +111,18 @@ test("settings - parseSettings validates maxVideoSizeMb and maxAudioSizeMb", asy
 
   expect(() => parseSettings({ maxVideoSizeMb: -1 })).toThrow(/Video size limit/)
   expect(() => parseSettings({ maxAudioSizeMb: 2048 })).toThrow(/Audio size limit/)
+})
+
+test("settings - uses reader control defaults and preserves configured shortcuts", () => {
+  expect(DEFAULT_SETTINGS.shortcuts).toMatchObject({
+    toggleAnnotationSidebar: "a",
+    toggleOutlineSidebar: "s",
+    toggleStyleOverride: "d",
+  })
+  const custom = {
+    ...DEFAULT_SETTINGS.shortcuts,
+    toggleOutlineSidebar: "q",
+    toggleStyleOverride: "f",
+  }
+  expect(parseSettings({ shortcuts: custom }).shortcuts).toEqual(custom)
 })

@@ -426,18 +426,36 @@ test("reader - style override button follows the Reader setting and supports a m
     expect(shadow.querySelector("#htdr-sidebar-toggle")!.nextElementSibling).toBe(
       toggle.parentElement,
     )
-    expect(toggle.title).toBe("Enable style override")
+    expect(toggle.title).toBe("Enable style override (D)")
     expect(toggle.getAttribute("aria-pressed")).toBe("false")
-    expect(toggle.getAttribute("aria-keyshortcuts")).toBe("s")
+    expect(toggle.getAttribute("aria-keyshortcuts")).toBe("d")
     expect(style()).toBeNull()
     finishSettings(Response.json({ settings }))
 
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "s", bubbles: true }))
-    await vi.waitFor(() => expect(toggle.title).toBe("Disable style override"))
+    const annotationToggle = shadow.querySelector<HTMLButtonElement>("#htdr-sidebar-toggle")!
+    annotationToggle.click()
+    await vi.waitFor(() => expect(annotationToggle.getAttribute("aria-pressed")).toBe("true"))
+    expect(annotationToggle.title).toBe("Close annotations sidebar (A)")
+    expect(annotationToggle.tabIndex).toBe(0)
+    expect(annotationToggle.getAttribute("aria-hidden")).toBeNull()
+    expect(toggle.parentElement!.hidden).toBe(false)
+    const controls = toggle.parentElement!.closest(".htdr-page-controls")!
+    expect(controls.getAttribute("style")).toBeNull()
+    expect(controls.hasAttribute("inert")).toBe(true)
+    expect(controls.getAttribute("aria-hidden")).toBe("true")
+    shadow.querySelector<HTMLButtonElement>("#htdr-sidebar-collapse")!.click()
+    await vi.waitFor(() => expect(annotationToggle.getAttribute("aria-pressed")).toBe("false"))
+    expect(annotationToggle.title).toBe("Open annotations sidebar (A)")
+    expect(controls.hasAttribute("inert")).toBe(false)
+    expect(controls.getAttribute("aria-hidden")).toBe("false")
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true }))
+    await vi.waitFor(() => expect(toggle.title).toBe("Disable style override (D)"))
     expect(toggle.getAttribute("aria-pressed")).toBe("true")
     expect(style()?.textContent).toContain("main.js-main-column")
-    shadow.querySelector<HTMLButtonElement>(".htdr-layout-reset")!.click()
-    await vi.waitFor(() => expect(toggle.title).toBe("Enable style override"))
+    expect(shadow.querySelector(".htdr-layout-reset")).toBeNull()
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true }))
+    await vi.waitFor(() => expect(toggle.title).toBe("Enable style override (D)"))
     expect(style()).toBeNull()
     expect(shadow.querySelector(".htdr-layout-reset")).toBeNull()
   } finally {
@@ -1002,6 +1020,8 @@ test("outline - left sidebar renders h1 by default, expands sub-levels via chevr
   const outlineToggle = shadowRoot.getElementById("htdr-outline-toggle") as HTMLButtonElement | null
   const outlineDrawer = shadowRoot.getElementById("htdr-outline-drawer")
   expect(outlineToggle).not.toBeNull()
+  expect(shadowRoot.getElementById("htdr-sidebar-toggle")?.nextElementSibling).toBe(outlineToggle)
+  expect(outlineToggle?.getAttribute("aria-keyshortcuts")).toBe("s")
   expect(outlineDrawer).not.toBeNull()
   expect(outlineToggle?.getAttribute("aria-expanded")).toStrictEqual("false")
   expect(outlineDrawer?.hasAttribute("inert")).toStrictEqual(true)
@@ -1016,6 +1036,18 @@ test("outline - left sidebar renders h1 by default, expands sub-levels via chevr
   await new Promise((r) => setTimeout(r, 15))
   expect(isOutlineSidebarOpen.value).toStrictEqual(true)
   expect(outlineDrawer?.classList.contains("open")).toStrictEqual(true)
+  expect(outlineToggle!.classList.contains("open")).toBe(false)
+  expect(outlineToggle!.getAttribute("aria-pressed")).toBe("true")
+  expect(outlineToggle!.getAttribute("aria-hidden")).not.toBe("true")
+  expect(outlineToggle!.tabIndex).toBe(0)
+  expect(outlineToggle!.title).toBe("Close outline sidebar (S)")
+
+  outlineToggle!.click()
+  await vi.waitFor(() => expect(outlineToggle!.getAttribute("aria-pressed")).toBe("false"))
+  expect(isOutlineSidebarOpen.value).toBe(false)
+  expect(outlineToggle!.title).toBe("Open outline sidebar (S)")
+  outlineToggle!.click()
+  await vi.waitFor(() => expect(outlineToggle!.getAttribute("aria-pressed")).toBe("true"))
 
   // Click chevron on h1 to expand h2 children
   const h1Chevron = shadowRoot.querySelector<HTMLButtonElement>(".htdr-outline-chevron")
@@ -1148,9 +1180,10 @@ test("outline - restores and prunes persisted expanded IDs on init, coordinates 
   // Opening annotations sidebar on a 380px screen (200 + 300 + 48 > 380) auto-closes outline sidebar
   const annoToggle = shadowRoot.getElementById("htdr-sidebar-toggle") as HTMLButtonElement
   const outlineToggle = shadowRoot.getElementById("htdr-outline-toggle") as HTMLButtonElement
-  expect(outlineToggle.classList.contains("open")).toStrictEqual(true)
-  expect(outlineToggle.getAttribute("aria-hidden")).toStrictEqual("true")
-  expect(outlineToggle.tabIndex).toStrictEqual(-1)
+  expect(outlineToggle.classList.contains("open")).toStrictEqual(false)
+  expect(outlineToggle.getAttribute("aria-pressed")).toStrictEqual("true")
+  expect(outlineToggle.getAttribute("aria-hidden")).toBeNull()
+  expect(outlineToggle.tabIndex).toStrictEqual(0)
   expect(annoToggle.classList.contains("open")).toStrictEqual(false)
   expect(annoToggle.tabIndex).toStrictEqual(0)
 
@@ -1158,9 +1191,10 @@ test("outline - restores and prunes persisted expanded IDs on init, coordinates 
   await new Promise((r) => setTimeout(r, 15))
   expect(isSidebarOpen.value).toStrictEqual(true)
   expect(isOutlineSidebarOpen.value).toStrictEqual(false)
-  expect(annoToggle.classList.contains("open")).toStrictEqual(true)
-  expect(annoToggle.getAttribute("aria-hidden")).toStrictEqual("true")
-  expect(annoToggle.tabIndex).toStrictEqual(-1)
+  expect(annoToggle.classList.contains("open")).toStrictEqual(false)
+  expect(annoToggle.getAttribute("aria-pressed")).toStrictEqual("true")
+  expect(annoToggle.getAttribute("aria-hidden")).toBeNull()
+  expect(annoToggle.tabIndex).toStrictEqual(0)
   expect(outlineToggle.classList.contains("open")).toStrictEqual(false)
   expect(outlineToggle.tabIndex).toStrictEqual(0)
 
@@ -1169,7 +1203,8 @@ test("outline - restores and prunes persisted expanded IDs on init, coordinates 
   await new Promise((r) => setTimeout(r, 15))
   expect(isOutlineSidebarOpen.value).toStrictEqual(true)
   expect(isSidebarOpen.value).toStrictEqual(false)
-  expect(outlineToggle.classList.contains("open")).toStrictEqual(true)
+  expect(outlineToggle.classList.contains("open")).toStrictEqual(false)
+  expect(outlineToggle.getAttribute("aria-pressed")).toStrictEqual("true")
   expect(annoToggle.classList.contains("open")).toStrictEqual(false)
 
   // Test scrollTo fallback when scrollIntoView is unavailable, and auto-close when drawer > 50% viewport

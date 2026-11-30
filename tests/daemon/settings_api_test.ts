@@ -113,7 +113,7 @@ test("shortcuts validation accepts single keys, strips legacy style shortcuts, a
 
   const validSettings = structuredClone(initial.settings)
   const legacyShortcuts = {
-    highlightStyle1: "S",
+    highlightStyle1: "D",
     highlightStyle2: "",
     highlightStyle3: "",
     highlightStyle4: "",
@@ -130,7 +130,7 @@ test("shortcuts validation accepts single keys, strips legacy style shortcuts, a
   })
   expect(saved.status).toBe(200)
   const savedData = (await saved.json()) as SettingsSnapshot
-  expect(savedData.settings.shortcuts.highlightStyle1).toBe("s")
+  expect(savedData.settings.shortcuts.highlightStyle1).toBe("d")
   expect(savedData.settings.shortcuts.toggleStyleOverride).toBe("")
   expect(savedData.settings.shortcuts.toggleOutlineSidebar).toBe("y")
   expect(savedData.settings.shortcuts.toggleAnnotationSidebar).toBe("z")

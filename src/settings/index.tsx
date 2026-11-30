@@ -646,8 +646,8 @@ export function SettingsApp() {
                       { key: "highlightStyle3", label: "Apply highlight style 3" },
                       { key: "highlightStyle4", label: "Apply highlight style 4" },
                       { key: "highlightStyle5", label: "Apply highlight style 5" },
-                      { key: "toggleOutlineSidebar", label: "Toggle outline sidebar" },
                       { key: "toggleAnnotationSidebar", label: "Toggle annotation sidebar" },
+                      { key: "toggleOutlineSidebar", label: "Toggle outline sidebar" },
                       { key: "toggleStyleOverride", label: "Toggle style override" },
                     ] as const
                   ).map(({ key, label }) => (

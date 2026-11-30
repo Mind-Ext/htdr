@@ -46,8 +46,8 @@ export interface ReaderShortcuts {
   highlightStyle3: string
   highlightStyle4: string
   highlightStyle5: string
-  toggleOutlineSidebar: string
   toggleAnnotationSidebar: string
+  toggleOutlineSidebar: string
   toggleStyleOverride: string
 }
 export const SHORTCUT_KEYS = [
@@ -56,8 +56,8 @@ export const SHORTCUT_KEYS = [
   "highlightStyle3",
   "highlightStyle4",
   "highlightStyle5",
-  "toggleOutlineSidebar",
   "toggleAnnotationSidebar",
+  "toggleOutlineSidebar",
   "toggleStyleOverride",
 ] as const
 export interface PruneRule {
@@ -641,9 +641,9 @@ export const DEFAULT_SETTINGS: Settings = {
     highlightStyle3: "3",
     highlightStyle4: "4",
     highlightStyle5: "5",
-    toggleOutlineSidebar: "q",
     toggleAnnotationSidebar: "a",
-    toggleStyleOverride: "s",
+    toggleOutlineSidebar: "s",
+    toggleStyleOverride: "d",
   },
   defaultHighlightStyle: "yellow",
   defaultAnnotationStyle: "blue",
