@@ -358,6 +358,105 @@ export const HOST_LAYOUT_CSS: Record<string, string> = {
       display: none !important;
     }
   `,
+  "arxiv.org": `
+    body:has(.ltx_page_main) {
+      display: block !important;
+    }
+    .ltx_page_main {
+      box-sizing: border-box;
+      width: calc(100% - 32px) !important;
+      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
+      margin-inline: auto !important;
+      padding-inline: 0 !important;
+    }
+  `,
+  "eneuro.org": `
+    .jcore-2col-layout {
+      width: auto !important;
+      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
+      margin-left: auto !important;
+      margin-right: auto !important;
+    }
+    .main-content-wrapper, .top-wrapper {
+      float: none !important;
+      width: 100% !important;
+      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
+      margin-left: auto !important;
+      margin-right: auto !important;
+    }
+  `,
+  "royalsocietypublishing.org": `
+    .page-column-wrap:has(> #ContentColumn) {
+      display: block !important;
+      float: none !important;
+      padding-inline: 16px !important;
+    }
+    .page-column-wrap > #ContentColumn {
+      box-sizing: border-box;
+      display: block !important;
+      float: none !important;
+      width: 100% !important;
+      min-width: 0 !important;
+      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
+      margin-inline: auto !important;
+      padding-inline: 0 !important;
+    }
+  `,
+  "journals.physiology.org": `
+    main.content > article {
+      box-sizing: border-box;
+      display: block !important;
+      width: calc(100% - 32px) !important;
+      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
+      margin-inline: auto !important;
+    }
+    main.content > article > div:has(> #bodymatter),
+    main.content > article .core-container {
+      box-sizing: border-box;
+      float: none !important;
+      width: 100% !important;
+      max-width: none !important;
+      margin-inline: auto !important;
+    }
+  `,
+  "jamanetwork.com": `
+    section.master-main {
+      margin-top: 0 !important;
+    }
+    .article-columns-2026 {
+      display: block !important;
+      width: calc(100% - 32px) !important;
+      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
+      margin-inline: auto !important;
+    }
+    .article-columns-2026__top,
+    .article-columns-2026__body {
+      width: 100% !important;
+      max-width: none !important;
+    }
+  `,
+  "dl.acm.org": `
+    main {
+      box-sizing: border-box;
+      width: calc(100% - 32px) !important;
+      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
+      margin-inline: auto !important;
+    }
+  `,
+  "ieeexplore.ieee.org": `
+    .document-main,
+    .document-main-content-container {
+      box-sizing: border-box;
+      float: none !important;
+      width: 100% !important;
+      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
+      margin-inline: auto !important;
+      flex: none !important;
+    }
+    .document-main-body {
+      display: block !important;
+    }
+  `,
 }
 
 export function builtInStyleCss(ruleHosts: string): string {

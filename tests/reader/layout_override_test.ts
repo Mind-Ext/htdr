@@ -211,7 +211,7 @@ describe("reader layout overrides", () => {
     const controls = createLayoutControls(
       document,
       article,
-      "https://arxiv.org/paper",
+      "https://example.org/paper",
       null,
       vi.fn(),
     )

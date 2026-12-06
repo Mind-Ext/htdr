@@ -495,9 +495,9 @@ test("ingest service - Step 3 end-to-end: asset URL rewriting, script neutraliza
     expect(indexHtml).toContain('data-htdr-original-type="module"')
     expect(indexHtml).not.toContain('data-htdr-original-src="https://telemetry.example.com/log.js"')
 
-    // Whitelisted arXiv script retains its type
+    // Non-whitelisted arXiv script is also neutralized by default
     expect(indexHtml).toContain(
-      '<script src="https://arxiv.org/browse/0.3.4/js/accordion.js"></script>',
+      '<script src="https://arxiv.org/browse/0.3.4/js/accordion.js" type="text/plain" data-htdr-original-type="" data-htdr-modified="true"></script>',
     )
 
     // Highwire Press metadata tags injected into <head>

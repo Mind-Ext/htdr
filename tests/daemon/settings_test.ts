@@ -58,23 +58,14 @@ test("settings - loadSettings handles corrupted JSON safely without crashing", a
   }
 })
 
-test("settings - isScriptWhitelisted correctly matches regex and default arxiv rules", () => {
-  // Matches arXiv *.js scripts (including subdomains and parameters)
+test("settings - isScriptWhitelisted defaults to empty and matches custom regex rules", () => {
+  expect(DEFAULT_SETTINGS.scriptWhitelist).toStrictEqual([])
   expect(
     isScriptWhitelisted(
       "https://arxiv.org/static/browse/0.3.4/js/accordion.js",
       DEFAULT_SETTINGS.scriptWhitelist,
     ),
-  ).toStrictEqual(true)
-  expect(
-    isScriptWhitelisted("https://static.arxiv.org/js/header.js", DEFAULT_SETTINGS.scriptWhitelist),
-  ).toStrictEqual(true)
-  expect(
-    isScriptWhitelisted(
-      "https://arxiv.org/browse/0.3.4/js/custom_widget.js?v=2",
-      DEFAULT_SETTINGS.scriptWhitelist,
-    ),
-  ).toStrictEqual(true)
+  ).toStrictEqual(false)
 
   // Disallows unknown third-party tracking scripts
   expect(

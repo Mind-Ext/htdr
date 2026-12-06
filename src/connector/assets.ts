@@ -11,7 +11,7 @@ import {
 import type { AssetType } from "../shared/types.ts"
 import type { DiscoveredAsset, GMXmlHttpRequestFunction } from "./types.ts"
 
-const DEFAULT_SCRIPT_WHITELIST_PATTERNS = [/^https?:\/\/([^/]+\.)?arxiv\.org\/.*\.js/i]
+const DEFAULT_SCRIPT_WHITELIST_PATTERNS: RegExp[] = []
 
 export function getFixedAssetMaxBytes(type?: AssetType): number {
   switch (type) {

@@ -65,7 +65,6 @@ test("connector assets - discoverAssets finds all stylesheets, images, media, an
     "https://example.com/paper/figures/fig1_2x.png",
     "https://example.com/paper/media/demo.mp4",
     "https://example.com/paper/styles/main.css",
-    "https://static.arxiv.org/static/design-system/latest/chrome/header.js",
   ])
 })
 

@@ -551,7 +551,7 @@ test("site rules show locked defaults and save custom controls independently", a
   expect(arxivStyle.disabled).toBe(false)
   expect(arxivStyle.checked).toBe(true)
   const arxivCss = arxiv.querySelectorAll("textarea")[1]
-  expect(arxivCss.value).toBe("")
+  expect(arxivCss.value).toContain(".ltx_page_main")
   expect(arxivCss.readOnly).toBe(true)
 
   const rxiv = findRule("bioRxiv & medRxiv")

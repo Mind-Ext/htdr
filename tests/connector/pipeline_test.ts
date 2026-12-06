@@ -283,11 +283,10 @@ test("connector pipeline - Tier 1 arXiv E2E: recursive @import layer(), whitelis
     `
 
     doc.body.innerHTML = `
-      <header class="ds-site-header">
+      <header class="ds-site-header">Site navigation</header>
+      <article class="ltx_document">
         <a href="/abs/2607.13639v1" title="Back to abstract page">Back to Abstract</a>
         <a href="/pdf/2607.13639v1" title="Download PDF">Download PDF</a>
-      </header>
-      <article class="ltx_document">
         <h1 class="ltx_title">OvisOCR2 Technical Report</h1>
         <figure id="S0.F1" class="ltx_figure">
           <img src="2607.13639v1/figures/performance.png" width="419" height="290" alt="Refer to caption">
