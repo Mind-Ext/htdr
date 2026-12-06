@@ -150,7 +150,7 @@ const WELCOME_ARTICLE_INNER_HTML = `<header class="paper-header">
 <section>
   <h2>2. Minimap and Sidebar</h2>
   <p>Along the right edge of the viewport, the minimap strip shows colored ticks at the vertical position of every highlight. Hover over a tick to preview the quoted passage, or click to scroll into view.</p>
-  <p>Click the floating notebook button on the right edge to open the annotation drawer (drag its left edge to resize). From the drawer, you can filter quotes and notes or copy any annotation as Markdown (<code>&gt; quote</code> + note). Notice that the browser tab icon’s bookmark ribbon turns from yellow to green whenever a paper has annotations.</p>
+  <p>Click the floating notebook button on the right edge to open the annotation drawer (drag its left edge to resize). From the drawer, you can filter quotes and notes or copy any annotation as Markdown (<code>&gt; quote</code> + note). Notice that the browser tab icon’s bookmark ribbon turns from blue to green whenever a paper has annotations.</p>
 </section>
 
 <section>
