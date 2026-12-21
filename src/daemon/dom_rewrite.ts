@@ -238,19 +238,14 @@ export function injectHighwireMetadata(html: string, metadata?: HtdrMetadata): s
 
   const tagsToInject: string[] = []
 
-  const hasCitationTag = (name: string, contentSubstr?: string): boolean => {
+  const hasCitationTag = (name: string): boolean => {
     const pattern = new RegExp(`<meta\\s+[^>]*name=["']citation_${name}["'][^>]*>`, "i")
-    if (!pattern.test(html)) {
-      const revPattern = new RegExp(
-        `<meta\\s+[^>]*content=[^>]*name=["']citation_${name}["'][^>]*>`,
-        "i",
-      )
-      if (!revPattern.test(html)) return false
-    }
-    if (contentSubstr) {
-      return html.includes(contentSubstr)
-    }
-    return true
+    if (pattern.test(html)) return true
+    const revPattern = new RegExp(
+      `<meta\\s+[^>]*content=[^>]*name=["']citation_${name}["'][^>]*>`,
+      "i",
+    )
+    return revPattern.test(html)
   }
 
   // 1. citation_title
@@ -262,10 +257,10 @@ export function injectHighwireMetadata(html: string, metadata?: HtdrMetadata): s
     )
   }
 
-  // 2. citation_author (one per author)
-  if (Array.isArray(metadata.authors)) {
+  // 2. citation_author (one per author, only when the page has no existing citation_author tags)
+  if (Array.isArray(metadata.authors) && !hasCitationTag("author")) {
     for (const author of metadata.authors) {
-      if (author && !hasCitationTag("author", author)) {
+      if (author) {
         tagsToInject.push(
           `<meta name="citation_author" content="${escapeHtmlAttr(
             author,

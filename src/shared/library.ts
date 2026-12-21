@@ -1,3 +1,5 @@
+import { normalizeAuthors } from "./author.ts"
+
 export interface LibraryItemSummary {
   id: string
   title: string
@@ -29,6 +31,7 @@ export function filterLibrary(items: LibraryItemSummary[], query: string): Libra
       item.id,
       item.title,
       ...(item.authors ?? []),
+      ...(normalizeAuthors(item.authors) ?? []),
       item.date,
       item.arxivId,
       item.doi,

@@ -653,3 +653,51 @@ test("dom_rewrite - rewrites video[poster] and marks skipped external media with
     '<video id="v-blob-fallback" data-htdr-original-src="blob:https://example.com/uuid" data-htdr-blob-skipped="true" data-htdr-external="true" data-htdr-modified="true">',
   )
 })
+
+test("rewriteDom does not inject duplicate citation_author tags when page already has them", async () => {
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta name="citation_author" content="Doe, Jane">
+  <meta name="citation_author" content="Smith, John">
+</head>
+<body><p>Paper</p></body>
+</html>`
+
+  const result = await rewriteDom(html, {
+    pageUrl: "https://arxiv.org/abs/2401.00001",
+    metadata: {
+      authors: ["Jane Doe", "John Smith"],
+    },
+  })
+
+  expect(result.html).toContain('<meta name="citation_author" content="Doe, Jane">')
+  expect(result.html).not.toContain(
+    '<meta name="citation_author" content="Jane Doe" data-htdr-injected="true">',
+  )
+  expect(result.html).not.toContain(
+    '<meta name="citation_author" content="John Smith" data-htdr-injected="true">',
+  )
+
+  // Partial existing list also blocks synthetic injection (existing page tags remain authoritative)
+  const partialHtml = `<!DOCTYPE html>
+<html>
+<head>
+  <meta name="citation_author" content="Doe, Jane">
+</head>
+<body><p>Paper</p></body>
+</html>`
+  const partialResult = await rewriteDom(partialHtml, {
+    pageUrl: "https://arxiv.org/abs/2401.00001",
+    metadata: {
+      authors: ["Jane Doe", "John Smith"],
+    },
+  })
+  expect(partialResult.html).toContain('<meta name="citation_author" content="Doe, Jane">')
+  expect(partialResult.html).not.toContain(
+    '<meta name="citation_author" content="Jane Doe" data-htdr-injected="true">',
+  )
+  expect(partialResult.html).not.toContain(
+    '<meta name="citation_author" content="John Smith" data-htdr-injected="true">',
+  )
+})

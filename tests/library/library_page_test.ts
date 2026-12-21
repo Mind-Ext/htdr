@@ -302,3 +302,31 @@ test("decouples Rescan Scanning state from Reveal buttons and silent focus refre
   resolveReveal(new Response(JSON.stringify({ ok: true })))
   await vi.waitFor(() => expect(revealAlpha.disabled).toBe(false))
 })
+
+test("normalizes Last, First author names in library display", async () => {
+  const arxivSnapshot: LibrarySnapshot = {
+    items: [
+      {
+        id: "arxiv-paper",
+        title: "Attention Is All You Need",
+        authors: ["Vaswani, Ashish", "Shazeer, Noam"],
+        sourceUrl: "https://arxiv.org/html/1706.03762",
+        arxivId: "1706.03762",
+        capturedAt: "2026-01-01T00:00:00Z",
+        annotationCount: 0,
+        noteText: "",
+      },
+    ],
+    stats: { totalPapers: 1, annotatedPapers: 0, totalAnnotations: 0 },
+    warnings: [],
+  }
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => Promise.resolve(new Response(JSON.stringify(arxivSnapshot)))),
+  )
+  await mount(arxivSnapshot)
+
+  const authorsEl = root.querySelector<HTMLSpanElement>(".authors")!
+  expect(authorsEl.textContent).toBe("Ashish Vaswani, Noam Shazeer")
+  expect(authorsEl.title).toBe("Ashish Vaswani, Noam Shazeer")
+})

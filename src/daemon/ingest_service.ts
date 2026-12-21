@@ -38,6 +38,7 @@ import {
   MAX_OTHER_ASSET_BYTES,
   MAX_STYLESHEET_BYTES,
 } from "../shared/settings.ts"
+import { normalizeAuthors } from "../shared/author.ts"
 import { formatDate } from "../shared/date.ts"
 import { readHtdrDataFile, serializeHtdrData } from "./storage.ts"
 import { extractCanonicalUrlFromHtml, extractDocumentMetadata } from "./metadata.ts"
@@ -800,6 +801,7 @@ export class IngestionService {
         ...autoMetadata,
         ...clientMeta,
       }
+      const normalizedAuthors = normalizeAuthors(mergedMeta.authors)
       const normalizedDate =
         typeof mergedMeta.date === "string" && mergedMeta.date.trim()
           ? formatDate(mergedMeta.date)
@@ -808,6 +810,7 @@ export class IngestionService {
       const htdrData: HtdrData = {
         metadata: {
           ...mergedMeta,
+          authors: normalizedAuthors,
           date: normalizedDate || undefined,
           id: docId,
           canonicalUrl: resolvedCanonical || undefined,

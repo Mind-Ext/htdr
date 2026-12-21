@@ -1,5 +1,6 @@
 import { render } from "preact"
 import { useEffect, useRef, useState } from "preact/hooks"
+import { normalizeAuthors } from "../shared/author.ts"
 import { formatDate } from "../shared/date.ts"
 import { filterLibrary, type LibraryItemSummary, type LibrarySnapshot } from "../shared/library.ts"
 import { connectSettings } from "../shared/settings_client.ts"
@@ -273,6 +274,7 @@ export function LibraryApp() {
               const originalUrl = safeExternalUrl(item.sourceUrl)
               const host = originalUrl ? sourceHost(item) : undefined
               const isArxivHost = host === "arxiv.org" || Boolean(host?.endsWith(".arxiv.org"))
+              const formattedAuthors = normalizeAuthors(item.authors)
               const formattedDate = formatDate(item.date)
               const hostLink =
                 originalUrl && host ? (
@@ -296,11 +298,11 @@ export function LibraryApp() {
                   <h2>
                     <a href={`/read/${encodeURIComponent(item.id)}/`}>{item.title}</a>
                   </h2>
-                  {(item.authors?.length || hostLink || textMetaParts.length > 0) && (
+                  {(formattedAuthors?.length || hostLink || textMetaParts.length > 0) && (
                     <div class="meta">
-                      {item.authors?.length ? (
-                        <span class="authors" title={item.authors.join(", ")}>
-                          {item.authors.join(", ")}
+                      {formattedAuthors?.length ? (
+                        <span class="authors" title={formattedAuthors.join(", ")}>
+                          {formattedAuthors.join(", ")}
                         </span>
                       ) : null}
                       {(hostLink || textMetaParts.length > 0) && (

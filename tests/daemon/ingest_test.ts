@@ -726,3 +726,50 @@ test("ingest service & server - enforces maxVideoSizeMb, preserves external URLs
     await rm(tmpDir, { recursive: true, force: true })
   }
 })
+
+test("POST /api/ingest normalizes Last, First authors in htdr-data.js without duplicating citation_author", async () => {
+  const tmpDir = await mkdtemp(join(tmpdir(), "htdr-ingest-authors-"))
+  try {
+    await initializeLibrary(tmpDir, { seedSample: false, saveGlobalPointer: false })
+    const app = createApp({ archiveDir: tmpDir })
+
+    const payload: IngestPayloadJSON = {
+      url: "https://example.org/paper/authors",
+      html: `<!DOCTYPE html>
+<html>
+<head>
+  <title>Author Normalization</title>
+  <meta name="citation_author" content="Vaswani, Ashish">
+  <meta name="citation_author" content="Shazeer, Noam">
+</head>
+<body><h1>Paper</h1></body>
+</html>`,
+      metadata: {
+        title: "Author Normalization",
+        authors: ["Vaswani, Ashish", "Shazeer, Noam"],
+      },
+      assetManifest: [],
+      newAssetBlobs: [],
+    }
+
+    const res = await app.request("http://localhost:23742/api/ingest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as { docId: string }
+
+    const docDir = join(tmpDir, "documents", body.docId)
+    const htdrData = await readHtdrDataFile(join(docDir, "htdr-data.js"))
+    expect(htdrData.metadata.authors).toStrictEqual(["Ashish Vaswani", "Noam Shazeer"])
+
+    const indexHtml = await readFile(join(docDir, "index.html"), "utf8")
+    expect(indexHtml).toContain('<meta name="citation_author" content="Vaswani, Ashish">')
+    expect(indexHtml).not.toContain(
+      '<meta name="citation_author" content="Ashish Vaswani" data-htdr-injected="true">',
+    )
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true })
+  }
+})
