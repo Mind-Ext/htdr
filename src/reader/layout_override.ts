@@ -5,8 +5,47 @@ import {
   type StyleOverrideMode,
 } from "../shared/settings.ts"
 import { builtInStyleCss, DEFAULT_LAYOUT_WIDTH } from "../shared/site_layouts.ts"
+import { computeReadabilityPrune } from "./readability.ts"
 
 export const LAYOUT_OVERRIDE_STYLE_ID = "htdr-layout-override"
+export const AUTO_PRUNED_ATTR = "data-htdr-auto-pruned"
+
+const READABILITY_PRUNE_CSS = `
+  [${AUTO_PRUNED_ATTR}="true"] {
+    display: none !important;
+  }
+  [${AUTO_PRUNED_ATTR}="sprite"] {
+    position: absolute !important;
+    width: 0 !important;
+    height: 0 !important;
+    overflow: hidden !important;
+    pointer-events: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+  }
+  [data-htdr-layout-wrapper="true"] {
+    display: block !important;
+    float: none !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+  [data-htdr-layout-target="true"] {
+    display: block !important;
+    float: none !important;
+    width: 100% !important;
+    max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
+    padding-left: 16px !important;
+    padding-right: 16px !important;
+    box-sizing: border-box !important;
+  }
+`
 
 const GENERIC_FALLBACK_CSS = `
   [data-htdr-layout-parent="true"] {
@@ -304,22 +343,30 @@ export function applyLayoutOverride(
       DEFAULT_SETTINGS.styleOverrideMode,
       DEFAULT_SETTINGS.pruneRules,
     )
-  const generic = config.automaticFallback ? findGenericLayoutTarget(doc, container) : null
-  const css = config.css ?? (generic ? GENERIC_FALLBACK_CSS : null)
+  const readability = config.automaticFallback ? computeReadabilityPrune(doc) : null
+  const generic =
+    config.automaticFallback && !readability ? findGenericLayoutTarget(doc, container) : null
+  const css =
+    config.css ?? (readability ? READABILITY_PRUNE_CSS : generic ? GENERIC_FALLBACK_CSS : null)
   if (!css) {
     return false
   }
 
   const restoreMarkers: Array<() => void> = []
-  const mark = (element: HTMLElement, name: string) => {
+  const mark = (element: Element, name: string, value = "true") => {
     const previous = element.getAttribute(name)
-    element.setAttribute(name, "true")
+    element.setAttribute(name, value)
     restoreMarkers.push(() => {
       if (previous === null) element.removeAttribute(name)
       else element.setAttribute(name, previous)
     })
   }
-  if (generic) {
+  if (readability) {
+    for (const el of readability.hiddenElements) mark(el, AUTO_PRUNED_ATTR, "true")
+    for (const el of readability.visuallyHiddenSpriteHolders) mark(el, AUTO_PRUNED_ATTR, "sprite")
+    if (readability.layoutTarget) mark(readability.layoutTarget, "data-htdr-layout-target")
+    for (const el of readability.collapsedAncestors) mark(el, "data-htdr-layout-wrapper")
+  } else if (generic) {
     mark(generic.target, "data-htdr-layout-target")
     if (generic.parent) mark(generic.parent, "data-htdr-layout-parent")
   }

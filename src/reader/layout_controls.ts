@@ -7,10 +7,8 @@ import {
 } from "../shared/settings.ts"
 import {
   applyLayoutOverride,
-  extractHostname,
   getLayoutOverrideConfig,
   removeLayoutOverride,
-  resolveHostLayoutCss,
 } from "./layout_override.ts"
 
 type ArticleStylePreference = "on" | "off" | null
@@ -55,23 +53,17 @@ export function createLayoutControls(
     }
   }
   const state = signal({
-    visible: false,
+    visible: true,
     active: false,
     hasPreference: preference !== null,
     noFixFound: false,
   })
-  const hostname = extractHostname(sourceUrl)
   let settings: ReaderLayoutSettings = DEFAULT_SETTINGS
   let current: ReturnType<typeof getLayoutOverrideConfig> | undefined
 
   function apply(choice: ArticleStylePreference, retry = false): boolean {
     const automaticMode = settings.styleOverrideMode
-    const mode =
-      choice === "off"
-        ? "never"
-        : choice === "on" && automaticMode === "never"
-          ? "site-rules"
-          : automaticMode
+    const mode = choice === "off" ? "never" : choice === "on" ? "automatic-fallback" : automaticMode
     const config = getLayoutOverrideConfig(sourceUrl, mode, settings.pruneRules)
     if (
       !retry &&
@@ -103,9 +95,8 @@ export function createLayoutControls(
     state,
     updateSettings(next: ReaderLayoutSettings) {
       settings = next
-      const visible =
-        settings.styleOverrideMode === "automatic-fallback" ||
-        resolveHostLayoutCss(hostname, settings.pruneRules) !== null
+      // Keep the reader style toggle visible across all modes so users can invoke Readability on demand.
+      const visible = true
       const previous = current
       const active = apply(preference)
       if (current !== previous || state.value.visible !== visible) {

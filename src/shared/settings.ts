@@ -762,7 +762,7 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultHighlightStyle: "yellow",
   defaultAnnotationStyle: "blue",
   minimapVisible: true,
-  styleOverrideMode: "site-rules",
+  styleOverrideMode: "automatic-fallback",
   maxVideoSizeMb: 0,
   maxAudioSizeMb: 0,
   scriptWhitelist: [],

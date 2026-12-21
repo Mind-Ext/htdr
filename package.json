@@ -27,6 +27,7 @@
   },
   "dependencies": {
     "@hono/node-server": "^1.19.1",
+    "@mozilla/readability": "^0.6.0",
     "@preact/signals": "^2.11.1",
     "@recogito/text-annotator": "^4.3.0",
     "css-tree": "^3.2.1",

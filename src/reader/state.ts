@@ -408,7 +408,7 @@ export function parseDocumentOutline(
   let minLevel = 4
 
   for (const heading of headings) {
-    if (heading.closest("#htdr-root, [data-htdr-injected]")) {
+    if (heading.closest("#htdr-root, [data-htdr-injected], [data-htdr-auto-pruned]")) {
       continue
     }
 

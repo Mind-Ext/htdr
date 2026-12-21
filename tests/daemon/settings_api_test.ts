@@ -509,9 +509,9 @@ test("settings API loads the new built-in publisher rules from an older settings
 test("settings API persists style-only site rules and validates override CSS", async () => {
   const { app } = await setup()
   const initial = (await (await app.request("/")).json()) as SettingsSnapshot
-  expect(initial.settings.styleOverrideMode).toBe("site-rules")
+  expect(initial.settings.styleOverrideMode).toBe("automatic-fallback")
   const next = structuredClone(initial.settings)
-  next.styleOverrideMode = "automatic-fallback"
+  next.styleOverrideMode = "site-rules"
   next.pruneRules.find((rule) => rule.host === "nature.com")!.styleEnabled = false
   next.pruneRules.push({
     name: "Example layout",
@@ -528,7 +528,7 @@ test("settings API persists style-only site rules and validates override CSS", a
     })
   expect((await put(next, initial.revision)).status).toBe(200)
   const saved = (await (await app.request("/")).json()) as SettingsSnapshot
-  expect(saved.settings.styleOverrideMode).toBe("automatic-fallback")
+  expect(saved.settings.styleOverrideMode).toBe("site-rules")
   expect(saved.settings.pruneRules.find((rule) => rule.host === "nature.com")).toMatchObject({
     enabled: true,
     styleEnabled: false,

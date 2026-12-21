@@ -104,15 +104,15 @@ test("the Reader style override mode auto-saves", async () => {
   expect(select.closest("label")?.firstChild?.textContent?.trim()).toBe(
     "Apply style overrides automatically",
   )
-  expect(select.value).toBe("site-rules")
+  expect(select.value).toBe("automatic-fallback")
   expect(Array.from(select.options, (option) => option.textContent)).toEqual([
     "Never",
     "Site rules only",
     "Site rules with global fallback",
   ])
-  select.value = "automatic-fallback"
+  select.value = "site-rules"
   select.dispatchEvent(new Event("change", { bubbles: true }))
-  await vi.waitFor(() => expect(savedSettings?.styleOverrideMode).toBe("automatic-fallback"))
+  await vi.waitFor(() => expect(savedSettings?.styleOverrideMode).toBe("site-rules"))
 })
 
 test("Auto-save sends a revision and separate annotation default, then clears the draft", async () => {

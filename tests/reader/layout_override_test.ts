@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, test, vi } from "vitest"
 import {
+  AUTO_PRUNED_ATTR,
   LAYOUT_OVERRIDE_STYLE_ID,
   MOBILE_OVERFLOW_CSS,
   applyLayoutOverride,
@@ -9,6 +10,7 @@ import {
   removeLayoutOverride,
   resolveHostLayoutCss,
 } from "../../src/reader/layout_override.ts"
+import { parseDocumentOutline } from "../../src/reader/state.ts"
 import { builtInStyleCss } from "../../src/shared/site_layouts.ts"
 import { DEFAULT_SETTINGS } from "../../src/shared/settings.ts"
 import { createLayoutControls } from "../../src/reader/layout_controls.ts"
@@ -205,9 +207,25 @@ describe("reader layout overrides", () => {
     expect(values.has("htdr:style-override:article-1")).toBe(false)
   })
 
-  test("only offers style controls when site CSS or global fallback is available", () => {
-    const article = document.createElement("article")
-    document.body.appendChild(article)
+  test("always shows style controls and applies readability fallback on demand even in never/site-rules modes", () => {
+    document.body.innerHTML = `
+      <header class="site-header"><nav><a href="/">Home</a><a href="/a">Archive</a><a href="/b">About</a><a href="/c">Help</a></nav></header>
+      <div class="page-grid">
+        <aside class="site-sidebar"><h2>Related links</h2><a href="/x">Other paper</a></aside>
+        <main class="paper-shell">
+          <div class="masthead"><h1>A Study of Inverted Readability</h1><p class="authors">Jane Doe</p></div>
+          <article class="paper-body">
+            <h2>Introduction</h2>
+            <p>This is a detailed scientific paper exploring how inverted readability pruning preserves publisher stylesheets, mathematical typesetting, and structural semantics across diverse academic publishers without destructive DOM edits.</p>
+            <p>By anchoring the primary heading and keeping the ancestor spine intact, layout overrides and citation styles continue to apply while headers, navigation bars, sidebars, and footers are cleanly hidden.</p>
+            <h2>Results</h2>
+            <p>Across multiple publisher layouts, keeping outer spines intact prevents accidental removal of supplementary links, author notes, and figures while remaining completely reversible at read time.</p>
+          </article>
+        </main>
+      </div>
+      <footer class="site-footer">Copyright 2026</footer>
+    `
+    const article = document.querySelector<HTMLElement>("article")!
     const controls = createLayoutControls(
       document,
       article,
@@ -215,15 +233,179 @@ describe("reader layout overrides", () => {
       null,
       vi.fn(),
     )
-    controls.updateSettings(DEFAULT_SETTINGS)
-    controls.toggle()
-    expect(controls.state.value).toMatchObject({ visible: false, noFixFound: false })
-    controls.updateSettings({ ...DEFAULT_SETTINGS, styleOverrideMode: "automatic-fallback" })
-    expect(controls.state.value.visible).toBe(true)
-    controls.toggle()
-    expect(controls.state.value).toMatchObject({ active: false, noFixFound: true })
+
+    // In "never" mode: button is visible, inactive initially, and clicking applies Readability fallback
     controls.updateSettings({ ...DEFAULT_SETTINGS, styleOverrideMode: "never" })
-    expect(controls.state.value).toMatchObject({ visible: false, noFixFound: false })
+    expect(controls.state.value).toMatchObject({ visible: true, active: false, noFixFound: false })
+    controls.toggle()
+    expect(controls.state.value).toMatchObject({ visible: true, active: true, noFixFound: false })
+    expect(document.querySelector(".site-header")?.getAttribute(AUTO_PRUNED_ATTR)).toBe("true")
+    expect(document.querySelector(".site-sidebar")?.getAttribute(AUTO_PRUNED_ATTR)).toBe("true")
+    expect(document.querySelector(".site-footer")?.getAttribute(AUTO_PRUNED_ATTR)).toBe("true")
+    expect(document.querySelector(".masthead")?.hasAttribute(AUTO_PRUNED_ATTR)).toBe(false)
+    expect(article.hasAttribute(AUTO_PRUNED_ATTR)).toBe(false)
+
+    // Toggling off restores all attributes cleanly
+    controls.toggle()
+    expect(controls.state.value).toMatchObject({ visible: true, active: false })
+    expect(document.querySelector(".site-header")?.hasAttribute(AUTO_PRUNED_ATTR)).toBe(false)
+
+    // In "site-rules" mode: inactive initially on unknown site, clicking applies Readability fallback
+    controls.reset()
+    controls.updateSettings({ ...DEFAULT_SETTINGS, styleOverrideMode: "site-rules" })
+    expect(controls.state.value).toMatchObject({ visible: true, active: false })
+    controls.toggle()
+    expect(controls.state.value).toMatchObject({ visible: true, active: true })
+  })
+
+  test("reports noFixFound when manual toggle finds neither readability content nor generic layout fix", () => {
+    const article = document.createElement("article")
+    document.body.appendChild(article)
+    const controls = createLayoutControls(
+      document,
+      article,
+      "https://example.org/empty",
+      null,
+      vi.fn(),
+    )
+    controls.updateSettings({ ...DEFAULT_SETTINGS, styleOverrideMode: "site-rules" })
+    expect(controls.state.value).toMatchObject({ visible: true, active: false, noFixFound: false })
+    controls.toggle()
+    expect(controls.state.value).toMatchObject({ visible: true, active: false, noFixFound: true })
+  })
+
+  test("readability fallback hides outer chrome, preserves SVG sprites, hides dropped inner aside, and excludes pruned headings from outline", () => {
+    document.body.innerHTML = `
+      <header id="top-nav"><h2>Site Menu</h2><nav><a href="/">Home</a><a href="/1">One</a><a href="/2">Two</a><a href="/3">Three</a></nav></header>
+      <div id="grid-shell">
+        <main id="content-main">
+          <div class="title-block"><h1>Neural Scaling Laws</h1><p>Alice Smith</p></div>
+          <div class="article-body">
+            <aside class="inner-aside"><h2>Share</h2><a href="#share">Share</a><a href="#cite">Cite</a></aside>
+            <section id="sec-1">
+              <h2>Methods</h2>
+              <p>We evaluate empirical scaling behavior across a wide range of architectures, dataset sizes, and training budgets to characterize predictable power-law relationships in model performance.</p>
+              <p>All measurements are repeated across multiple random seeds and verified against held-out validation splits to ensure statistical robustness and reproducibility.</p>
+            </section>
+            <section id="sec-2">
+              <h2>Discussion</h2>
+              <p>These findings demonstrate that compute-optimal allocation balances parameter count and token volume, offering practical guidance for resource-constrained academic laboratories.</p>
+            </section>
+          </div>
+        </main>
+        <aside id="right-rail"><h2>Recommended</h2><a href="/rec">Other Article</a></aside>
+      </div>
+      <footer id="site-footer">
+        <svg><defs><symbol id="icon-mail"><path d="M0 0h10v10z"/></symbol></defs></svg>
+        <p>Footer links</p>
+      </footer>
+    `
+    const main = document.getElementById("content-main")!
+    const gridShell = document.getElementById("grid-shell")!
+    const origGetComputedStyle = window.getComputedStyle.bind(window)
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el: Element) => {
+      if (el === gridShell) {
+        return { ...origGetComputedStyle(el), display: "grid", visibility: "visible" }
+      }
+      return origGetComputedStyle(el)
+    })
+
+    const applied = applyLayoutOverride(document, main, {
+      config: automaticFallback,
+    })
+
+    expect(applied).toBe(true)
+    expect(document.getElementById("top-nav")?.getAttribute(AUTO_PRUNED_ATTR)).toBe("true")
+    expect(document.getElementById("right-rail")?.getAttribute(AUTO_PRUNED_ATTR)).toBe("true")
+    // Footer contains an SVG sprite <symbol>, so it is visually hidden with "sprite" while non-sprite children get display:none
+    expect(document.getElementById("site-footer")?.getAttribute(AUTO_PRUNED_ATTR)).toBe("sprite")
+    expect(document.querySelector("#site-footer p")?.getAttribute(AUTO_PRUNED_ATTR)).toBe("true")
+    // Inner dropped <aside> inside the kept container is hidden
+    expect(document.querySelector(".inner-aside")?.getAttribute(AUTO_PRUNED_ATTR)).toBe("true")
+    // Masthead and article sections remain untouched
+    expect(document.querySelector(".title-block")?.hasAttribute(AUTO_PRUNED_ATTR)).toBe(false)
+    expect(document.getElementById("sec-1")?.hasAttribute(AUTO_PRUNED_ATTR)).toBe(false)
+    expect(document.getElementById("sec-2")?.hasAttribute(AUTO_PRUNED_ATTR)).toBe(false)
+    // Layout target & collapsed grid wrapper are marked
+    expect(main.getAttribute("data-htdr-layout-target")).toBe("true")
+    expect(gridShell.getAttribute("data-htdr-layout-wrapper")).toBe("true")
+
+    // Outline excludes headings inside auto-pruned chrome
+    const outline = parseDocumentOutline(document.body, { pageTitle: "Neural Scaling Laws" })
+    const titles = outline.map((node) => node.text)
+    expect(titles).toEqual(["Methods", "Discussion"])
+
+    // Undo cleanly restores all markers
+    expect(removeLayoutOverride(document)).toBe(true)
+    expect(document.querySelectorAll(`[${AUTO_PRUNED_ATTR}]`)).toHaveLength(0)
+    expect(main.hasAttribute("data-htdr-layout-target")).toBe(false)
+    expect(gridShell.hasAttribute("data-htdr-layout-wrapper")).toBe(false)
+  })
+
+  test("readability preserves Recogito highlight layer across toggles, sibling abstract/references, and academic asides", () => {
+    document.body.innerHTML = `
+      <header class="site-chrome"><nav><a href="/">Home</a><a href="/a">A</a><a href="/b">B</a><a href="/c">C</a></nav></header>
+      <article id="paper">
+        <header class="paper-masthead">
+          <h1>Quantum Error Correction</h1>
+          <aside class="author-notes"><p>Equal contribution. Correspondence: alice@example.org</p></aside>
+        </header>
+        <section class="abstract">
+          <h2>Abstract</h2>
+          <p>Short abstract summary of our fault-tolerant threshold results.</p>
+        </section>
+        <div class="paper-body">
+          <h2>Introduction</h2>
+          <p>Fault-tolerant quantum computation relies on encoding logical qubits into redundant physical qubits using stabilizer codes that detect and correct local errors without disturbing encoded quantum information.</p>
+          <p>Recent experimental demonstrations have crossed below-threshold scaling regimes, motivating practical decoding algorithms that operate within stringent cryogenic latency budgets across large surface-code lattices.</p>
+          <aside role="doc-footnote" id="fn1"><p><sup>1</sup> See supplementary derivation <a href="#ref1">[1]</a>.</p></aside>
+          <aside class="share-widget"><a href="#share">Share on X</a><a href="#email">Email</a></aside>
+        </div>
+        <section class="references">
+          <h2>References</h2>
+          <ol>
+            <li id="ref1"><a href="https://example.org/1">Kitaev, 2003</a></li>
+            <li><a href="https://example.org/2">Fowler et al., 2012</a></li>
+            <li><a href="https://example.org/3">Google Quantum AI, 2023</a></li>
+          </ol>
+        </section>
+      </article>
+      <footer class="site-footer">Legal</footer>
+    `
+    const article = document.getElementById("paper")!
+    const controls = createLayoutControls(
+      document,
+      article,
+      "https://example.org/qec",
+      null,
+      vi.fn(),
+    )
+
+    controls.updateSettings(DEFAULT_SETTINGS)
+    expect(controls.state.value.active).toBe(true)
+
+    // Simulate createTextAnnotator appending .r6o-span-highlight-layer after initial layout pass
+    const highlightLayer = document.createElement("div")
+    highlightLayer.className = "r6o-span-highlight-layer"
+    article.appendChild(highlightLayer)
+
+    // Toggle off and back on — highlight layer must stay unpruned
+    controls.toggle()
+    expect(controls.state.value.active).toBe(false)
+    controls.toggle()
+    expect(controls.state.value.active).toBe(true)
+
+    expect(highlightLayer.hasAttribute(AUTO_PRUNED_ATTR)).toBe(false)
+    // Sibling abstract & references inside <article> remain visible
+    expect(document.querySelector(".abstract")?.hasAttribute(AUTO_PRUNED_ATTR)).toBe(false)
+    expect(document.querySelector(".references")?.hasAttribute(AUTO_PRUNED_ATTR)).toBe(false)
+    // Masthead author notes and DPUB doc-footnote remain visible, while share-widget aside is hidden
+    expect(document.querySelector(".author-notes")?.hasAttribute(AUTO_PRUNED_ATTR)).toBe(false)
+    expect(document.getElementById("fn1")?.hasAttribute(AUTO_PRUNED_ATTR)).toBe(false)
+    expect(document.querySelector(".share-widget")?.getAttribute(AUTO_PRUNED_ATTR)).toBe("true")
+    // Outer site chrome is hidden
+    expect(document.querySelector(".site-chrome")?.getAttribute(AUTO_PRUNED_ATTR)).toBe("true")
+    expect(document.querySelector(".site-footer")?.getAttribute(AUTO_PRUNED_ATTR)).toBe("true")
   })
 
   test("preserves existing viewport meta tag when already present", () => {

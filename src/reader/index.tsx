@@ -987,7 +987,8 @@ export async function initReader(): Promise<void> {
     document.querySelector<HTMLElement>("main") ||
     document.body
 
-  const initialLayoutSettings = live ? readReaderLayoutSettings(document) : DEFAULT_SETTINGS
+  const initialLayoutSettings =
+    readReaderLayoutSettings(document) ?? (live ? null : DEFAULT_SETTINGS)
   let onLayoutChange = () => {}
   const layoutControls = createLayoutControls(
     document,
@@ -1579,6 +1580,7 @@ export async function initReader(): Promise<void> {
   }
 
   onLayoutChange = () => {
+    outlineTree.value = parseDocumentOutline(container, { pageTitle: docMetadata.value.title })
     window.requestAnimationFrame(() => {
       anno?.state?.store?.recalculatePositions()
       recomputeMinimap()
