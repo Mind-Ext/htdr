@@ -8,7 +8,7 @@
 
 import { applyThemeToElement } from "../ui/tokens.ts"
 import { discoverActiveDaemon } from "../shared/ports.ts"
-import { extractCanonicalUrlFromHtml } from "../shared/canonical_url.ts"
+import { extractCanonicalUrlFromHtml, stripUrlHash } from "../shared/canonical_url.ts"
 import type { SettingsSnapshot } from "../shared/settings.ts"
 import {
   captureAndIngest,
@@ -85,7 +85,7 @@ export function initConnector(): void {
   let lookupPage: LookupPage | undefined
   let lastLookupPage: LookupPage | undefined
   const getLookupPage = () => {
-    const [pageUrl] = document.location.href.split("#", 1)
+    const pageUrl = stripUrlHash(document.location.href)
     const canonicalUrl = getLookupCanonical(document)
     if (lookupPage?.pageUrl !== pageUrl || lookupPage.canonicalUrl !== canonicalUrl) {
       // A client-side navigation can leave the previous paper's canonical link behind.

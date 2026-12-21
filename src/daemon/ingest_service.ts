@@ -39,6 +39,7 @@ import {
   MAX_STYLESHEET_BYTES,
 } from "../shared/settings.ts"
 import { normalizeAuthors } from "../shared/author.ts"
+import { stripUrlHash } from "../shared/canonical_url.ts"
 import { formatDate } from "../shared/date.ts"
 import { readHtdrDataFile, serializeHtdrData } from "./storage.ts"
 import { extractCanonicalUrlFromHtml, extractDocumentMetadata } from "./metadata.ts"
@@ -284,10 +285,12 @@ export class IngestionService {
     jsonBlobs?: IngestNewAssetBlob[]
   }): Promise<IngestSuccessResponse> {
     // 1. Invariant Document ID
-    const canonicalUrl =
+    const cleanUrl = stripUrlHash(params.url)
+    const rawCanonicalUrl =
       extractCanonicalUrlFromHtml(params.html) ||
       (typeof params.metadata?.canonicalUrl === "string" ? params.metadata.canonicalUrl : undefined)
-    const docId = await normalizeDocId(params.url, canonicalUrl)
+    const canonicalUrl = rawCanonicalUrl ? stripUrlHash(rawCanonicalUrl) : undefined
+    const docId = await normalizeDocId(cleanUrl, canonicalUrl)
 
     // 2. Concurrency Lock: coalesce duplicate requests for same docId
     const existingPromise = this.inFlightIngestions.get(docId)
@@ -295,7 +298,7 @@ export class IngestionService {
       return await existingPromise
     }
 
-    const ingestPromise = this.executeIngest(docId, params, canonicalUrl)
+    const ingestPromise = this.executeIngest(docId, { ...params, url: cleanUrl }, canonicalUrl)
     this.inFlightIngestions.set(docId, ingestPromise)
 
     try {
@@ -792,10 +795,11 @@ export class IngestionService {
       const autoMetadata = await extractDocumentMetadata(params.html, params.url)
       const clientMeta = params.metadata ?? {}
 
-      const resolvedCanonical =
+      const rawCanonical =
         canonicalUrl ||
         extractCanonicalUrlFromHtml(params.html) ||
         (typeof clientMeta?.canonicalUrl === "string" ? clientMeta.canonicalUrl : undefined)
+      const resolvedCanonical = rawCanonical ? stripUrlHash(rawCanonical) : undefined
 
       const mergedMeta = {
         ...autoMetadata,

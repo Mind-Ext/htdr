@@ -773,3 +773,45 @@ test("POST /api/ingest normalizes Last, First authors in htdr-data.js without du
     await rm(tmpDir, { recursive: true, force: true })
   }
 })
+
+test("POST /api/ingest strips URL anchor fragments from sourceUrl and canonicalUrl", async () => {
+  const tmpDir = await mkdtemp(join(tmpdir(), "htdr-ingest-hash-"))
+  try {
+    await initializeLibrary(tmpDir, { seedSample: false, saveGlobalPointer: false })
+    const app = createApp({ archiveDir: tmpDir })
+
+    const payload: IngestPayloadJSON = {
+      url: "https://example.org/articles/s41586-026-00001?version=2#Sec3",
+      html: `<!DOCTYPE html>
+<html>
+<head>
+  <title>Anchor Stripping</title>
+  <link rel="canonical" href="https://example.org/articles/s41586-026-00001#abstract">
+</head>
+<body><h1>Paper</h1></body>
+</html>`,
+      metadata: {
+        title: "Anchor Stripping",
+      },
+      assetManifest: [],
+      newAssetBlobs: [],
+    }
+
+    const res = await app.request("http://localhost:23742/api/ingest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as { docId: string }
+
+    const docDir = join(tmpDir, "documents", body.docId)
+    const htdrData = await readHtdrDataFile(join(docDir, "htdr-data.js"))
+    expect(htdrData.metadata.sourceUrl).toBe(
+      "https://example.org/articles/s41586-026-00001?version=2",
+    )
+    expect(htdrData.metadata.canonicalUrl).toBe("https://example.org/articles/s41586-026-00001")
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true })
+  }
+})
