@@ -71,6 +71,12 @@ import {
 import { OutlineSidebarLayer, SidebarLayer } from "./sidebar.tsx"
 import { ArchivalBanner } from "./banner.tsx"
 import { updateFaviconBadge } from "./favicon.ts"
+import {
+  attachFigureClickListener,
+  IMAGE_VIEWER_CSS,
+  IMAGE_VIEWER_LIGHT_DOM_CSS,
+  ImageViewerLayer,
+} from "./image_viewer.tsx"
 
 export const READER_VERSION = "0.1.0"
 
@@ -124,6 +130,7 @@ const LIGHT_DOM_RECOGITO_CSS = `
 .hovered * {
   cursor: pointer;
 }
+${IMAGE_VIEWER_LIGHT_DOM_CSS}
 @keyframes htdrPulse {
   0% { filter: brightness(1.35); box-shadow: 0 0 0 3px rgba(252, 196, 25, 0.75); }
   100% { filter: brightness(1); box-shadow: 0 0 0 0 rgba(252, 196, 25, 0); }
@@ -771,6 +778,7 @@ ${A11Y_BASELINE_CSS}
   font-size: 12px;
   color: var(--htdr-text-muted);
 }
+${IMAGE_VIEWER_CSS}
 `
 
 interface ReaderWorkspaceProps {
@@ -827,6 +835,7 @@ function ReaderWorkspace({
         onCreateFreeNote={onCreateFreeNote}
         layoutControls={layoutControls}
       />
+      <ImageViewerLayer />
     </div>
   )
 }
@@ -936,6 +945,8 @@ function createId(): string {
   return `anno_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`
 }
 
+let detachFigureClickListener: (() => void) | null = null
+
 /**
  * Initializes the htdr reader workspace inside an isolated Shadow DOM root
  * and binds Recogito text annotation events to the reactive Signals store.
@@ -948,6 +959,9 @@ export async function initReader(): Promise<void> {
     return
   }
   window.__HTDR_READER_ACTIVE__ = true
+
+  detachFigureClickListener?.()
+  detachFigureClickListener = attachFigureClickListener(document)
 
   // 1. Detect environment & document identity
   const docId = detectDocId(document, window.location, window.__HTDR_DATA__)

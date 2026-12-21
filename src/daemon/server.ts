@@ -11,13 +11,14 @@ import { apiAccessPolicy, hostAccessPolicy } from "./api_access.ts"
 import { createReadStream, readdirSync, statSync } from "node:fs"
 import { readFile, stat } from "node:fs/promises"
 import { createServer } from "node:net"
-import { join, resolve, sep } from "node:path"
+import { basename, join, resolve, sep } from "node:path"
 import { Readable } from "node:stream"
 import {
   DEFAULT_HOST,
   DEFAULT_PORT,
   getDefaultArchiveDir,
   getDocumentDir,
+  HTDR_READER_BUNDLE_NAME,
   PORT_SCAN_RANGE,
   resolveDistDir,
   SHARED_ASSETS_DIR_NAME,
@@ -186,11 +187,15 @@ async function serveStaticFromDir(rootDir: string, relSubPath: string): Promise<
     if (!fileStat.isFile()) return null
     const bytes = await readFile(candidatePath)
     const contentType = getContentType(candidatePath, cleanRel)
+    const headers: Record<string, string> = {
+      "Content-Type": contentType,
+    }
+    if (basename(candidatePath) === HTDR_READER_BUNDLE_NAME) {
+      headers["Cache-Control"] = "no-cache"
+    }
     return new Response(new Uint8Array(bytes), {
       status: 200,
-      headers: {
-        "Content-Type": contentType,
-      },
+      headers,
     })
   } catch {
     return null
@@ -465,13 +470,17 @@ export function createApp(options?: {
       }
     }
     const stream = Readable.toWeb(createReadStream(resolved.filePath)) as unknown as ReadableStream
+    const headers: Record<string, string> = {
+      "Content-Type": contentType,
+      "Content-Length": String(total),
+      "Accept-Ranges": "bytes",
+    }
+    if (basename(resolved.filePath) === HTDR_READER_BUNDLE_NAME) {
+      headers["Cache-Control"] = "no-cache"
+    }
     return new Response(stream, {
       status: 200,
-      headers: {
-        "Content-Type": contentType,
-        "Content-Length": String(total),
-        "Accept-Ranges": "bytes",
-      },
+      headers,
     })
   })
 
