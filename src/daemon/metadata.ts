@@ -1,4 +1,5 @@
 import type { HtdrMetadata } from "../shared/types.ts"
+import { DAEMON_VERSION } from "../shared/version.ts"
 
 export { extractCanonicalUrlFromHtml } from "../shared/canonical_url.ts"
 
@@ -235,7 +236,7 @@ export async function fetchArxivAbsMetadata(
     const resp = await fetch(absUrl, {
       signal: AbortSignal.timeout(timeoutMs),
       headers: {
-        "User-Agent": "htdr/0.1.0 (academic document archiver; https://github.com/htdr)",
+        "User-Agent": `htdr/${DAEMON_VERSION} (academic document archiver; https://github.com/htdr)`,
       },
     })
     if (!resp.ok) {

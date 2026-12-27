@@ -13,9 +13,10 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { deflateRawSync } from "node:zlib"
+import { CONNECTOR_VERSION } from "../src/shared/version.ts"
 
 // Intentionally versioned independently from the daemon so daemon releases do not require store re-reviews.
-export const EXTENSION_VERSION = "0.1.0"
+export { CONNECTOR_VERSION as EXTENSION_VERSION } from "../src/shared/version.ts"
 
 export const EXTENSION_ICON_VARIANTS = ["connected", "disconnected", "error"] as const
 export type ExtensionIconVariant = (typeof EXTENSION_ICON_VARIANTS)[number]
@@ -122,7 +123,7 @@ export function buildManifest(target: ExtensionTarget): Record<string, unknown> 
   const base: Record<string, unknown> = {
     manifest_version: 3,
     name: "htdr connector",
-    version: EXTENSION_VERSION,
+    version: CONNECTOR_VERSION,
     description: "High-fidelity 1-click web paper archiver & deduplicator for htdr",
     icons: iconMap("connected"),
     permissions: ["activeTab", "scripting", "alarms", "contextMenus"],

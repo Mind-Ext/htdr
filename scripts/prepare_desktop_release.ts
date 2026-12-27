@@ -10,6 +10,7 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parseArgs, promisify } from "node:util"
 import { releaseAssetName } from "../src/desktop/updater.ts"
+import { DAEMON_VERSION } from "../src/shared/version.ts"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const { values } = parseArgs({
@@ -19,8 +20,15 @@ const directory = resolve(values.dir ?? join(root, "desktop/dist-packages"))
 const { version } = JSON.parse(await readFile(join(root, "package.json"), "utf8")) as {
   version: string
 }
+if (version !== DAEMON_VERSION) {
+  throw new Error(`package.json (${version}) and DAEMON_VERSION (${DAEMON_VERSION}) must match`)
+}
 const cargo = await readFile(join(root, "desktop/Cargo.toml"), "utf8")
 if (!cargo.includes(`version = "${version}"`)) throw new Error("JS and desktop versions must match")
+const packager = await readFile(join(root, "desktop/Packager.toml"), "utf8")
+if (!packager.includes(`version = "${version}"`)) {
+  throw new Error("JS and Packager.toml versions must match")
+}
 const name = releaseAssetName(version, process.platform, process.arch)
 const destination = join(directory, name)
 if (process.platform === "darwin") {

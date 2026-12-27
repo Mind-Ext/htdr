@@ -1,5 +1,6 @@
 import type { Context, MiddlewareHandler } from "hono"
 import { cors } from "hono/cors"
+import { CONNECTOR_VERSION_HEADER } from "../shared/version.ts"
 
 /** The shipped connector supports ordinary fetch as well as privileged userscript requests.
  * These exact capabilities intentionally remain public: sites can read capture settings and
@@ -15,7 +16,7 @@ const CONNECTOR_METHODS: Readonly<Record<string, readonly string[]>> = {
 const connectorCors = cors({
   origin: "*",
   allowMethods: (_origin, c) => [...(CONNECTOR_METHODS[c.req.path] ?? [])],
-  allowHeaders: ["Content-Type", "Authorization"],
+  allowHeaders: ["Content-Type", "Authorization", CONNECTOR_VERSION_HEADER],
 })
 const normalizeHost = (host: string) => host.toLowerCase().replace(/^\[|\]$/g, "")
 

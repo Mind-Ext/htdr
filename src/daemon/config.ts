@@ -3,9 +3,9 @@ import { basename, dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 /**
- * Release version constant
+ * Release version constant (single source of truth in src/shared/version.ts)
  */
-export const VERSION = "0.1.0"
+export { DAEMON_VERSION, DAEMON_VERSION as VERSION } from "../shared/version.ts"
 
 export { DEFAULT_PORT, PORT_SCAN_RANGE, DEFAULT_HOST, DEFAULT_DAEMON_URL } from "../shared/ports.ts"
 

@@ -65,12 +65,15 @@ test("connector CORS exceptions are restricted by path and method, including pre
       headers: {
         ...headers,
         "Access-Control-Request-Method": method,
-        "Access-Control-Request-Headers": "Content-Type",
+        "Access-Control-Request-Headers": "Content-Type, X-Htdr-Connector-Version",
       },
     })
     expect(preflight.status).toBe(204)
     expect(preflight.headers.get("access-control-allow-origin")).toBe("*")
     expect(preflight.headers.get("access-control-allow-methods")?.split(",")).toContain(method)
+    expect(preflight.headers.get("access-control-allow-headers")).toContain(
+      "X-Htdr-Connector-Version",
+    )
   }
   for (const [path, method] of [
     ["/api/settings", "PUT"],

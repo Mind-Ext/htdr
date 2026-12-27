@@ -78,7 +78,7 @@ import {
   ImageViewerLayer,
 } from "./image_viewer.tsx"
 
-export const READER_VERSION = "0.1.0"
+export { DAEMON_VERSION as READER_VERSION } from "../shared/version.ts"
 
 const LIGHT_DOM_RECOGITO_CSS = `
 #htdr-root {

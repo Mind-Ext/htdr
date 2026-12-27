@@ -8,6 +8,7 @@
 
 import { applyThemeToElement } from "../../ui/tokens.ts"
 import { discoverActiveDaemon } from "../../shared/ports.ts"
+import { CONNECTOR_VERSION, CONNECTOR_VERSION_HEADER } from "../../shared/version.ts"
 import { extractCanonicalUrlFromHtml, stripUrlHash } from "../../shared/canonical_url.ts"
 import type { SettingsSnapshot } from "../../shared/settings.ts"
 import {
@@ -24,7 +25,7 @@ import type {
   GMXmlHttpRequestFunction,
 } from "../types.ts"
 
-export const CONNECTOR_VERSION = "0.1.0"
+export { CONNECTOR_VERSION } from "../../shared/version.ts"
 
 declare const GM_xmlhttpRequest: GMXmlHttpRequestFunction | undefined
 declare const GM_registerMenuCommand: GMRegisterMenuCommandFunction | undefined
@@ -132,7 +133,10 @@ export function initConnector(): void {
 
   let daemonDiscovery: Promise<string | null> | undefined
   const findDaemon = () => {
-    daemonDiscovery ??= discoverActiveDaemon({ gmXhr })
+    daemonDiscovery ??= discoverActiveDaemon({
+      gmXhr,
+      headers: { [CONNECTOR_VERSION_HEADER]: CONNECTOR_VERSION },
+    })
       .then((daemon) => {
         if (daemon) setCachedDaemonUrl(daemon.url)
         return daemon?.url ?? null

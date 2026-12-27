@@ -7,6 +7,7 @@
  */
 
 import { discoverActiveDaemon, probeDaemon } from "../../shared/ports.ts"
+import { CONNECTOR_VERSION, CONNECTOR_VERSION_HEADER } from "../../shared/version.ts"
 import {
   CHUNKED_HTTP_PORT_NAME,
   executeProxiedHttpRequest,
@@ -211,6 +212,7 @@ export function createBackgroundController(
             const probed = await probeDaemon(parsed.hostname, port, {
               fetchFn,
               timeoutMs: probeTimeoutMs,
+              headers: { [CONNECTOR_VERSION_HEADER]: CONNECTOR_VERSION },
             })
             if (probed) {
               await applyGlobalStatus(true, probed.url, false)
@@ -224,6 +226,7 @@ export function createBackgroundController(
         const discovered = await discoverActiveDaemon({
           fetchFn,
           timeoutMs: probeTimeoutMs,
+          headers: { [CONNECTOR_VERSION_HEADER]: CONNECTOR_VERSION },
         })
         if (discovered) {
           await applyGlobalStatus(true, discovered.url, false)

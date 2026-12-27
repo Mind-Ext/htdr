@@ -7,11 +7,12 @@ import * as esbuild from "esbuild"
 import { mkdir } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { CONNECTOR_VERSION } from "../src/shared/version.ts"
 
 const USERSCRIPT_BANNER = `// ==UserScript==
 // @name         htdr Connector
 // @namespace    https://github.com/htdr/htdr
-// @version      0.1.0
+// @version      ${CONNECTOR_VERSION}
 // @description  High-fidelity 1-click web paper archiver & deduplicator for htdr
 // @match        *://*/*
 // @noframes

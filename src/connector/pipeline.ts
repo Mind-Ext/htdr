@@ -20,6 +20,7 @@ import type {
   PreflightResponse,
 } from "../shared/types.ts"
 import { DEFAULT_DAEMON_URL, discoverActiveDaemon, probeDaemon } from "../shared/ports.ts"
+import { CONNECTOR_VERSION, CONNECTOR_VERSION_HEADER } from "../shared/version.ts"
 
 export { DEFAULT_DAEMON_URL }
 
@@ -79,7 +80,9 @@ export async function sendDaemonPost<T>(
 
   if (gmXhr) {
     return await new Promise<T>((resolve, reject) => {
-      const headers: Record<string, string> = {}
+      const headers: Record<string, string> = {
+        [CONNECTOR_VERSION_HEADER]: CONNECTOR_VERSION,
+      }
       if (contentType) {
         headers["Content-Type"] = contentType
       }
@@ -139,7 +142,9 @@ export async function sendDaemonPost<T>(
   }
 
   if (fetchFn) {
-    const headers: Record<string, string> = {}
+    const headers: Record<string, string> = {
+      [CONNECTOR_VERSION_HEADER]: CONNECTOR_VERSION,
+    }
     if (contentType) {
       headers["Content-Type"] = contentType
     }
@@ -180,7 +185,12 @@ export async function captureAndIngest(options?: CaptureOptions): Promise<Ingest
           : parsed.protocol === "https:"
             ? 443
             : 80
-        const probe = await probeDaemon(parsed.hostname, port, { gmXhr, fetchFn, timeoutMs: 300 })
+        const probe = await probeDaemon(parsed.hostname, port, {
+          gmXhr,
+          fetchFn,
+          timeoutMs: 300,
+          headers: { [CONNECTOR_VERSION_HEADER]: CONNECTOR_VERSION },
+        })
         if (probe) {
           daemonUrl = probe.url
         }
@@ -190,7 +200,11 @@ export async function captureAndIngest(options?: CaptureOptions): Promise<Ingest
     }
 
     if (!daemonUrl) {
-      const discovered = await discoverActiveDaemon({ gmXhr, fetchFn })
+      const discovered = await discoverActiveDaemon({
+        gmXhr,
+        fetchFn,
+        headers: { [CONNECTOR_VERSION_HEADER]: CONNECTOR_VERSION },
+      })
       daemonUrl = discovered?.url || DEFAULT_DAEMON_URL
       if (discovered) {
         cachedDaemonUrl = discovered.url

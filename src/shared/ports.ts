@@ -48,6 +48,7 @@ export interface ProbeOptions {
   timeoutMs?: number
   fetchFn?: typeof fetch
   gmXhr?: GMXmlHttpRequestFunction
+  headers?: Record<string, string>
 }
 
 /**
@@ -116,6 +117,7 @@ export async function probeDaemon(
       gmXhr({
         method: "GET",
         url: `${url}/api/health`,
+        ...(options?.headers ? { headers: options.headers } : {}),
         timeout: timeoutMs,
         onload: (resp) => {
           if (resp.status >= 200 && resp.status < 300) {
@@ -154,6 +156,7 @@ export async function probeDaemon(
     const res = await fetchFn(`${url}/api/health`, {
       method: "GET",
       mode: "cors",
+      ...(options?.headers ? { headers: options.headers } : {}),
       signal: AbortSignal.timeout(timeoutMs),
     })
     if (!res.ok) return null
