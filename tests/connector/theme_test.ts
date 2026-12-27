@@ -15,7 +15,7 @@ vi.mock("../../src/connector/pipeline.ts", () => ({
   setCachedDaemonUrl: mocks.clearCache,
   sendDaemonPost: mocks.request,
 }))
-vi.mock("../../src/connector/ui.ts", () => ({
+vi.mock("../../src/connector/userscript/ui.ts", () => ({
   isAcademicOrArticlePage: () => true,
   mountConnectorUi: () => ({
     save: vi.fn(),
@@ -31,7 +31,7 @@ test("connector cosmetic failures retain the daemon cache and back off across po
   vi.spyOn(document, "readyState", "get").mockReturnValue("complete")
   vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
   try {
-    await import("../../src/connector/index.ts")
+    await import("../../src/connector/userscript/index.ts")
     await vi.advanceTimersByTimeAsync(0)
     expect(mocks.request).toHaveBeenCalledTimes(1)
     window.dispatchEvent(new Event("focus"))

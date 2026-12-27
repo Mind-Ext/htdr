@@ -2,9 +2,13 @@
  * Contextual academic page detection and non-intrusive Shadow DOM UI.
  */
 
-import { ALERT_TRIANGLE_ICON_SVG, BOOK_OPEN_TEXT_ICON_SVG, DOWNLOAD_ICON_SVG } from "../ui/icons.ts"
-import { A11Y_BASELINE_CSS, DESIGN_TOKENS_CSS } from "../ui/tokens.ts"
-import type { ConnectorPosition, ConnectorUiHandle, MountUiOptions } from "./types.ts"
+import {
+  ALERT_TRIANGLE_ICON_SVG,
+  BOOK_OPEN_TEXT_ICON_SVG,
+  DOWNLOAD_ICON_SVG,
+} from "../../ui/icons.ts"
+import { A11Y_BASELINE_CSS, DESIGN_TOKENS_CSS } from "../../ui/tokens.ts"
+import type { ConnectorPosition, ConnectorUiHandle, MountUiOptions } from "../types.ts"
 
 export const SCHOLARLY_DOMAINS = [
   "arxiv.org",

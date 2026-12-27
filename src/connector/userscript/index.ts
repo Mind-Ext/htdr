@@ -6,23 +6,23 @@
  * performs preflight CAS deduplication, and submits to local daemon.
  */
 
-import { applyThemeToElement } from "../ui/tokens.ts"
-import { discoverActiveDaemon } from "../shared/ports.ts"
-import { extractCanonicalUrlFromHtml, stripUrlHash } from "../shared/canonical_url.ts"
-import type { SettingsSnapshot } from "../shared/settings.ts"
+import { applyThemeToElement } from "../../ui/tokens.ts"
+import { discoverActiveDaemon } from "../../shared/ports.ts"
+import { extractCanonicalUrlFromHtml, stripUrlHash } from "../../shared/canonical_url.ts"
+import type { SettingsSnapshot } from "../../shared/settings.ts"
 import {
   captureAndIngest,
   DaemonTransportError,
   getCachedDaemonUrl,
   setCachedDaemonUrl,
   sendDaemonPost,
-} from "./pipeline.ts"
+} from "../pipeline.ts"
 import { isAcademicOrArticlePage, mountConnectorUi } from "./ui.ts"
 import type {
   ConnectorPosition,
   GMRegisterMenuCommandFunction,
   GMXmlHttpRequestFunction,
-} from "./types.ts"
+} from "../types.ts"
 
 export const CONNECTOR_VERSION = "0.1.0"
 
@@ -271,10 +271,10 @@ if (typeof globalThis !== "undefined" && typeof document !== "undefined") {
   }
 }
 
-export * from "./types.ts"
-export * from "./hash.ts"
-export * from "./dom.ts"
-export * from "./metadata.ts"
-export * from "./assets.ts"
+export * from "../types.ts"
+export * from "../hash.ts"
+export * from "../dom.ts"
+export * from "../metadata.ts"
+export * from "../assets.ts"
 export * from "./ui.ts"
-export * from "./pipeline.ts"
+export * from "../pipeline.ts"

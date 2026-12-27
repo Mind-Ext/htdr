@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest"
 import { Window } from "happy-dom"
-import { isAcademicOrArticlePage, mountConnectorUi } from "../../src/connector/ui.ts"
+import { isAcademicOrArticlePage, mountConnectorUi } from "../../src/connector/userscript/ui.ts"
 
 test("connector ui - isAcademicOrArticlePage correctly detects scholarly pages and ignores generic sites", () => {
   const window = new Window()

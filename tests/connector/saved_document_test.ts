@@ -43,7 +43,7 @@ test("connector opens an existing archive and keeps the menu command available f
     const daemon = "http://127.0.0.1:23743"
     const { setCachedDaemonUrl } = await import("../../src/connector/pipeline.ts")
     setCachedDaemonUrl(daemon)
-    await import("../../src/connector/index.ts")
+    await import("../../src/connector/userscript/index.ts")
     expect(window.location.href).toBe("https://publisher.example/article")
     expect(document.getElementById("htdr-connector-host")?.shadowRoot).toBeNull()
     const shadow = attachShadow.mock.results[0]?.value as ShadowRoot | undefined

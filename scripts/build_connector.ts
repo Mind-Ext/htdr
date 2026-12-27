@@ -32,7 +32,7 @@ async function build() {
   const distDir = join(projectRoot, "dist")
   await mkdir(distDir, { recursive: true })
 
-  const entryPoint = join(projectRoot, "src/connector/index.ts")
+  const entryPoint = join(projectRoot, "src/connector/userscript/index.ts")
   const outfile = join(distDir, "htdr-connector.user.js")
 
   console.log(`[htdr] Building connector userscript: ${entryPoint} -> ${outfile}`)

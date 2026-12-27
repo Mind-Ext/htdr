@@ -19,9 +19,10 @@
     "fmt": "prettier --write src/ tests/ scripts/",
     "fmt:check": "prettier --check src/ tests/ scripts/",
     "build:connector": "node scripts/build_connector.ts",
+    "build:extension": "node scripts/build_extension.ts",
     "build:reader": "node scripts/build_reader.ts",
     "build:daemon": "node scripts/build_daemon.ts",
-    "build": "pnpm build:connector && pnpm build:reader && pnpm build:settings && pnpm build:library && pnpm build:daemon",
+    "build": "pnpm build:connector && pnpm build:extension && pnpm build:reader && pnpm build:settings && pnpm build:library && pnpm build:daemon",
     "build:settings": "node scripts/build_settings.ts",
     "build:library": "node scripts/build_library.ts"
   },
