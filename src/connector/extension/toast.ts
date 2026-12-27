@@ -35,8 +35,8 @@ export function mountCaptureToast(
     :host {
       all: initial;
       position: fixed;
-      bottom: 24px;
-      right: 24px;
+      top: 16px;
+      right: 16px;
       z-index: 2147483647;
       max-inline-size: min(360px, calc(100vw - 32px));
       font-family: var(--htdr-font-sans);
@@ -62,7 +62,7 @@ export function mountCaptureToast(
       background: var(--htdr-bg-overlay);
       color: var(--htdr-text-primary);
       border: 1px solid var(--htdr-border);
-      border-radius: var(--htdr-radius-pill);
+      border-radius: var(--htdr-radius-md, 8px);
       box-shadow: var(--htdr-shadow-md);
       backdrop-filter: blur(8px);
     }

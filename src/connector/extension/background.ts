@@ -26,10 +26,10 @@ const LOCAL_DAEMON_ORIGIN = "http://127.0.0.1/*"
 
 export function getIconPaths(state: ExtensionIconState): Record<string, string> {
   return {
-    "16": `icons/${state}-16.png`,
-    "32": `icons/${state}-32.png`,
-    "48": `icons/${state}-48.png`,
-    "128": `icons/${state}-128.png`,
+    "16": `/icons/${state}-16.png`,
+    "32": `/icons/${state}-32.png`,
+    "48": `/icons/${state}-48.png`,
+    "128": `/icons/${state}-128.png`,
   }
 }
 
@@ -169,12 +169,10 @@ export function createBackgroundController(
     const existing = tabResetTimers.get(tabId)
     if (existing !== undefined) clearTimeout(existing)
 
-    const badgeColor = iconState === "disconnected" ? "#f59f00" : "#f03e3e"
     overriddenTabs.add(tabId)
     try {
       await api.action.setIcon({ tabId, path: getIconPaths(iconState) })
-      await api.action.setBadgeBackgroundColor({ tabId, color: badgeColor })
-      await api.action.setBadgeText({ tabId, text: "!" })
+      await api.action.setBadgeText({ tabId, text: "" })
       await api.action.setTitle({ tabId, title: message })
     } catch {
       overriddenTabs.delete(tabId)
@@ -244,11 +242,15 @@ export function createBackgroundController(
     if (tabId === undefined) return
     if (savingTabs.has(tabId)) return
 
-    if (api.permissions && !(await hasLocalHostPermission())) {
+    // Call permissions.request synchronously (before any await) to preserve Firefox's user-gesture requirement.
+    if (api.permissions && permissionMissing) {
       let granted = false
       try {
-        granted = await api.permissions.request({ origins: ["<all_urls>"] })
-      } catch {
+        granted = await api.permissions.request({
+          origins: ["http://127.0.0.1/*", "http://localhost/*", "<all_urls>"],
+        })
+      } catch (error) {
+        console.warn("[htdr] Could not request host permissions", error)
         granted = false
       }
       if (!granted) {
@@ -256,6 +258,7 @@ export function createBackgroundController(
         await showTabError(tabId, "Site permission is required to connect to htdr", "disconnected")
         return
       }
+      permissionMissing = false
     }
 
     if (!isCapturableUrl(tab.url)) {
@@ -326,7 +329,17 @@ export function createBackgroundController(
         sendResponse({ ok: false, error: "Unauthorized HTTP proxy request" })
         return false
       }
-      void executeProxiedHttpRequest(message, fetchFn).then(sendResponse)
+      void executeProxiedHttpRequest(message, fetchFn).then((resp) => {
+        if (!resp.ok) {
+          console.warn(
+            "[htdr] Proxied HTTP request failed:",
+            message.method,
+            message.url,
+            resp.error,
+          )
+        }
+        sendResponse(resp)
+      })
       return true
     }
 

@@ -114,12 +114,25 @@ export async function sendDaemonPost<T>(
             reject(new Error("Could not connect to htdr daemon at " + url + ": " + errorMsg))
           }
         },
-        onerror: () =>
+        onerror: (err) => {
+          const rawDetail =
+            err instanceof Error
+              ? err.message
+              : typeof err === "object" &&
+                  err !== null &&
+                  "message" in err &&
+                  typeof (err as { message?: unknown }).message === "string"
+                ? (err as { message: string }).message
+                : typeof err === "string"
+                  ? err
+                  : ""
+          const detail = rawDetail ? ` (${rawDetail})` : ""
           reject(
             new DaemonTransportError(
-              "Could not connect to htdr daemon at " + url + ". Is htdr running?",
+              "Could not connect to htdr daemon at " + url + ". Is htdr running?" + detail,
             ),
-          ),
+          )
+        },
         ontimeout: () => reject(new DaemonTransportError("Daemon request timed out at " + url)),
       })
     })

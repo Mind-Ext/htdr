@@ -111,6 +111,23 @@ export function base64ToUint8Array(base64: string): Uint8Array {
   return out
 }
 
+async function blobToBase64(blob: Blob): Promise<string> {
+  if (typeof FileReader !== "undefined") {
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => {
+        const result = typeof reader.result === "string" ? reader.result : ""
+        const commaIdx = result.indexOf(",")
+        resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : "")
+      }
+      reader.onerror = () => reject(reader.error ?? new Error("Failed to read Blob"))
+      reader.readAsDataURL(blob)
+    })
+  }
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  return uint8ArrayToBase64(bytes)
+}
+
 export async function serializeRequestBody(
   data: string | FormData | Blob | undefined,
 ): Promise<SerializedRequestBody | undefined> {
@@ -119,28 +136,32 @@ export async function serializeRequestBody(
     return { kind: "text", text: data }
   }
   if (data instanceof FormData) {
+    // Use FormData.prototype.forEach instead of data.entries() because Firefox content script
+    // Xray wrappers do not expose Symbol.iterator on FormData iterators.
+    const rawEntries: Array<[string, FormDataEntryValue]> = []
+    data.forEach((value, name) => {
+      rawEntries.push([name, value])
+    })
     const entries: SerializedFormEntry[] = []
-    for (const [name, value] of data.entries()) {
+    for (const [name, value] of rawEntries) {
       if (typeof value === "string") {
         entries.push({ name, kind: "string", value })
       } else {
-        const bytes = new Uint8Array(await value.arrayBuffer())
         entries.push({
           name,
           kind: "blob",
           filename: "name" in value && typeof value.name === "string" ? value.name : undefined,
           contentType: value.type || "application/octet-stream",
-          base64: uint8ArrayToBase64(bytes),
+          base64: await blobToBase64(value),
         })
       }
     }
     return { kind: "formdata", entries }
   }
-  const bytes = new Uint8Array(await data.arrayBuffer())
   return {
     kind: "blob",
     contentType: data.type || "application/octet-stream",
-    base64: uint8ArrayToBase64(bytes),
+    base64: await blobToBase64(data),
   }
 }
 
