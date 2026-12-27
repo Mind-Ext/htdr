@@ -15,7 +15,12 @@ import {
 } from "../shared/settings.ts"
 import { builtInStyleCss } from "../shared/site_layouts.ts"
 import { connectSettings } from "../shared/settings_client.ts"
-import { applyThemeToElement, resolveHighlightColors, type HighlightColor } from "../ui/tokens.ts"
+import {
+  applyThemeToElement,
+  resolveHighlightColors,
+  type HighlightColor,
+  type HighlightMode,
+} from "../ui/tokens.ts"
 import { Button, ThemeToggle } from "../ui/primitives.tsx"
 import {
   DownloadIcon,
@@ -24,6 +29,12 @@ import {
   RefreshCwIcon,
   SettingsIcon,
 } from "../ui/icons.tsx"
+
+const STYLE_MODE_LABELS: Record<HighlightMode, string> = {
+  fill: "Fill",
+  underline: "Underline",
+  "fill-and-underline": "Fill & Underline",
+}
 
 const lines = (text: string) =>
   text
@@ -515,82 +526,82 @@ export function SettingsApp() {
                       }}
                     >
                       <div class="style-fields">
-                        <label class="field">
-                          <span class="field-label">Color</span>
-                          <input
-                            type="color"
-                            value={style.color}
-                            aria-label={`Style ${index + 1} color`}
-                            onInput={(e) => edit({ color: e.currentTarget.value })}
-                          />
-                        </label>
-                        <label class="field">
-                          <span class="field-label">Name</span>
-                          <input
-                            value={style.label}
-                            maxLength={80}
-                            aria-label={`Style ${index + 1} name`}
-                            onInput={(e) => edit({ label: e.currentTarget.value })}
-                          />
-                        </label>
-                        <label class="field">
-                          <span class="field-label">Mode</span>
-                          <select
-                            value={style.mode}
-                            aria-label={`Style ${index + 1} mode`}
-                            onChange={(e) =>
-                              edit({ mode: e.currentTarget.value as typeof style.mode })
-                            }
-                          >
-                            {STYLE_MODES.map((mode) => (
-                              <option value={mode}>
-                                {mode
-                                  .replaceAll("-", " ")
-                                  .replace(/\b\w/g, (letter) => letter.toUpperCase())}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label class="field">
-                          <span class="field-label">Opacity</span>
-                          <input
-                            type="number"
-                            min="0"
-                            max="1"
-                            step="0.05"
-                            value={style.opacity}
-                            aria-label={`Style ${index + 1} opacity`}
-                            onInput={(e) => {
-                              const opacity = e.currentTarget.valueAsNumber
-                              if (Number.isFinite(opacity))
-                                edit({ opacity: Math.max(0, Math.min(1, opacity)) })
+                        <div class="style-fields-left">
+                          <label class="field">
+                            <span class="field-label">Color</span>
+                            <input
+                              type="color"
+                              value={style.color}
+                              aria-label={`Style ${index + 1} color`}
+                              onInput={(e) => edit({ color: e.currentTarget.value })}
+                            />
+                          </label>
+                          <label class="field">
+                            <span class="field-label">Name</span>
+                            <input
+                              value={style.label}
+                              maxLength={80}
+                              aria-label={`Style ${index + 1} name`}
+                              onInput={(e) => edit({ label: e.currentTarget.value })}
+                            />
+                          </label>
+                        </div>
+                        <div class="style-fields-right">
+                          <label class="field">
+                            <span class="field-label">Mode</span>
+                            <select
+                              value={style.mode}
+                              aria-label={`Style ${index + 1} mode`}
+                              onChange={(e) =>
+                                edit({ mode: e.currentTarget.value as typeof style.mode })
+                              }
+                            >
+                              {STYLE_MODES.map((mode) => (
+                                <option value={mode}>{STYLE_MODE_LABELS[mode]}</option>
+                              ))}
+                            </select>
+                          </label>
+                          <label class="field">
+                            <span class="field-label">Opacity</span>
+                            <input
+                              type="number"
+                              min="0"
+                              max="1"
+                              step="0.05"
+                              value={style.opacity}
+                              aria-label={`Style ${index + 1} opacity`}
+                              onInput={(e) => {
+                                const opacity = e.currentTarget.valueAsNumber
+                                if (Number.isFinite(opacity))
+                                  edit({ opacity: Math.max(0, Math.min(1, opacity)) })
+                              }}
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            class="style-handle"
+                            aria-label={`Reorder style ${index + 1}`}
+                            title="Click or drag to reorder"
+                            onClick={() => {
+                              if (index === 0) {
+                                reorderStyles(0, 1)
+                              } else {
+                                reorderStyles(index, index - 1)
+                              }
                             }}
-                          />
-                        </label>
-                        <button
-                          type="button"
-                          class="style-handle"
-                          aria-label={`Reorder style ${index + 1}`}
-                          title="Click or drag to reorder"
-                          onClick={() => {
-                            if (index === 0) {
-                              reorderStyles(0, 1)
-                            } else {
-                              reorderStyles(index, index - 1)
-                            }
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === "ArrowUp") {
-                              e.preventDefault()
-                              if (index > 0) reorderStyles(index, index - 1)
-                            } else if (e.key === "ArrowDown") {
-                              e.preventDefault()
-                              if (index < orderedKeys.length - 1) reorderStyles(index, index + 1)
-                            }
-                          }}
-                        >
-                          <GripHorizontalIcon />
-                        </button>
+                            onKeyDown={(e) => {
+                              if (e.key === "ArrowUp") {
+                                e.preventDefault()
+                                if (index > 0) reorderStyles(index, index - 1)
+                              } else if (e.key === "ArrowDown") {
+                                e.preventDefault()
+                                if (index < orderedKeys.length - 1) reorderStyles(index, index + 1)
+                              }
+                            }}
+                          >
+                            <GripHorizontalIcon />
+                          </button>
+                        </div>
                       </div>
                       <div class="preview">
                         <div class="preview-sample preview-light">
@@ -603,7 +614,7 @@ export function SettingsApp() {
                                 : "transparent",
                               borderBottom:
                                 style.mode === "fill"
-                                  ? "none"
+                                  ? "2px solid transparent"
                                   : `2px solid ${lightColors.underline}`,
                             }}
                           >
@@ -620,7 +631,7 @@ export function SettingsApp() {
                                 : "transparent",
                               borderBottom:
                                 style.mode === "fill"
-                                  ? "none"
+                                  ? "2px solid transparent"
                                   : `2px solid ${darkColors.underline}`,
                             }}
                           >

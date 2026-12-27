@@ -174,7 +174,19 @@ input[type="color"] {
 }
 .style-fields {
   display: grid;
-  grid-template-columns: 36px minmax(90px, 1fr) minmax(90px, 1fr) 70px 36px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: end;
+}
+.style-fields-left {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 8px;
+  align-items: end;
+}
+.style-fields-right {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 70px 36px;
   gap: 8px;
   align-items: end;
 }
@@ -212,7 +224,7 @@ input[type="color"] {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   grid-auto-rows: 1fr;
   align-items: stretch;
-  gap: 6px;
+  gap: 8px;
 }
 .preview-sample {
   min-height: 40px;
@@ -254,6 +266,8 @@ input[type="color"] {
 .preview-text {
   padding: 1px 3px;
   border-radius: 2px;
+  border-bottom: 2px solid transparent;
+  background-clip: padding-box;
 }
 .hint {
   font-size: 12px;
@@ -510,12 +524,7 @@ dd {
     flex-wrap: wrap;
     gap: 2px;
   }
-  .style-fields {
-    grid-template-columns: 36px 1fr 1fr;
-  }
-  .style-fields .field:nth-last-child(-n + 2) {
-    grid-column: auto;
-  }
+  .style-fields,
   .preview,
   .defaults,
   .shortcuts-grid {

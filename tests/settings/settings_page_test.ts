@@ -304,8 +304,8 @@ test("light and dark mode highlight previews render and switching between modes 
   modeSelect.dispatchEvent(new Event("change", { bubbles: true }))
 
   await vi.waitFor(() => {
-    expect(lightText.style.borderBottom).toContain("none")
-    expect(darkText.style.borderBottom).toContain("none")
+    expect(lightText.style.borderBottom).toBe("2px solid transparent")
+    expect(darkText.style.borderBottom).toBe("2px solid transparent")
   })
 
   // Switch to underline
