@@ -2,6 +2,7 @@ import { normalizeAuthors } from "./author.ts"
 
 export interface LibraryItemSummary {
   id: string
+  path?: string
   title: string
   authors?: string[]
   date?: string

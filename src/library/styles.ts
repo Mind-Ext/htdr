@@ -107,15 +107,20 @@ ul {
   margin: 0;
   border: 1px solid var(--htdr-border);
   border-radius: 7px;
-  overflow: hidden;
 }
 .paper {
   background: var(--htdr-bg-surface);
   padding: 18px 20px;
   border-bottom: 1px solid var(--htdr-border);
 }
+.paper:first-child {
+  border-top-left-radius: 6px;
+  border-top-right-radius: 6px;
+}
 .paper:last-child {
   border-bottom: 0;
+  border-bottom-left-radius: 6px;
+  border-bottom-right-radius: 6px;
 }
 h2 a {
   color: var(--htdr-text-primary);
@@ -184,6 +189,91 @@ h2 a:hover {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+}
+.action-icon-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+.action-menu-wrap {
+  position: relative;
+}
+.action-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  min-width: 148px;
+  padding: 4px;
+  background: var(--htdr-bg-surface);
+  border: 1px solid var(--htdr-border);
+  border-radius: var(--htdr-radius);
+  box-shadow: var(--htdr-shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.action-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--htdr-radius-sm);
+  background: transparent;
+  color: var(--htdr-text-primary);
+  font-size: var(--htdr-font-size-sm);
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.action-menu-item:hover:not(:disabled) {
+  background: var(--htdr-bg-surface-hover);
+}
+.action-menu-item:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.action-menu-item-danger {
+  color: var(--htdr-status-danger);
+}
+.action-menu-item-danger:hover:not(:disabled) {
+  background: var(--htdr-danger-subtle);
+}
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.dialog {
+  width: 100%;
+  max-width: 420px;
+  background: var(--htdr-bg-surface);
+  border: 1px solid var(--htdr-border);
+  border-radius: 8px;
+  box-shadow: var(--htdr-shadow-md);
+  padding: 18px 20px;
+}
+.dialog h2 {
+  font-size: 16px;
+  margin: 0 0 8px;
+}
+.dialog p {
+  margin: 0 0 18px;
+  overflow-wrap: anywhere;
+}
+.dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
 }
 .empty {
   text-align: center;

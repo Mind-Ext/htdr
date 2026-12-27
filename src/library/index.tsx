@@ -9,10 +9,13 @@ import { Button, SearchInput } from "../ui/primitives.tsx"
 import {
   BookOpenIcon,
   BookOpenTextIcon,
+  CopyIcon,
+  EllipsisVerticalIcon,
   FolderOpenIcon,
   LibraryIcon,
   RefreshCwIcon,
   SettingsIcon,
+  TrashIcon,
 } from "../ui/icons.tsx"
 import { LIBRARY_CSS } from "./styles.ts"
 
@@ -51,6 +54,30 @@ function formatRelativeDate(prefix: string, iso: string): string {
         ? `${prefix} ${days} days ago`
         : `${prefix} ${new Date(parsed).toLocaleDateString()}`
 }
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    // Fall back to execCommand below
+  }
+  try {
+    const textarea = document.createElement("textarea")
+    textarea.value = text
+    textarea.setAttribute("readonly", "")
+    textarea.style.position = "fixed"
+    textarea.style.opacity = "0"
+    document.body.append(textarea)
+    textarea.select()
+    const copied = document.execCommand("copy")
+    textarea.remove()
+    return copied
+  } catch {
+    return false
+  }
+}
 export function LibraryApp() {
   const [snapshot, setSnapshot] = useState<LibrarySnapshot | null>(null)
   const [query, setQuery] = useState("")
@@ -58,11 +85,16 @@ export function LibraryApp() {
   const [rescanning, setRescanning] = useState(false)
   const [retrying, setRetrying] = useState(false)
   const [revealingIds, setRevealingIds] = useState<string[]>([])
+  const [deletingIds, setDeletingIds] = useState<string[]>([])
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null)
+  const [confirmDeleteItem, setConfirmDeleteItem] = useState<LibraryItemSummary | null>(null)
   const [error, setError] = useState("")
   const [status, setStatus] = useState("")
   const generation = useRef(0)
   const loading = useRef(false)
   const acting = useRef(0)
+  const dialogOpenRef = useRef(false)
+  dialogOpenRef.current = confirmDeleteItem !== null
   async function load(mode: "initial" | "focus" | "rescan" | "retry" = "initial") {
     const rescan = mode === "rescan"
     const retry = mode === "retry"
@@ -102,6 +134,7 @@ export function LibraryApp() {
       const target = event.target instanceof Element ? event.target : null
       if (
         event.key === "/" &&
+        !dialogOpenRef.current &&
         !event.ctrlKey &&
         !event.metaKey &&
         !event.altKey &&
@@ -120,6 +153,34 @@ export function LibraryApp() {
       document.removeEventListener("keydown", shortcut)
     }
   }, [])
+  useEffect(() => {
+    if (!openMenuId) return
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target instanceof Element ? event.target : null
+      if (!target?.closest(".action-menu-wrap")) setOpenMenuId(null)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpenMenuId(null)
+    }
+    document.addEventListener("mousedown", onPointerDown)
+    document.addEventListener("keydown", onKeyDown)
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown)
+      document.removeEventListener("keydown", onKeyDown)
+    }
+  }, [openMenuId])
+  useEffect(() => {
+    if (!confirmDeleteItem) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !deletingIds.includes(confirmDeleteItem.id)) {
+        setConfirmDeleteItem(null)
+      }
+    }
+    document.addEventListener("keydown", onKeyDown)
+    return () => {
+      document.removeEventListener("keydown", onKeyDown)
+    }
+  }, [confirmDeleteItem, deletingIds])
   async function reveal(item: LibraryItemSummary) {
     acting.current++
     setRevealingIds((prev) => (prev.includes(item.id) ? prev : [...prev, item.id]))
@@ -133,6 +194,57 @@ export function LibraryApp() {
     } finally {
       acting.current = Math.max(0, acting.current - 1)
       setRevealingIds((prev) => prev.filter((id) => id !== item.id))
+    }
+  }
+  async function copyPath(item: LibraryItemSummary) {
+    setError("")
+    setStatus("")
+    if (!item.path) {
+      setError(`Path is unavailable for “${item.title}”.`)
+      return
+    }
+    const copied = await copyTextToClipboard(item.path)
+    if (copied) {
+      setStatus(`Copied path for “${item.title}”.`)
+    } else {
+      setError(`Could not copy path for “${item.title}”.`)
+    }
+  }
+  async function deletePaper(item: LibraryItemSummary) {
+    acting.current++
+    setDeletingIds((prev) => (prev.includes(item.id) ? prev : [...prev, item.id]))
+    setError("")
+    setStatus("")
+    try {
+      const result = await request<{ ok: boolean; snapshot?: LibrarySnapshot }>(
+        `/api/library/${encodeURIComponent(item.id)}`,
+        { method: "DELETE" },
+      )
+      if (result.snapshot) {
+        setSnapshot(result.snapshot)
+      } else {
+        setSnapshot((prev) => {
+          if (!prev) return prev
+          const remaining = prev.items.filter((entry) => entry.id !== item.id)
+          return {
+            ...prev,
+            items: remaining,
+            stats: {
+              totalPapers: remaining.length,
+              annotatedPapers: remaining.filter((entry) => entry.annotationCount > 0).length,
+              totalAnnotations: remaining.reduce((sum, entry) => sum + entry.annotationCount, 0),
+            },
+          }
+        })
+      }
+      setConfirmDeleteItem(null)
+      setStatus(`Moved “${item.title}” to trash.`)
+    } catch (error) {
+      setConfirmDeleteItem(null)
+      setError(error instanceof Error ? error.message : String(error))
+    } finally {
+      acting.current = Math.max(0, acting.current - 1)
+      setDeletingIds((prev) => prev.filter((id) => id !== item.id))
     }
   }
   const items = filterLibrary(snapshot?.items ?? [], query).sort((a, b) => {
@@ -358,22 +470,73 @@ export function LibraryApp() {
                     </div>
                     <div class="actions">
                       <a
-                        class="htdr-btn htdr-btn-secondary"
+                        class="htdr-btn htdr-btn-secondary action-icon-btn"
                         href={`/read/${encodeURIComponent(item.id)}/`}
+                        title="Read"
+                        aria-label={`Read ${item.title}`}
                       >
                         <BookOpenTextIcon />
-                        Read
                       </a>
                       <Button
-                        disabled={revealingIds.includes(item.id)}
+                        class="action-icon-btn"
+                        disabled={revealingIds.includes(item.id) || deletingIds.includes(item.id)}
+                        title="Reveal in folder"
                         aria-label={`Reveal ${item.title}`}
                         onClick={() => {
                           void reveal(item)
                         }}
                       >
                         <FolderOpenIcon />
-                        Reveal
                       </Button>
+                      <div class="action-menu-wrap">
+                        <Button
+                          class="action-icon-btn"
+                          disabled={deletingIds.includes(item.id)}
+                          title="More actions"
+                          aria-label={`More actions for ${item.title}`}
+                          aria-haspopup="menu"
+                          aria-expanded={openMenuId === item.id}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setOpenMenuId((prev) => (prev === item.id ? null : item.id))
+                          }}
+                        >
+                          <EllipsisVerticalIcon />
+                        </Button>
+                        {openMenuId === item.id && (
+                          <div
+                            class="action-menu"
+                            role="menu"
+                            aria-label={`Actions for ${item.title}`}
+                          >
+                            <button
+                              type="button"
+                              class="action-menu-item"
+                              role="menuitem"
+                              disabled={!item.path}
+                              onClick={() => {
+                                setOpenMenuId(null)
+                                void copyPath(item)
+                              }}
+                            >
+                              <CopyIcon />
+                              Copy path
+                            </button>
+                            <button
+                              type="button"
+                              class="action-menu-item action-menu-item-danger"
+                              role="menuitem"
+                              onClick={() => {
+                                setOpenMenuId(null)
+                                setConfirmDeleteItem(item)
+                              }}
+                            >
+                              <TrashIcon />
+                              Delete
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </li>
@@ -381,6 +544,47 @@ export function LibraryApp() {
             })}
           </ul>
         ))}
+      {confirmDeleteItem && (
+        <div
+          class="dialog-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !deletingIds.includes(confirmDeleteItem.id)) {
+              setConfirmDeleteItem(null)
+            }
+          }}
+        >
+          <div
+            class="dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-dialog-title"
+            aria-describedby="delete-dialog-desc"
+          >
+            <h2 id="delete-dialog-title">Move paper to trash?</h2>
+            <p id="delete-dialog-desc">
+              Move “{confirmDeleteItem.title}” and its annotations to the system trash?
+            </p>
+            <div class="dialog-actions">
+              <Button
+                disabled={deletingIds.includes(confirmDeleteItem.id)}
+                onClick={() => setConfirmDeleteItem(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                disabled={deletingIds.includes(confirmDeleteItem.id)}
+                onClick={() => {
+                  void deletePaper(confirmDeleteItem)
+                }}
+              >
+                <TrashIcon />
+                {deletingIds.includes(confirmDeleteItem.id) ? "Moving…" : "Move to trash"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   )
 }

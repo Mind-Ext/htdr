@@ -8,21 +8,62 @@ import { expect, test, vi } from "vitest"
 import { createApp } from "../../src/daemon/server.ts"
 import { initializeLibrary } from "../../src/daemon/init.ts"
 
-test("folder reveal confines paths and document deletion is unavailable", async () => {
+test("folder reveal and trash confine paths and update the index", async () => {
   const dir = await mkdtemp(join(tmpdir(), "htdr-library-"))
   try {
     await initializeLibrary(dir, { seedSample: false, saveGlobalPointer: false })
     const doc = join(dir, "documents", "paper")
     await mkdir(doc)
+    await writeFile(join(doc, "index.html"), "<title>Paper</title>")
     await symlink(tmpdir(), join(dir, "documents", "escape"))
     const openFolder = vi.fn(async () => true)
-    const app = createApp({ archiveDir: dir, openFolder })
-    for (const id of ["escape", "missing", "%2E%2E%5Coutside", "%2Ftmp"])
+    const trashFolder = vi.fn(async (targetPath: string) => {
+      await rm(targetPath, { recursive: true, force: true })
+      return { ok: true }
+    })
+    const app = createApp({ archiveDir: dir, openFolder, trashFolder })
+    for (const id of ["escape", "missing", "%2E%2E%5Coutside", "%2Ftmp"]) {
       expect((await app.request(`/api/library/${id}/open`, { method: "POST" })).status).toBe(404)
+      expect((await app.request(`/api/library/${id}`, { method: "DELETE" })).status).toBe(404)
+    }
     expect(openFolder).not.toHaveBeenCalled()
+    expect(trashFolder).not.toHaveBeenCalled()
     expect((await app.request("/api/library/paper/open", { method: "POST" })).status).toBe(200)
     expect(openFolder).toHaveBeenCalledWith(doc)
-    expect((await app.request("/api/library/paper", { method: "DELETE" })).status).toBe(404)
+
+    const before = (await (await app.request("/api/library")).json()) as LibrarySnapshot
+    expect(before.items.find((i) => i.id === "paper")?.path).toBe(doc)
+
+    const deleted = await app.request("/api/library/paper", { method: "DELETE" })
+    expect(deleted.status).toBe(200)
+    expect(trashFolder).toHaveBeenCalledWith(doc)
+    const deletedBody = (await deleted.json()) as {
+      ok: boolean
+      id: string
+      path: string
+      snapshot: LibrarySnapshot
+    }
+    expect(deletedBody.ok).toBe(true)
+    expect(deletedBody.id).toBe("paper")
+    expect(deletedBody.path).toBe(doc)
+    expect(deletedBody.snapshot.items).toHaveLength(0)
+    expect((await app.request("/api/library/paper")).status).toBe(404)
+
+    // Unsupported trash returns 501 and keeps document intact
+    const doc2 = join(dir, "documents", "paper2")
+    await mkdir(doc2)
+    await writeFile(join(doc2, "index.html"), "<title>Paper 2</title>")
+    const appUnsupported = createApp({
+      archiveDir: dir,
+      trashFolder: async () => ({
+        ok: false,
+        unsupported: true,
+        error: "No system trash utility found.",
+      }),
+    })
+    const unsupportedRes = await appUnsupported.request("/api/library/paper2", { method: "DELETE" })
+    expect(unsupportedRes.status).toBe(501)
+    expect((await appUnsupported.request("/api/library/paper2")).status).toBe(200)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

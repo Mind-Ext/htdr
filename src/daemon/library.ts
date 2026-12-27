@@ -104,6 +104,7 @@ export class LibraryIndex {
     const captured = text(metadata.capturedAt)
     this.items.set(id, {
       id,
+      path,
       title: text(metadata.title) || fallback.title || id,
       authors: Array.isArray(metadata.authors)
         ? metadata.authors.filter((a): a is string => typeof a === "string")

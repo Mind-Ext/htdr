@@ -3,12 +3,13 @@ import { Hono } from "hono"
 import { lstat, realpath } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import { getDocumentsDir } from "../config.ts"
-import { isNotFound } from "../fs_util.ts"
+import { isNotFound, type TrashResult } from "../fs_util.ts"
 
 export interface LibraryRouterOptions {
   getIndex: () => LibraryIndex
   getArchiveDir: () => string
   openFolder: (path: string) => Promise<boolean>
+  trashFolder: (path: string) => Promise<TrashResult>
 }
 
 /** Resolve a direct document directory, rejecting traversal and symlinks. */
@@ -60,6 +61,21 @@ export function createLibraryRouter(options: LibraryRouterOptions) {
     return (await options.openFolder(path))
       ? c.json({ ok: true, path })
       : c.json({ error: "Could not open folder." }, 500)
+  })
+  router.delete("/:docId", async (c) => {
+    const docId = c.req.param("docId")
+    const path = await resolveLibraryDocument(options.getArchiveDir(), docId)
+    if (!path) return c.json({ error: "Document not found." }, 404)
+    const result = await options.trashFolder(path)
+    if (!result.ok) {
+      return c.json(
+        { error: result.error || "Could not move paper to system trash." },
+        result.unsupported ? 501 : 500,
+      )
+    }
+    const index = options.getIndex()
+    await index.update(docId)
+    return c.json({ ok: true, id: docId, path, snapshot: await index.snapshot() })
   })
   return router
 }

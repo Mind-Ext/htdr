@@ -32,10 +32,12 @@ import {
 } from "../shared/ports.ts"
 import {
   isAddrInUse,
+  moveFolderToTrash,
   openFolderInSystem,
   openUrlInSystem,
   pickFolderInSystem,
   type FolderPickResult,
+  type TrashResult,
 } from "./fs_util.ts"
 import { createAnnotationsRouter } from "./routes/annotations.ts"
 import { createIngestRouter } from "./routes/ingest.ts"
@@ -64,6 +66,7 @@ export interface ServerOptions {
   host?: string
   archiveDir?: string
   openFolder?: (folderPath: string) => Promise<boolean>
+  trashFolder?: (folderPath: string) => Promise<TrashResult>
   pickFolder?: (initialDir?: string) => Promise<FolderPickResult>
   openUrl?: (url: string) => Promise<boolean>
   openInitOnStart?: boolean
@@ -209,12 +212,14 @@ export function createApp(options?: {
   onArchiveDirChange?: (archiveDir: string) => void
   ingestService?: IngestionService
   openFolder?: (folderPath: string) => Promise<boolean>
+  trashFolder?: (folderPath: string) => Promise<TrashResult>
   pickFolder?: (initialDir?: string) => Promise<FolderPickResult>
 }): Hono {
   const app = new Hono()
   let archiveDir = resolve(options?.archiveDir ?? getDefaultArchiveDir())
   let libraryIndex = new LibraryIndex(archiveDir)
   const openFolder = options?.openFolder ?? openFolderInSystem
+  const trashFolder = options?.trashFolder ?? moveFolderToTrash
   const pickFolder = options?.pickFolder ?? pickFolderInSystem
   let ingestService =
     options?.ingestService ??
@@ -370,6 +375,7 @@ export function createApp(options?: {
       getArchiveDir: () => archiveDir,
       getIndex: () => libraryIndex,
       openFolder,
+      trashFolder,
     }),
   )
 
@@ -673,6 +679,7 @@ export async function startServer(options?: ServerOptions) {
     host,
     port,
     openFolder: options?.openFolder,
+    trashFolder: options?.trashFolder,
     pickFolder: options?.pickFolder,
   })
 

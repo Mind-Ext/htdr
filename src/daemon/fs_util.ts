@@ -1,11 +1,17 @@
 import { execFile, spawn } from "node:child_process"
-import { mkdir, stat } from "node:fs/promises"
+import { mkdir, rm, stat } from "node:fs/promises"
 import { platform } from "node:os"
 
 export interface FolderPickResult {
   path: string | null
   cancelled?: boolean
   unsupported?: boolean
+}
+
+export interface TrashResult {
+  ok: boolean
+  unsupported?: boolean
+  error?: string
 }
 
 export function isNotFound(err: unknown): boolean {
@@ -114,21 +120,125 @@ function runDialogCommand(
   cmd: string,
   args: string[],
   env?: NodeJS.ProcessEnv,
-): Promise<{ stdout: string; code: number; notFound?: boolean }> {
+): Promise<{ stdout: string; stderr: string; code: number; notFound?: boolean }> {
   return new Promise((resolve) => {
-    execFile(cmd, args, { timeout: 120_000, env }, (err, stdout) => {
+    execFile(cmd, args, { timeout: 120_000, env }, (err, stdout, stderr) => {
       if (!err) {
-        resolve({ stdout: String(stdout ?? "").trim(), code: 0 })
+        resolve({
+          stdout: String(stdout ?? "").trim(),
+          stderr: String(stderr ?? "").trim(),
+          code: 0,
+        })
         return
       }
       if (isNotFound(err)) {
-        resolve({ stdout: "", code: 127, notFound: true })
+        resolve({ stdout: "", stderr: "", code: 127, notFound: true })
         return
       }
       const exitCode = typeof err.code === "number" ? err.code : 1
-      resolve({ stdout: String(stdout ?? "").trim(), code: exitCode })
+      resolve({
+        stdout: String(stdout ?? "").trim(),
+        stderr: String(stderr ?? "").trim(),
+        code: exitCode,
+      })
     })
   })
+}
+
+/**
+ * Generates the PowerShell script string for moving a directory to the Windows Recycle Bin.
+ * Reads the target path safely from `$env:HTDR_TRASH_PATH` to prevent command injection.
+ */
+export function buildPowerShellTrashScript(): string {
+  return [
+    "Add-Type -AssemblyName Microsoft.VisualBasic;",
+    "[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($env:HTDR_TRASH_PATH, 'OnlyErrorDialogs', 'SendToRecycleBin')",
+  ].join(" ")
+}
+
+/**
+ * Moves a local directory to the user's native OS trash/Recycle Bin without 3rd-party dependencies.
+ * Supports Linux (`gio trash`, `kioclient`, `kioclient5`, `trash-put`),
+ * macOS (`/usr/bin/trash`, Finder via `osascript`), and Windows (PowerShell `Microsoft.VisualBasic`).
+ */
+export async function moveFolderToTrash(folderPath: string): Promise<TrashResult> {
+  try {
+    const s = await stat(folderPath)
+    if (!s.isDirectory()) return { ok: false, error: "Target is not a directory." }
+  } catch {
+    return { ok: false, error: "Folder not found." }
+  }
+
+  // In test environments, avoid spawning OS trash utilities against the real user trash
+  if (process.env.NODE_ENV === "test" || process.env.VITEST) {
+    await rm(folderPath, { recursive: true, force: true })
+    return { ok: true }
+  }
+
+  const osPlatform = platform()
+
+  if (osPlatform === "darwin") {
+    const trashRes = await runDialogCommand("/usr/bin/trash", [folderPath])
+    if (!trashRes.notFound) {
+      return trashRes.code === 0
+        ? { ok: true }
+        : { ok: false, error: trashRes.stderr || "Could not move folder to Trash." }
+    }
+    const finderRes = await runDialogCommand("osascript", [
+      "-e",
+      "on run argv",
+      "-e",
+      'tell application "Finder" to delete (POSIX file (item 1 of argv) as alias)',
+      "-e",
+      "end run",
+      "--",
+      folderPath,
+    ])
+    if (finderRes.notFound) {
+      return { ok: false, unsupported: true, error: "System trash is unavailable on this Mac." }
+    }
+    return finderRes.code === 0
+      ? { ok: true }
+      : { ok: false, error: finderRes.stderr || "Could not move folder to Trash." }
+  }
+
+  if (osPlatform === "win32") {
+    const psScript = buildPowerShellTrashScript()
+    const env = { ...process.env, HTDR_TRASH_PATH: folderPath }
+    const res = await runDialogCommand("powershell.exe", ["-NoProfile", "-Command", psScript], env)
+    if (res.notFound) {
+      return {
+        ok: false,
+        unsupported: true,
+        error: "System Recycle Bin is unavailable on this machine.",
+      }
+    }
+    return res.code === 0
+      ? { ok: true }
+      : { ok: false, error: res.stderr || "Could not move folder to Recycle Bin." }
+  }
+
+  // Linux / POSIX: Try gio trash, kioclient, kioclient5, then trash-put
+  const candidates: Array<[string, string[]]> = [
+    ["gio", ["trash", "--", folderPath]],
+    ["kioclient", ["move", folderPath, "trash:/"]],
+    ["kioclient5", ["move", folderPath, "trash:/"]],
+    ["trash-put", ["--", folderPath]],
+  ]
+  for (const [cmd, args] of candidates) {
+    const res = await runDialogCommand(cmd, args)
+    if (!res.notFound) {
+      return res.code === 0
+        ? { ok: true }
+        : { ok: false, error: res.stderr || `Could not move folder to trash via ${cmd}.` }
+    }
+  }
+
+  return {
+    ok: false,
+    unsupported: true,
+    error: "No system trash utility found (gio, kioclient, or trash-put).",
+  }
 }
 
 /**

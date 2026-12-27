@@ -9,6 +9,7 @@ const snapshot: LibrarySnapshot = {
   items: [
     {
       id: "alpha",
+      path: "/tmp/htdr/documents/alpha",
       title: "Alpha paper",
       authors: ["Ada"],
       sourceUrl: "https://example.org/alpha",
@@ -19,6 +20,7 @@ const snapshot: LibrarySnapshot = {
     },
     {
       id: "beta",
+      path: "/tmp/htdr/documents/beta",
       title: "Beta <script>",
       capturedAt: "2026-01-01T00:00:00Z",
       annotationCount: 0,
@@ -102,13 +104,15 @@ test("searches notes instantly, sorts papers, escapes titles, and focuses search
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 
-test("paper actions offer BookOpenText Read and Reveal, with host link in metadata", async () => {
+test("paper actions offer icon-only Read and Reveal, plus 3-dot menu with Copy path and Delete", async () => {
   const fetch = vi.fn(async () => new Response(JSON.stringify(snapshot)))
   vi.stubGlobal("fetch", fetch)
   await mount()
   const [betaItem, alphaItem] = Array.from(root.querySelectorAll("li"))
   const readLink = alphaItem.querySelector<HTMLAnchorElement>('.actions a[href="/read/alpha/"]')!
-  expect(readLink.textContent?.trim()).toBe("Read")
+  expect(readLink.textContent?.trim()).toBe("")
+  expect(readLink.getAttribute("aria-label")).toBe("Read Alpha paper")
+  expect(readLink.getAttribute("title")).toBe("Read")
   expect(readLink.innerHTML).toContain("M16 12h2")
   expect(alphaItem.querySelector(".actions")?.textContent).not.toContain("Open original")
 
@@ -160,13 +164,94 @@ test("paper actions offer BookOpenText Read and Reveal, with host link in metada
   render(h(LibraryApp, {}), root)
   await vi.waitFor(() => expect(root.querySelectorAll("li")).toHaveLength(2))
 
-  expect(root.querySelector('[aria-label="Move Alpha paper to trash"]')).toBeNull()
   const revealBtn = root.querySelector<HTMLButtonElement>('[aria-label="Reveal Alpha paper"]')!
   expect(revealBtn).not.toBeNull()
+  expect(revealBtn.textContent?.trim()).toBe("")
+  expect(revealBtn.getAttribute("title")).toBe("Reveal in folder")
   revealBtn.click()
   await vi.waitFor(() =>
     expect(fetch).toHaveBeenCalledWith("/api/library/alpha/open", { method: "POST" }),
   )
+})
+
+test("3-dot menu copies paper path and confirms before moving paper to trash", async () => {
+  const writeText = vi.fn(async () => {})
+  Object.defineProperty(navigator, "clipboard", {
+    value: { writeText },
+    configurable: true,
+  })
+  const afterDeleteSnapshot: LibrarySnapshot = {
+    items: [snapshot.items[1]],
+    stats: { totalPapers: 1, annotatedPapers: 0, totalAnnotations: 0 },
+    warnings: [],
+  }
+  const fetch = vi.fn(async (url: string, options?: RequestInit) => {
+    if (url === "/api/library/alpha" && options?.method === "DELETE") {
+      return new Response(JSON.stringify({ ok: true, id: "alpha", snapshot: afterDeleteSnapshot }))
+    }
+    return new Response(JSON.stringify(snapshot))
+  })
+  vi.stubGlobal("fetch", fetch)
+  await mount()
+
+  const moreBtn = root.querySelector<HTMLButtonElement>(
+    '[aria-label="More actions for Alpha paper"]',
+  )!
+  expect(moreBtn.getAttribute("aria-expanded")).toBe("false")
+  moreBtn.click()
+  await vi.waitFor(() => expect(root.querySelector('[role="menu"]')).not.toBeNull())
+  expect(moreBtn.getAttribute("aria-expanded")).toBe("true")
+
+  const menuItems = Array.from(root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+  expect(menuItems.map((b) => b.textContent?.trim())).toEqual(["Copy path", "Delete"])
+
+  // Copy path
+  menuItems[0].click()
+  await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("/tmp/htdr/documents/alpha"))
+  expect(root.querySelector('[role="menu"]')).toBeNull()
+  await vi.waitFor(() =>
+    expect(root.querySelector(".status")?.textContent).toContain("Copied path for “Alpha paper”."),
+  )
+
+  // Open menu and trigger Delete -> opens confirmation dialog
+  moreBtn.click()
+  await vi.waitFor(() => expect(root.querySelector('[role="menu"]')).not.toBeNull())
+  const deleteMenuItem = Array.from(
+    root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+  ).find((b) => b.textContent?.trim() === "Delete")!
+  deleteMenuItem.click()
+
+  await vi.waitFor(() => expect(root.querySelector('[role="dialog"]')).not.toBeNull())
+  const dialog = root.querySelector('[role="dialog"]')!
+  expect(dialog.textContent).toContain("Move paper to trash?")
+  expect(dialog.textContent).toContain("Alpha paper")
+
+  // Cancel closes dialog without deleting
+  const cancelBtn = Array.from(dialog.querySelectorAll<HTMLButtonElement>("button")).find(
+    (b) => b.textContent?.trim() === "Cancel",
+  )!
+  cancelBtn.click()
+  await vi.waitFor(() => expect(root.querySelector('[role="dialog"]')).toBeNull())
+  expect(fetch).not.toHaveBeenCalledWith("/api/library/alpha", { method: "DELETE" })
+
+  // Reopen and confirm delete
+  moreBtn.click()
+  await vi.waitFor(() => expect(root.querySelector('[role="menu"]')).not.toBeNull())
+  Array.from(root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+    .find((b) => b.textContent?.trim() === "Delete")!
+    .click()
+  await vi.waitFor(() => expect(root.querySelector('[role="dialog"]')).not.toBeNull())
+  const confirmBtn = Array.from(
+    root.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
+  ).find((b) => b.textContent?.trim() === "Move to trash")!
+  confirmBtn.click()
+
+  await vi.waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith("/api/library/alpha", { method: "DELETE" }),
+  )
+  await vi.waitFor(() => expect(root.querySelectorAll("li")).toHaveLength(1))
+  expect(root.querySelector('[role="dialog"]')).toBeNull()
+  expect(root.querySelector(".status")?.textContent).toContain("Moved “Alpha paper” to trash.")
 })
 
 test("formats relative dates up to 7 days and shows annotated date only when sorted by recently annotated", async () => {
