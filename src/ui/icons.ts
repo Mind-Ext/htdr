@@ -13,17 +13,44 @@ export const HTDR_FAVICON_COLORS: Record<HtdrPageFaviconVariant, string> = {
   init: "#74b816", // oc-lime-7
 }
 
+export const HTDR_STATUS_COLORS = {
+  connected: "#74b816", // oc-lime-7 (green)
+  disconnected: "#f59f00", // oc-yellow-7 (orange)
+  error: "#f03e3e", // oc-red-7 (red)
+} as const
+
 export const HTDR_PAGE_TITLES: Record<HtdrPageFaviconVariant, string> = {
   library: "htdr: library",
   settings: "htdr: settings",
   init: "htdr: init",
 }
 
+/** Single source of truth for the Crisp Paper `[h_]` monogram geometry (32x32 viewBox). */
+export const HTDR_LOGO_GEOMETRY = {
+  tile: {
+    x: 0.6,
+    y: 0.6,
+    width: 30.8,
+    height: 30.8,
+    rx: 6.5,
+    fill: "#f8f9fa",
+    stroke: "#ced4da",
+    strokeWidth: 1.2,
+  },
+  bar: { x: 4.8, y: 22.8, width: 22.4, height: 5.0, rx: 1.8 },
+  glyph: {
+    d: "M9.2 4.8V19.6M9.2 14.4C9.2 11.8 11.4 10.6 14.8 10.6C18.2 10.6 20.6 12.2 20.6 15.2V19.6",
+    stroke: "#212529",
+    strokeWidth: 4.0,
+  },
+} as const
+
 /**
  * Generates the raw SVG markup for the Crisp Paper `[h_]` monogram logo / favicon.
  */
 export function getHtdrLogoSvg(barColor: string = HTDR_FAVICON_COLORS.library): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none"><rect x="1.5" y="1.5" width="29" height="29" rx="6.5" fill="#f8f9fa" stroke="#ced4da" stroke-width="1.5"/><rect x="6.6" y="22.8" width="18.2" height="4.2" rx="1.6" fill="${barColor}"/><path d="M9.8 6.0V19.4M9.8 14.2C9.8 12.0 11.8 11.0 14.7 11.0C17.6 11.0 19.6 12.4 19.6 15.0V19.4" stroke="#212529" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+  const { tile, bar, glyph } = HTDR_LOGO_GEOMETRY
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none"><rect x="${tile.x}" y="${tile.y}" width="${tile.width}" height="${tile.height}" rx="${tile.rx}" fill="${tile.fill}" stroke="${tile.stroke}" stroke-width="${tile.strokeWidth}"/><rect x="${bar.x}" y="${bar.y}" width="${bar.width}" height="${bar.height}" rx="${bar.rx}" fill="${barColor}"/><path d="${glyph.d}" stroke="${glyph.stroke}" stroke-width="${glyph.strokeWidth}" stroke-linecap="round" stroke-linejoin="round"/></svg>`
 }
 
 /**

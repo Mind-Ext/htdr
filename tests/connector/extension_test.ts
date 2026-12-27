@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises"
+import { join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
 import { Window } from "happy-dom"
 import { cloneAndPrepareDom } from "../../src/connector/dom.ts"
@@ -32,9 +34,9 @@ import type {
 } from "../../src/connector/extension/webext.ts"
 import {
   buildManifest,
-  encodePng,
-  EXTENSION_ICON_COLORS,
-  renderMonogramRgba,
+  encodeZip,
+  EXTENSION_ICON_SIZES,
+  EXTENSION_ICON_VARIANTS,
 } from "../../scripts/build_extension.ts"
 
 function createMockPortPair(name: string, sender?: WebExtMessageSender) {
@@ -481,7 +483,9 @@ describe("MV3 extension background controller", () => {
     expect(mock.titleCalls.at(-1)?.title).toContain("permission")
 
     await controller.handleActionClick({ id: 12, url: "https://arxiv.org/html/2401.00001" })
-    expect(mock.permissionRequests).toEqual([{ origins: ["<all_urls>"] }])
+    expect(mock.permissionRequests).toEqual([
+      { origins: ["http://127.0.0.1/*", "http://localhost/*", "<all_urls>"] },
+    ])
     expect(mock.executedScripts).toEqual([{ target: { tabId: 12 }, files: ["capture.js"] }])
   })
 
@@ -531,9 +535,9 @@ describe("MV3 extension background controller", () => {
     await controller.handleActionClick({ id: 7, url: "https://arxiv.org/html/2401.00001" })
 
     expect(mock.executedScripts).toHaveLength(0)
-    expect(mock.badgeCalls.some((b) => b.tabId === 7 && b.text === "!")).toBe(true)
+    expect(mock.badgeCalls.every((b) => b.text === "")).toBe(true)
     expect(
-      mock.iconCalls.some((i) => i.tabId === 7 && i.path["16"] === "icons/disconnected-16.png"),
+      mock.iconCalls.some((i) => i.tabId === 7 && i.path["16"] === "/icons/disconnected-16.png"),
     ).toBe(true)
   })
 
@@ -610,7 +614,7 @@ describe("MV3 extension background controller", () => {
       daemonUp = false
       await controller.checkDaemonConnection()
       expect(
-        mock.iconCalls.some((c) => c.tabId === 9 && c.path["16"] === "icons/disconnected-16.png"),
+        mock.iconCalls.some((c) => c.tabId === 9 && c.path["16"] === "/icons/disconnected-16.png"),
       ).toBe(true)
     } finally {
       vi.useRealTimers()
@@ -707,6 +711,7 @@ describe("MV3 extension build script (manifests & tray-style icons)", () => {
     const firefox = buildManifest("firefox")
 
     expect(chrome.manifest_version).toBe(3)
+    expect(chrome.name).toBe("htdr connector")
     expect(chrome.background).toEqual({ service_worker: "background.js" })
     expect(chrome.browser_specific_settings).toBeUndefined()
     expect(chrome.host_permissions).toEqual([
@@ -719,6 +724,8 @@ describe("MV3 extension build script (manifests & tray-style icons)", () => {
     )
 
     expect(firefox.manifest_version).toBe(3)
+    expect(firefox.name).toBe("htdr connector")
+    expect((firefox.action as { default_area?: string }).default_area).toBe("navbar")
     expect(firefox.background).toEqual({ scripts: ["background.js"] })
     expect(firefox.browser_specific_settings).toEqual({
       gecko: {
@@ -728,30 +735,30 @@ describe("MV3 extension build script (manifests & tray-style icons)", () => {
     })
   })
 
-  it("renders crisp tray-style green, orange, and red underline icons and valid PNGs", () => {
-    const size = 64
-    const pixelAt = (buf: Uint8Array, x: number, y: number) => {
-      const idx = (y * size + x) * 4
-      return [buf[idx], buf[idx + 1], buf[idx + 2], buf[idx + 3]]
+  it("ships valid pre-rendered PNG icons at all required sizes", async () => {
+    const iconsDir = join(process.cwd(), "assets", "icons", "extension")
+    for (const variant of EXTENSION_ICON_VARIANTS) {
+      for (const size of EXTENSION_ICON_SIZES) {
+        const png = await readFile(join(iconsDir, `${variant}-${size}.png`))
+        // PNG signature + IHDR width/height
+        expect(Array.from(png.subarray(0, 8))).toEqual([137, 80, 78, 71, 13, 10, 26, 10])
+        expect(png.readUInt32BE(16)).toBe(size)
+        expect(png.readUInt32BE(20)).toBe(size)
+      }
     }
+  })
 
-    const connected = renderMonogramRgba(size, EXTENSION_ICON_COLORS.connected)
-    const disconnected = renderMonogramRgba(size, EXTENSION_ICON_COLORS.disconnected)
-    const error = renderMonogramRgba(size, EXTENSION_ICON_COLORS.error)
-
-    // Underline bar center: viewBox (15.7, 24.9) -> pixel (31, 50) at 64x64
-    expect(pixelAt(connected, 31, 50)).toEqual([0x74, 0xb8, 0x16, 255])
-    expect(pixelAt(disconnected, 31, 50)).toEqual([0xf5, 0x9f, 0x00, 255])
-    expect(pixelAt(error, 31, 50)).toEqual([0xf0, 0x3e, 0x3e, 255])
-
-    // Transparent corner outside rounded tile
-    expect(pixelAt(connected, 0, 0)[3]).toBe(0)
-
-    // Paper background & 'h' stem
-    expect(pixelAt(connected, 28, 12)).toEqual([0xf8, 0xf9, 0xfa, 255])
-    expect(pixelAt(connected, 20, 20)).toEqual([0x21, 0x25, 0x29, 255])
-
-    const png = encodePng(size, size, connected)
-    expect(Array.from(png.subarray(0, 8))).toEqual([137, 80, 78, 71, 13, 10, 26, 10])
+  it("encodes valid ZIP archives containing manifest and binary icon entries", async () => {
+    const icon = await readFile(
+      join(process.cwd(), "assets", "icons", "extension", "connected-16.png"),
+    )
+    const zip = encodeZip([
+      { name: "manifest.json", data: Buffer.from('{"manifest_version":3}\n', "utf8") },
+      { name: "icons/connected-16.png", data: icon },
+    ])
+    // Local file header magic PK\x03\x04 and End-of-Central-Directory magic PK\x05\x06
+    expect(zip.readUInt32LE(0)).toBe(0x04034b50)
+    expect(zip.readUInt32LE(zip.length - 22)).toBe(0x06054b50)
+    expect(zip.readUInt16LE(zip.length - 12)).toBe(2)
   })
 })

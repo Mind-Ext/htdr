@@ -629,7 +629,7 @@ export {
   SETTINGS_HEADING_ICON_SVG,
 } from "./icons.ts"
 
-import { HTDR_FAVICON_COLORS, type HtdrPageFaviconVariant } from "./icons.ts"
+import { HTDR_FAVICON_COLORS, HTDR_LOGO_GEOMETRY, type HtdrPageFaviconVariant } from "./icons.ts"
 
 export interface HtdrLogoIconProps {
   variant?: HtdrPageFaviconVariant
@@ -645,23 +645,31 @@ export function HtdrLogoIcon({
   class: cls,
 }: HtdrLogoIconProps) {
   const resolvedBarColor = barColor ?? HTDR_FAVICON_COLORS[variant]
+  const { tile, bar, glyph } = HTDR_LOGO_GEOMETRY
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true" class={cls}>
       <rect
-        x="1.5"
-        y="1.5"
-        width="29"
-        height="29"
-        rx="6.5"
-        fill="#f8f9fa"
-        stroke="#ced4da"
-        stroke-width="1.5"
+        x={tile.x}
+        y={tile.y}
+        width={tile.width}
+        height={tile.height}
+        rx={tile.rx}
+        fill={tile.fill}
+        stroke={tile.stroke}
+        stroke-width={tile.strokeWidth}
       />
-      <rect x="6.6" y="22.8" width="18.2" height="4.2" rx="1.6" fill={resolvedBarColor} />
+      <rect
+        x={bar.x}
+        y={bar.y}
+        width={bar.width}
+        height={bar.height}
+        rx={bar.rx}
+        fill={resolvedBarColor}
+      />
       <path
-        d="M9.8 6.0V19.4M9.8 14.2C9.8 12.0 11.8 11.0 14.7 11.0C17.6 11.0 19.6 12.4 19.6 15.0V19.4"
-        stroke="#212529"
-        stroke-width="3.6"
+        d={glyph.d}
+        stroke={glyph.stroke}
+        stroke-width={glyph.strokeWidth}
         stroke-linecap="round"
         stroke-linejoin="round"
       />
