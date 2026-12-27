@@ -36,20 +36,22 @@ linuxTest("a bad checksum leaves the previous installation untouched", async () 
 })
 
 linuxTest(
-  "manual installation replaces atomically, retains a backup, and releases its lock",
+  "manual installation replaces atomically, prunes old backups, and cleans up stage and lock",
   async () => {
     const f = await fixture()
+    const parent = resolve(f.target, "..")
+    await writeFile(join(parent, "htdr.AppImage.backup.old"), "stale backup")
     const bytes = await readFile(f.source)
     await run("sh", [script, "--source", f.source, "--sha256", hash(bytes), "--target", f.target], {
       env: f.env,
     })
     expect(await readFile(f.target)).toEqual(bytes)
-    const entries = await readdir(resolve(f.target, ".."))
-    const backup = entries.find((n) => n.startsWith("htdr.AppImage.backup."))!
-    expect(await readFile(join(resolve(f.target, ".."), backup), "utf8")).toBe(
-      "previous installation",
-    )
+    const entries = await readdir(parent)
+    const backups = entries.filter((n) => n.startsWith("htdr.AppImage.backup."))
+    expect(backups).toHaveLength(1)
+    expect(await readFile(join(parent, backups[0]), "utf8")).toBe("previous installation")
     expect(entries).not.toContain(".htdr-install-lock")
+    expect(entries.some((n) => n.startsWith(".htdr-stage."))).toBe(false)
   },
 )
 
@@ -66,8 +68,9 @@ linuxTest("a failed installed CLI smoke check restores the previous version", as
   expect(await readdir(resolve(f.target, ".."))).not.toContain(".htdr-install-lock")
 })
 
-linuxTest("the updater waits for its parent before replacing the installation", async () => {
+linuxTest("the updater signals readiness and waits for its parent before replacing", async () => {
   const f = await fixture()
+  const readyFile = join(f.dir, "ready")
   const parent = (await import("node:child_process")).spawn("sleep", ["1"])
   const started = Date.now()
   await run(
@@ -80,12 +83,15 @@ linuxTest("the updater waits for its parent before replacing the installation", 
       hash(await readFile(f.source)),
       "--target",
       f.target,
+      "--ready-file",
+      readyFile,
       "--wait-pid",
       String(parent.pid),
     ],
     { env: f.env },
   )
   expect(Date.now() - started).toBeGreaterThanOrEqual(900)
+  expect((await readFile(readyFile, "utf8")).trim()).toBe("ready")
 })
 
 linuxTest("macOS branch installs an app archive with the same helper", async () => {

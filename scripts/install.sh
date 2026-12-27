@@ -1,19 +1,18 @@
 #!/bin/sh
 # Manual: sh install.sh [--release v0.2.0] [--target /path/to/htdr.AppImage]
-# Updater: --source verified-package --sha256 digest --target existing-install --wait-pid PID --restart
+# Updater: --source verified-package --sha256 digest --target existing-install --wait-pid PID --restart [--ready-file PATH]
 # Trust model: HTTPS GitHub Releases + SHA-256, not an independent publisher signature.
 set -eu
-umask 077
 
 fail() { printf '%s\n' "htdr: $*" >&2; exit 1; }
-source_file= checksum= target= wait_pid= release= restart=0
+source_file= checksum= target= wait_pid= release= ready_file= restart=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --source|--sha256|--target|--wait-pid|--release)
+    --source|--sha256|--target|--wait-pid|--release|--ready-file)
       [ "$#" -ge 2 ] || fail "Missing value for $1"
       case "$1" in
         --source) source_file=$2;; --sha256) checksum=$2;; --target) target=$2;;
-        --wait-pid) wait_pid=$2;; --release) release=$2;;
+        --wait-pid) wait_pid=$2;; --release) release=$2;; --ready-file) ready_file=$2;;
       esac
       shift 2;;
     --restart) restart=1; shift;;
@@ -38,6 +37,32 @@ if [ "$platform" = macos ]; then
   [ "${target##*/}" = htdr.app ] || fail 'macOS target must be named htdr.app'
 fi
 
+download_dir= stage= lock= backup= installed=0 had_previous=0
+relaunch_target() {
+  if [ "$platform" = macos ]; then open "$target" || true
+  else env -u APPDIR -u APPIMAGE -u LD_LIBRARY_PATH -u LD_PRELOAD "$target" >"$parent/htdr-launch.log" 2>&1 & fi
+}
+finish() {
+  code=$?
+  trap - EXIT HUP INT TERM
+  if [ "$code" -ne 0 ]; then
+    if [ "$installed" -eq 1 ]; then
+      if [ -e "$target" ]; then mv "$target" "$target.failed.$(date +%s).$$"; fi
+      if [ "$had_previous" -eq 1 ]; then mv "$backup" "$target"; fi
+      printf '%s\n' 'htdr: Installation failed; previous installation restored.' >&2
+    fi
+    if [ "$restart" -eq 1 ] && [ -e "$target" ]; then
+      relaunch_target
+    fi
+  fi
+  if [ -n "$stage" ] && [ -d "$stage" ]; then rm -rf "$stage" || true; fi
+  if [ -n "$download_dir" ] && [ -d "$download_dir" ]; then rm -rf "$download_dir" || true; fi
+  if [ -n "$lock" ] && [ -d "$lock" ]; then rmdir "$lock" 2>/dev/null || true; fi
+  exit "$code"
+}
+trap finish EXIT
+trap 'exit 1' HUP INT TERM
+
 if [ -z "$source_file" ]; then
   [ -z "$checksum" ] || fail '--sha256 requires --source'
   command -v curl >/dev/null || fail 'curl is required'
@@ -50,6 +75,7 @@ if [ -z "$source_file" ]; then
   printf '%s\n' "$version" | LC_ALL=C grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || fail 'Expected a stable release tag'
   asset=htdr-$version-$triple$suffix
   download_dir=$(mktemp -d "${TMPDIR:-/tmp}/htdr-download.XXXXXXXX")
+  chmod 700 "$download_dir"
   source_file=$download_dir/$asset
   url=$base/releases/download/$release/$asset
   curl --proto '=https' --proto-redir '=https' -fsSL "$url" -o "$source_file"
@@ -67,27 +93,10 @@ mkdir -p "$parent"
 [ -w "$parent" ] || fail 'Installation is not writable; choose a per-user location'
 lock=$parent/.htdr-install-lock
 mkdir "$lock" 2>/dev/null || fail "Another installation is active (lock: $lock)"
-backup= installed=0 had_previous=0
-finish() {
-  code=$?
-  trap - EXIT HUP INT TERM
-  if [ "$code" -ne 0 ] && [ "$installed" -eq 1 ]; then
-    if [ -e "$target" ]; then mv "$target" "$target.failed.$(date +%s).$$"; fi
-    if [ "$had_previous" -eq 1 ]; then mv "$backup" "$target"; fi
-    printf '%s\n' 'htdr: Installation failed; previous installation restored.' >&2
-    if [ "$had_previous" -eq 1 ] && [ "$restart" -eq 1 ]; then
-      if [ "$platform" = macos ]; then open "$target" || true
-      else env -u APPDIR -u APPIMAGE -u LD_LIBRARY_PATH -u LD_PRELOAD "$target" >"$parent/htdr-launch.log" 2>&1 & fi
-    fi
-  fi
-  rmdir "$lock"
-  exit "$code"
-}
-trap finish EXIT
-trap 'exit 1' HUP INT TERM
 
 # Prepare beside the target so the final rename stays on the same filesystem.
 stage=$(mktemp -d "$parent/.htdr-stage.XXXXXXXX")
+chmod 700 "$stage"
 if [ "$platform" = macos ]; then
   tar -tzf "$source_file" >"$stage/entries"
   awk '/(^\/|(^|\/)\.\.($|\/))/ {exit 1} !/^htdr\.app(\/|$)/ {exit 1}' "$stage/entries" || fail 'Invalid app archive paths'
@@ -106,6 +115,14 @@ fi
 if [ -n "$wait_pid" ]; then
   case "$wait_pid" in *[!0-9]*|'') fail 'Invalid parent PID';; esac
   [ "$wait_pid" -gt 1 ] || fail 'Invalid parent PID'
+fi
+
+# Signal the tray that all preflight/staging checks succeeded so it can exit safely.
+if [ -n "$ready_file" ]; then
+  printf 'ready\n' >"$ready_file"
+fi
+
+if [ -n "$wait_pid" ]; then
   attempts=0
   while kill -0 "$wait_pid" 2>/dev/null; do
     attempts=$((attempts + 1))
@@ -114,7 +131,7 @@ if [ -n "$wait_pid" ]; then
   done
 fi
 # Neither mode terminates another tray instance or an independently launched CLI daemon.
-if command -v pgrep >/dev/null && pgrep -x htdr >/dev/null; then fail 'Quit htdr before installing'; fi
+if command -v pgrep >/dev/null && pgrep -u "$(id -u)" -x htdr >/dev/null; then fail 'Quit htdr before installing'; fi
 
 backup=$target.backup.$(date +%s).$$
 [ ! -e "$backup" ] || fail 'Backup path already exists'
@@ -128,9 +145,19 @@ else
   env -u APPDIR -u APPIMAGE -u LD_LIBRARY_PATH -u LD_PRELOAD "$target" --appimage-extract-and-run --version
 fi
 installed=0
+
+# Retain only the most recent backup and remove the staged download package.
+for old in "$target".backup.*; do
+  if [ -e "$old" ] && [ "$old" != "$backup" ]; then
+    rm -rf "$old" || true
+  fi
+done
+if [ -n "$wait_pid" ] && [ -f "$source_file" ]; then
+  rm -f "$source_file" || true
+fi
+
 printf '%s\n' "htdr installed at $target"
 if [ "$had_previous" -eq 1 ]; then printf '%s\n' "Previous version retained at $backup"; fi
 if [ "$restart" -eq 1 ]; then
-  if [ "$platform" = macos ]; then open "$target"
-  else env -u APPDIR -u APPIMAGE -u LD_LIBRARY_PATH -u LD_PRELOAD "$target" >"$parent/htdr-launch.log" 2>&1 & fi
+  relaunch_target
 fi

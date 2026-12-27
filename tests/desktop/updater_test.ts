@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
-import { mkdtemp, readFile } from "node:fs/promises"
+import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { afterEach, expect, test, vi } from "vitest"
 import {
   checkUpdate,
@@ -47,7 +47,7 @@ test("metadata must name our exact platform asset, GitHub URL, digest, and bound
   bad.assets[0].digest = `sha256:${digest}`
   bad.assets[0].size = 1024 ** 3
   expect(() => parseRelease(bad, "0.1.0")).toThrow("size")
-  expect(() => parseRelease({ ...release(), assets: [] }, "0.1.0")).toThrow("does not include")
+  expect(parseRelease({ ...release(), assets: [] }, "0.1.0")).toBeNull()
   expect(() => releaseAssetName("0.2.0", "linux", "arm64")).toThrow("not supported")
 })
 
@@ -64,13 +64,20 @@ test("GitHub no-release and rate-limit responses are handled without installing 
 
 test("streamed downloads reject tampering and never overwrite an existing staged file", async () => {
   const dir = await mkdtemp(join(tmpdir(), "htdr-download-test-"))
-  const path = join(dir, "package")
-  await writeVerifiedDownload(new Response(payload).body!, path, digest)
-  expect(await readFile(path)).toEqual(Buffer.from(payload))
-  await expect(writeVerifiedDownload(new Response(payload).body!, path, digest)).rejects.toThrow()
-  await expect(
-    writeVerifiedDownload(new Response("tampered").body!, join(dir, "bad"), digest),
-  ).rejects.toThrow("SHA-256")
+  try {
+    const path = join(dir, "package")
+    await writeVerifiedDownload(new Response(payload).body!, path, digest, payload.length)
+    expect(await readFile(path)).toEqual(Buffer.from(payload))
+    await expect(writeVerifiedDownload(new Response(payload).body!, path, digest)).rejects.toThrow()
+    await expect(
+      writeVerifiedDownload(new Response("tampered").body!, join(dir, "bad"), digest),
+    ).rejects.toThrow("SHA-256")
+    await expect(
+      writeVerifiedDownload(new Response(payload).body!, join(dir, "wrong-size"), digest, 999),
+    ).rejects.toThrow("size mismatch")
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })
 
 test("staging rechecks release identity and writes a verified payload plus a standalone helper", async () => {
@@ -83,7 +90,11 @@ test("staging rechecks release identity and writes a verified payload plus a sta
   vi.stubGlobal("fetch", fetch)
   await expect(stageUpdate("0.1.0", "0.3.0")).rejects.toThrow("release changed")
   const staged = await stageUpdate("0.1.0", "0.2.0", resolve("scripts"))
-  expect(await readFile(staged.source)).toEqual(Buffer.from(payload))
-  expect(await readFile(staged.helper, "utf8")).toContain("SHA-256")
-  expect(staged.sha256).toBe(digest)
+  try {
+    expect(await readFile(staged.source)).toEqual(Buffer.from(payload))
+    expect(await readFile(staged.helper, "utf8")).toContain("SHA-256")
+    expect(staged.sha256).toBe(digest)
+  } finally {
+    await rm(dirname(staged.source), { recursive: true, force: true })
+  }
 })

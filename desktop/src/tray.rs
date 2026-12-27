@@ -232,8 +232,10 @@ pub fn run_tray_app() -> Result<(), Box<dyn std::error::Error>> {
                     if !succeeded && was_running {
                         supervisor.start();
                     }
-                    let _ = worker_proxy
-                        .send_event(TrayUserEvent::StateUpdated(supervisor.state().clone()));
+                    if !succeeded {
+                        let _ = worker_proxy
+                            .send_event(TrayUserEvent::StateUpdated(supervisor.state().clone()));
+                    }
                     let _ = worker_proxy.send_event(TrayUserEvent::UpdateHandoff(result));
                     if succeeded {
                         break;
@@ -295,6 +297,7 @@ pub fn run_tray_app() -> Result<(), Box<dyn std::error::Error>> {
     });
     let mut available_release: Option<Release> = None;
     let mut update_busy = false;
+    let mut installing = false;
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -319,6 +322,7 @@ pub fn run_tray_app() -> Result<(), Box<dyn std::error::Error>> {
                     can_install
                         && available_release.is_some()
                         && !update_busy
+                        && !installing
                         && !matches!(
                             new_state,
                             DaemonState::RunningAttached { .. } | DaemonState::Starting { .. }
@@ -335,12 +339,18 @@ pub fn run_tray_app() -> Result<(), Box<dyn std::error::Error>> {
                 current_state = new_state;
             }
             Event::UserEvent(TrayUserEvent::UpdateChecking) => {
+                if installing {
+                    return;
+                }
                 update_busy = true;
                 check_update_item.set_enabled(false);
                 install_update_item.set_enabled(false);
                 update_status.set_text("Updates: checking…");
             }
             Event::UserEvent(TrayUserEvent::UpdateChecked(result)) => {
+                if installing {
+                    return;
+                }
                 update_busy = false;
                 check_update_item.set_enabled(true);
                 match result {
@@ -360,7 +370,6 @@ pub fn run_tray_app() -> Result<(), Box<dyn std::error::Error>> {
                             "Update check failed: {}",
                             error.chars().take(100).collect::<String>()
                         ));
-                        available_release = None;
                     }
                 }
                 install_update_item.set_enabled(
@@ -378,8 +387,17 @@ pub fn run_tray_app() -> Result<(), Box<dyn std::error::Error>> {
                     let _ = cmd_tx.send(SupervisorCommand::Install(update));
                 }
                 Err(error) => {
+                    installing = false;
                     update_busy = false;
                     check_update_item.set_enabled(true);
+                    install_update_item.set_enabled(
+                        can_install
+                            && available_release.is_some()
+                            && !matches!(
+                                current_state,
+                                DaemonState::RunningAttached { .. } | DaemonState::Starting { .. }
+                            ),
+                    );
                     update_status.set_text(format!(
                         "Update failed: {}",
                         error.chars().take(100).collect::<String>()
@@ -389,8 +407,17 @@ pub fn run_tray_app() -> Result<(), Box<dyn std::error::Error>> {
             Event::UserEvent(TrayUserEvent::UpdateHandoff(result)) => match result {
                 Ok(()) => *control_flow = ControlFlow::Exit,
                 Err(error) => {
+                    installing = false;
                     update_busy = false;
                     check_update_item.set_enabled(true);
+                    install_update_item.set_enabled(
+                        can_install
+                            && available_release.is_some()
+                            && !matches!(
+                                current_state,
+                                DaemonState::RunningAttached { .. } | DaemonState::Starting { .. }
+                            ),
+                    );
                     update_status.set_text(format!(
                         "Update failed: {}",
                         error.chars().take(100).collect::<String>()
@@ -441,13 +468,13 @@ pub fn run_tray_app() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     }
                 }
-                ID_CHECK_UPDATE if !update_busy => {
+                ID_CHECK_UPDATE if !update_busy && !installing => {
                     update_busy = true;
                     check_update_item.set_enabled(false);
                     install_update_item.set_enabled(false);
                     let _ = update_tx.send(UpdateCommand::Check);
                 }
-                ID_INSTALL_UPDATE if !update_busy => {
+                ID_INSTALL_UPDATE if !update_busy && !installing => {
                     if let Some(ref release) = available_release {
                         if can_install
                             && !matches!(
@@ -455,6 +482,7 @@ pub fn run_tray_app() -> Result<(), Box<dyn std::error::Error>> {
                                 DaemonState::RunningAttached { .. } | DaemonState::Starting { .. }
                             )
                         {
+                            installing = true;
                             update_busy = true;
                             check_update_item.set_enabled(false);
                             install_update_item.set_enabled(false);

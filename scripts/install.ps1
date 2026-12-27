@@ -6,10 +6,12 @@ param(
     [string]$Sha256,
     [string]$Target = "$env:LOCALAPPDATA\htdr",
     [string]$Release,
+    [string]$ReadyFile,
     [int]$WaitPid = 0,
     [switch]$Restart
 )
 $ErrorActionPreference = 'Stop'
+$downloadDir = $null
 try {
     if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64' -and $env:PROCESSOR_ARCHITEW6432 -ne 'AMD64') {
         throw 'Only Windows x86_64 is supported.'
@@ -23,6 +25,7 @@ try {
         throw 'Installation target must not be a link or junction.'
     }
     if (-not $Source) {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
         $base = 'https://github.com/Mind-Ext/htdr'
         if (-not $Release) {
             $latest = Invoke-RestMethod 'https://api.github.com/repos/Mind-Ext/htdr/releases/latest'
@@ -32,16 +35,21 @@ try {
         if ($Release -notmatch '^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') { throw 'Invalid release tag.' }
         $version = $Release -replace '^v', ''
         $asset = "htdr-$version-x86_64-pc-windows-msvc-setup.exe"
-        $directory = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())
-        New-Item -ItemType Directory -Path $directory | Out-Null
-        $Source = Join-Path $directory $asset
+        $downloadDir = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())
+        New-Item -ItemType Directory -Path $downloadDir | Out-Null
+        $Source = Join-Path $downloadDir $asset
+        $shaFile = Join-Path $downloadDir "$asset.sha256"
         $url = "$base/releases/download/$Release/$asset"
         Invoke-WebRequest -UseBasicParsing $url -OutFile $Source
-        $Sha256 = (Invoke-WebRequest -UseBasicParsing "$url.sha256").Content.Trim()
+        Invoke-WebRequest -UseBasicParsing "$url.sha256" -OutFile $shaFile
+        $Sha256 = (Get-Content -LiteralPath $shaFile -Raw).Trim()
     }
     if ($Sha256 -cnotmatch '^[a-f0-9]{64}$') { throw 'A SHA-256 digest is required.' }
     if ((Get-FileHash -LiteralPath $Source -Algorithm SHA256).Hash.ToLowerInvariant() -ne $Sha256) {
         throw 'SHA-256 verification failed; installation unchanged.'
+    }
+    if ($ReadyFile) {
+        Set-Content -LiteralPath $ReadyFile -Value 'ready' -Encoding Ascii
     }
     if ($WaitPid -gt 1) {
         $parent = Get-Process -Id $WaitPid -ErrorAction SilentlyContinue
@@ -67,6 +75,10 @@ try {
         $probe = Start-Process -FilePath $executable -ArgumentList '--version' -PassThru -Wait
         if ($probe.ExitCode -ne 0) { throw 'The installed CLI failed its startup check.' }
         $installStarted = $false
+        Get-Item -Path "$Target.backup.*" -ErrorAction SilentlyContinue | Where-Object { $_.FullName -ne $backup } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+        if ($WaitPid -gt 1 -and (Test-Path -LiteralPath $Source)) {
+            Remove-Item -LiteralPath $Source -Force -ErrorAction SilentlyContinue
+        }
         Write-Output "htdr installed at $Target"
         if ($backup) { Write-Output "Previous files retained at $backup" }
         if ($Restart) { Start-Process -FilePath $executable }
@@ -76,7 +88,6 @@ try {
                 Move-Item -LiteralPath $Target -Destination "$Target.failed.$([Guid]::NewGuid().ToString('N'))"
             }
             Move-Item -LiteralPath $backup -Destination $Target
-            if ($Restart) { Start-Process -FilePath (Join-Path $Target 'htdr.exe') }
         }
         throw
     } finally {
@@ -84,6 +95,14 @@ try {
         $mutex.Dispose()
     }
 } catch {
+    $existingExe = Join-Path $Target 'htdr.exe'
+    if ($Restart -and (Test-Path -LiteralPath $existingExe)) {
+        Start-Process -FilePath $existingExe -ErrorAction SilentlyContinue
+    }
     Write-Error $_
     exit 1
+} finally {
+    if ($downloadDir -and (Test-Path -LiteralPath $downloadDir)) {
+        Remove-Item -LiteralPath $downloadDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }

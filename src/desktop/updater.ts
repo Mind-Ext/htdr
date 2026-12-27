@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { createWriteStream } from "node:fs"
-import { access, chmod, copyFile, mkdtemp } from "node:fs/promises"
+import { access, chmod, copyFile, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { Readable, Transform, type TransformCallback } from "node:stream"
@@ -16,6 +16,7 @@ export interface UpdateRelease {
   url: string
   sha256: string
   asset: string
+  size: number
 }
 
 export function versionParts(version: string): number[] {
@@ -70,7 +71,8 @@ export function parseRelease(
   const asset: unknown = release.assets.find(
     (a: unknown) => a !== null && typeof a === "object" && "name" in a && a.name === assetName,
   )
-  if (!asset || typeof asset !== "object") throw new Error(`Release does not include ${assetName}`)
+  // Return null if this platform's asset has not been uploaded yet (release in progress).
+  if (!asset || typeof asset !== "object") return null
   const details = asset as Record<string, unknown>
   if (typeof details.digest !== "string" || !/^sha256:[a-f0-9]{64}$/.test(details.digest)) {
     throw new Error("Release asset is missing its GitHub SHA-256 digest")
@@ -85,6 +87,7 @@ export function parseRelease(
     asset: assetName,
     url: details.browser_download_url,
     sha256: details.digest.slice(7),
+    size: details.size,
   }
 }
 
@@ -103,6 +106,7 @@ export async function writeVerifiedDownload(
   body: ReadableStream<Uint8Array>,
   destination: string,
   expected: string,
+  expectedSize?: number,
 ): Promise<void> {
   if (!/^[a-f0-9]{64}$/.test(expected)) throw new Error("Invalid expected SHA-256")
   const hash = createHash("sha256")
@@ -133,6 +137,9 @@ export async function writeVerifiedDownload(
     verifier,
     createWriteStream(destination, { flags: "wx", mode: 0o600 }),
   )
+  if (expectedSize !== undefined && bytes !== expectedSize) {
+    throw new Error(`Update download size mismatch: expected ${expectedSize} bytes, got ${bytes}`)
+  }
   if (hash.digest("hex") !== expected) throw new Error("Update SHA-256 verification failed")
 }
 
@@ -146,19 +153,28 @@ export async function stageUpdate(
   if (!release || release.version !== expectedVersion) {
     throw new Error("The release changed; check for updates again")
   }
-  const response = await fetch(release.url, { signal: AbortSignal.timeout(300_000) })
+  // Scale download timeout with asset size (at least 5 min, tolerating ~64 KB/s on slow links).
+  const timeoutMs = Math.max(300_000, Math.ceil((release.size / 64_000) * 1000))
+  const response = await fetch(release.url, { signal: AbortSignal.timeout(timeoutMs) })
   if (!response.ok || !response.body || new URL(response.url).protocol !== "https:") {
     throw new Error(`Update download failed: HTTP ${response.status}`)
   }
   const directory = await mkdtemp(join(tmpdir(), "htdr-update-"))
-  await chmod(directory, 0o700)
-  const source = join(directory, release.asset)
-  await writeVerifiedDownload(response.body, source, release.sha256)
-  const name = process.platform === "win32" ? "install.ps1" : "install.sh"
-  const helper = join(directory, name)
-  await copyFile(join(helperDirectory, name), helper)
-  await access(helper)
-  return { source, helper, sha256: release.sha256, version: release.version }
+  try {
+    await chmod(directory, 0o700)
+    const source = join(directory, release.asset)
+    await writeVerifiedDownload(response.body, source, release.sha256, release.size)
+    // Intentionally copy the helper from the currently installed dist/ rather than executing
+    // an unreviewed script from the downloaded package.
+    const name = process.platform === "win32" ? "install.ps1" : "install.sh"
+    const helper = join(directory, name)
+    await copyFile(join(helperDirectory, name), helper)
+    await access(helper)
+    return { source, helper, sha256: release.sha256, version: release.version }
+  } catch (error) {
+    await rm(directory, { recursive: true, force: true }).catch(() => {})
+    throw error
+  }
 }
 
 if (import.meta.main) {

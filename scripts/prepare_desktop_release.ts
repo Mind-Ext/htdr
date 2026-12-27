@@ -24,7 +24,8 @@ if (version !== DAEMON_VERSION) {
   throw new Error(`package.json (${version}) and DAEMON_VERSION (${DAEMON_VERSION}) must match`)
 }
 const cargo = await readFile(join(root, "desktop/Cargo.toml"), "utf8")
-if (!cargo.includes(`version = "${version}"`)) throw new Error("JS and desktop versions must match")
+const cargoPkgVersion = /^\[package\][\s\S]*?^version\s*=\s*"([^"]+)"/m.exec(cargo)?.[1]
+if (cargoPkgVersion !== version) throw new Error("JS and desktop versions must match")
 const packager = await readFile(join(root, "desktop/Packager.toml"), "utf8")
 if (!packager.includes(`version = "${version}"`)) {
   throw new Error("JS and Packager.toml versions must match")
