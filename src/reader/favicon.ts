@@ -3,11 +3,11 @@
  *
  * Overlays a top-flush swallowtail bookmark ribbon (x=21, y=-2, w=9, h=15, notch=3.5)
  * with a 2px outer white border onto a 32x32 canvas over the publisher's original favicon:
- * - Unannotated (0 annotations): Open Color Blue 7 (#1c7ed6)
+ * - Unannotated (0 annotations): Open Color Grape 7 (#ae3ec9)
  * - Annotated (>=1 annotations): Open Color Lime 7 (#74b816)
  */
 
-export const FAVICON_RIBBON_UNANNOTATED = "#1c7ed6" // oc-blue-7
+export const FAVICON_RIBBON_UNANNOTATED = "#ae3ec9" // oc-grape-7
 export const FAVICON_RIBBON_ANNOTATED = "#74b816" // oc-lime-7
 export const FAVICON_SIZE = 32
 
