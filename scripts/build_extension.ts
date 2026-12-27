@@ -125,7 +125,7 @@ export function buildManifest(target: ExtensionTarget): Record<string, unknown> 
     version: EXTENSION_VERSION,
     description: "High-fidelity 1-click web paper archiver & deduplicator for htdr",
     icons: iconMap("connected"),
-    permissions: ["activeTab", "scripting", "alarms"],
+    permissions: ["activeTab", "scripting", "alarms", "contextMenus"],
     host_permissions: ["http://127.0.0.1/*", "http://localhost/*", "<all_urls>"],
     action: {
       default_title: "htdr daemon not running (click to retry)",

@@ -22,6 +22,9 @@ export type ExtensionIconState = "connected" | "disconnected" | "error"
 export const HEALTH_ALARM_NAME = "htdr-health-check"
 export const HEALTH_ALARM_PERIOD_MINUTES = 1
 
+export const MENU_ID_LIBRARY = "htdr-open-library"
+export const MENU_ID_SETTINGS = "htdr-open-settings"
+
 const LOCAL_DAEMON_ORIGIN = "http://127.0.0.1/*"
 
 export function getIconPaths(state: ExtensionIconState): Record<string, string> {
@@ -54,6 +57,7 @@ export interface BackgroundControllerOptions {
 export interface BackgroundController {
   checkDaemonConnection(): Promise<string | null>
   handleActionClick(tab: WebExtTab): Promise<void>
+  handleContextMenuClick(menuItemId: string | number, tab?: WebExtTab): Promise<void>
   getState(): { connected: boolean; daemonUrl: string | null; permissionMissing: boolean }
 }
 
@@ -318,9 +322,54 @@ export function createBackgroundController(
     }
   }
 
+  async function handleContextMenuClick(
+    menuItemId: string | number,
+    tab?: WebExtTab,
+  ): Promise<void> {
+    if (menuItemId !== MENU_ID_LIBRARY && menuItemId !== MENU_ID_SETTINGS) return
+    const daemonUrl = await checkDaemonConnection()
+    if (!daemonUrl) {
+      if (tab?.id !== undefined) {
+        await showTabError(
+          tab.id,
+          permissionMissing
+            ? "Site permission is required to connect to htdr"
+            : "htdr daemon is not running — start htdr and try again",
+          "disconnected",
+        )
+      }
+      return
+    }
+    const targetUrl = menuItemId === MENU_ID_SETTINGS ? `${daemonUrl}/settings` : `${daemonUrl}/`
+    try {
+      await api.tabs.create?.({ url: targetUrl })
+    } catch (error) {
+      console.warn("[htdr] Could not open htdr tab:", targetUrl, error)
+    }
+  }
+
+  function registerContextMenus(): void {
+    const menus = api.contextMenus
+    if (!menus) return
+    for (const item of [
+      { id: MENU_ID_LIBRARY, title: "Library" },
+      { id: MENU_ID_SETTINGS, title: "Settings" },
+    ]) {
+      try {
+        menus.create({ id: item.id, title: item.title, contexts: ["action"] })
+      } catch {
+        // Ignore duplicate ID if menu item was already registered.
+      }
+    }
+  }
+
   // Register listeners synchronously at top level (required for MV3 service workers)
   api.action.onClicked.addListener((tab) => {
     void handleActionClick(tab)
+  })
+
+  api.contextMenus?.onClicked.addListener((info, tab) => {
+    void handleContextMenuClick(info.menuItemId, tab)
   })
 
   api.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -386,6 +435,7 @@ export function createBackgroundController(
   }
 
   api.runtime.onInstalled?.addListener(() => {
+    registerContextMenus()
     ensureAlarm()
     void checkDaemonConnection()
   })
@@ -415,6 +465,7 @@ export function createBackgroundController(
   return {
     checkDaemonConnection,
     handleActionClick,
+    handleContextMenuClick,
     getState: () => ({ connected, daemonUrl: cachedDaemonUrl, permissionMissing }),
   }
 }

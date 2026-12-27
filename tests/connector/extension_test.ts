@@ -19,6 +19,8 @@ import {
   getIconPaths,
   HEALTH_ALARM_NAME,
   isCapturableUrl,
+  MENU_ID_LIBRARY,
+  MENU_ID_SETTINGS,
 } from "../../src/connector/extension/background.ts"
 import {
   isAlreadyArchivedReaderPage,
@@ -107,11 +109,14 @@ function createMockWebExtApi(options?: {
   const badgeColorCalls: Array<{ color: string; tabId?: number }> = []
   const executedScripts: Array<{ target: { tabId: number }; files: string[] }> = []
   const createdAlarms: Array<{ name: string; periodInMinutes: number }> = []
+  const createdTabs: Array<{ url: string }> = []
+  const createdMenus: Array<{ id: string; title: string; contexts: string[] }> = []
 
   let hasPermission = options?.hasPermission ?? true
   const requestPermissionResult = options?.requestPermissionResult ?? true
   const permissionRequests: Array<{ origins?: string[]; permissions?: string[] }> = []
 
+  let installedListener: (() => void) | undefined
   let clickListener: ((tab: WebExtTab) => void) | undefined
   let messageListener:
     | ((
@@ -129,7 +134,11 @@ function createMockWebExtApi(options?: {
   const api: WebExtApi = {
     runtime: {
       id: "test-ext-id",
-      onInstalled: { addListener: vi.fn() },
+      onInstalled: {
+        addListener(cb) {
+          installedListener = cb
+        },
+      },
       onStartup: { addListener: vi.fn() },
       onMessage: {
         addListener(cb) {
@@ -162,6 +171,15 @@ function createMockWebExtApi(options?: {
       async sendMessage<T>(tabId: number, msg: unknown): Promise<T> {
         return (await tabMessageHandler(tabId, msg)) as T
       },
+      create(props) {
+        createdTabs.push(props)
+      },
+    },
+    contextMenus: {
+      create(props) {
+        createdMenus.push(props)
+      },
+      onClicked: { addListener: vi.fn() },
     },
     scripting: {
       async executeScript(details) {
@@ -207,10 +225,13 @@ function createMockWebExtApi(options?: {
     badgeColorCalls,
     executedScripts,
     createdAlarms,
+    createdTabs,
+    createdMenus,
     permissionRequests,
     setHasPermission(val: boolean) {
       hasPermission = val
     },
+    getInstalledListener: () => installedListener,
     getClickListener: () => clickListener,
     getMessageListener: () => messageListener,
     getAlarmListener: () => alarmListener,
@@ -578,6 +599,47 @@ describe("MV3 extension background controller", () => {
     expect(mock.badgeCalls.at(-1)).toEqual({ tabId: 42, text: "" })
   })
 
+  it("registers Library and Settings action context menu items and opens daemon pages", async () => {
+    let daemonUp = true
+    const mockFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+      if (daemonUp && url === "http://127.0.0.1:23742/api/health") {
+        return new Response(JSON.stringify({ status: "ok", service: "htdr" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })
+      }
+      throw new Error("ECONNREFUSED")
+    })
+
+    const mock = createMockWebExtApi()
+    const controller = createBackgroundController({
+      api: mock.api,
+      fetchFn: mockFetch,
+      probeTimeoutMs: 50,
+    })
+
+    mock.getInstalledListener()?.()
+    expect(mock.createdMenus).toEqual([
+      { id: MENU_ID_LIBRARY, title: "Library", contexts: ["action"] },
+      { id: MENU_ID_SETTINGS, title: "Settings", contexts: ["action"] },
+    ])
+
+    await controller.handleContextMenuClick(MENU_ID_LIBRARY, { id: 5 })
+    await controller.handleContextMenuClick(MENU_ID_SETTINGS, { id: 5 })
+    expect(mock.createdTabs).toEqual([
+      { url: "http://127.0.0.1:23742/" },
+      { url: "http://127.0.0.1:23742/settings" },
+    ])
+
+    daemonUp = false
+    await controller.handleContextMenuClick(MENU_ID_LIBRARY, { id: 5 })
+    expect(mock.createdTabs).toHaveLength(2)
+    expect(
+      mock.iconCalls.some((i) => i.tabId === 5 && i.path["16"] === "/icons/disconnected-16.png"),
+    ).toBe(true)
+  })
+
   it("propagates later global status changes to tabs that previously had an error reset", async () => {
     vi.useFakeTimers()
     try {
@@ -712,6 +774,7 @@ describe("MV3 extension build script (manifests & tray-style icons)", () => {
 
     expect(chrome.manifest_version).toBe(3)
     expect(chrome.name).toBe("htdr connector")
+    expect(chrome.permissions).toContain("contextMenus")
     expect(chrome.background).toEqual({ service_worker: "background.js" })
     expect(chrome.browser_specific_settings).toBeUndefined()
     expect(chrome.host_permissions).toEqual([

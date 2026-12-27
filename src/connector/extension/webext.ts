@@ -55,7 +55,14 @@ export interface WebExtApi {
   }
   tabs: {
     sendMessage<T = unknown>(tabId: number, message: unknown): Promise<T>
+    create?(createProperties: { url: string }): Promise<WebExtTab> | void
     onActivated?: { addListener(cb: (activeInfo: { tabId: number }) => void): void }
+  }
+  contextMenus?: {
+    create(createProperties: { id: string; title: string; contexts: string[] }): void
+    onClicked: {
+      addListener(cb: (info: { menuItemId: string | number }, tab?: WebExtTab) => void): void
+    }
   }
   scripting: {
     executeScript(details: { target: { tabId: number }; files: string[] }): Promise<unknown>
