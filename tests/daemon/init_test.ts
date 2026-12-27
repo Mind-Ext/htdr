@@ -30,7 +30,7 @@ test("init - expandTilde expands ~ using HOME", () => {
   try {
     process.env.HOME = "/home/testuser"
     expect(expandTilde("~")).toStrictEqual("/home/testuser")
-    expect(expandTilde("~/my-papers")).toStrictEqual("/home/testuser/my-papers")
+    expect(expandTilde("~/my-papers")).toStrictEqual(join("/home/testuser", "my-papers"))
     expect(expandTilde("/abs/path")).toStrictEqual("/abs/path")
   } finally {
     if (originalHome !== undefined) {

@@ -1,3 +1,4 @@
+import { join } from "node:path"
 import { expect, test } from "vitest"
 import {
   DEFAULT_HOST,
@@ -24,12 +25,14 @@ test("config - default constants and path resolution", () => {
   expect(INDEX_HTML_FILE).toStrictEqual("index.html")
 
   const archiveDir = "/test/library"
-  expect(getSharedAssetsDir(archiveDir)).toStrictEqual("/test/library/shared_assets")
-  expect(getDocumentsDir(archiveDir)).toStrictEqual("/test/library/documents")
+  expect(getSharedAssetsDir(archiveDir)).toStrictEqual(join(archiveDir, "shared_assets"))
+  expect(getDocumentsDir(archiveDir)).toStrictEqual(join(archiveDir, "documents"))
   expect(getDocumentDir(archiveDir, "arxiv_1234")).toStrictEqual(
-    "/test/library/documents/arxiv_1234",
+    join(archiveDir, "documents", "arxiv_1234"),
   )
-  expect(getAssetsJsonPath(archiveDir)).toStrictEqual("/test/library/shared_assets/assets.json")
+  expect(getAssetsJsonPath(archiveDir)).toStrictEqual(
+    join(archiveDir, "shared_assets", "assets.json"),
+  )
 })
 
 test("config - MIME type mappings", () => {

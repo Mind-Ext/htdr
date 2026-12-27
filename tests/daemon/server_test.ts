@@ -41,8 +41,14 @@ test("server - dynamic HTML injection and file preservation on disk", async () =
       "<!DOCTYPE html><html><head><title>Test</title></head><body><h1>Document XYZ</h1></body></html>"
     await writeFile(join(documentDir, "index.html"), diskContent, "utf8")
 
-    // Also write a CSS file with query params in its disk filename
-    await writeFile(join(documentDir, "style.css?v=123.css"), "body { background: #fff; }", "utf8")
+    // Also write a CSS file with query params in its disk filename (POSIX-only; '?' is illegal on Windows)
+    if (process.platform !== "win32") {
+      await writeFile(
+        join(documentDir, "style.css?v=123.css"),
+        "body { background: #fff; }",
+        "utf8",
+      )
+    }
 
     await initializeLibrary(tmpDir, { seedSample: false, saveGlobalPointer: false })
     await saveSettings(tmpDir, {
@@ -78,11 +84,13 @@ test("server - dynamic HTML injection and file preservation on disk", async () =
     const fileOnDiskAfter = await readFile(join(documentDir, "index.html"), "utf8")
     expect(fileOnDiskAfter).toStrictEqual(diskContent)
 
-    // 4. Test query-string-suffixed asset resolution
-    const cssRes = await app.request("http://localhost/read/doc_xyz/style.css?v=123.css")
-    expect(cssRes.status).toStrictEqual(200)
-    expect(await cssRes.text()).toStrictEqual("body { background: #fff; }")
-    expect(cssRes.headers.get("content-type")).toStrictEqual("text/css; charset=utf-8")
+    // 4. Test query-string-suffixed asset resolution (POSIX-only)
+    if (process.platform !== "win32") {
+      const cssRes = await app.request("http://localhost/read/doc_xyz/style.css?v=123.css")
+      expect(cssRes.status).toStrictEqual(200)
+      expect(await cssRes.text()).toStrictEqual("body { background: #fff; }")
+      expect(cssRes.headers.get("content-type")).toStrictEqual("text/css; charset=utf-8")
+    }
 
     // 5. Test static reader client serving
     const clientRes = await app.request("http://localhost/static/htdr-reader.js")
