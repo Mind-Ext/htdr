@@ -1003,7 +1003,7 @@ export function computeRecogitoHighlightStyle(
       underlineStyle: "solid",
       underlineColor,
       underlineThickness: 2,
-      underlineOffset: 2,
+      underlineOffset: 1,
     }
   }
 
@@ -1014,7 +1014,7 @@ export function computeRecogitoHighlightStyle(
     underlineStyle: "solid",
     underlineColor,
     underlineThickness: 2,
-    underlineOffset: 2,
+    underlineOffset: 1,
   }
 }
 

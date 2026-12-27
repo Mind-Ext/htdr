@@ -331,3 +331,58 @@ test("note editor renders cancel and save buttons in card actions", async () => 
   expect(cancelBtn?.parentElement?.classList.contains("htdr-card-actions")).toBe(true)
   expect(saveBtn?.parentElement?.classList.contains("htdr-card-actions")).toBe(true)
 })
+
+test("clicking annotate immediately applies default annotation style and opens editor", async () => {
+  const settings = structuredClone(DEFAULT_SETTINGS)
+  settings.defaultHighlightStyle = "blue"
+  settings.defaultAnnotationStyle = "purple"
+  applyReaderSettings(settings)
+  isReadOnlyMode.value = false
+  activeSelection.value = {
+    annotationId: "candidate-3",
+    mode: "toolbar",
+    rect: { top: 50, left: 50, width: 200, height: 20, bottom: 70 },
+  }
+  const container = (root = document.createElement("div"))
+  document.body.append(container)
+  const callbacks = props()
+  render(h(AnnotatorPopup, callbacks), container)
+
+  await vi.waitFor(() => expect(container.querySelector("#htdr-btn-annotate")).not.toBeNull())
+  const annotateBtn = container.querySelector<HTMLButtonElement>("#htdr-btn-annotate")!
+  annotateBtn.click()
+
+  expect(callbacks.onConfirmHighlight).toHaveBeenCalledWith("candidate-3", "purple")
+  await vi.waitFor(() => expect(container.querySelector("#htdr-note-input")).not.toBeNull())
+
+  const textarea = container.querySelector<HTMLTextAreaElement>("#htdr-note-input")!
+  textarea.value = "Draft note"
+  textarea.dispatchEvent(new Event("input", { bubbles: true }))
+
+  const greenSwatch = container.querySelector<HTMLButtonElement>(
+    '.htdr-swatch[aria-label="Green"]',
+  )!
+  greenSwatch.click()
+
+  expect(callbacks.onConfirmHighlight).toHaveBeenCalledWith("candidate-3", "green")
+  expect(textarea.value).toBe("Draft note")
+})
+
+test("underline and fill-and-underline styles use 1px underlineOffset", () => {
+  const settings = structuredClone(DEFAULT_SETTINGS)
+  settings.styles.yellow.mode = "underline"
+  settings.styles.green.mode = "fill-and-underline"
+  applyReaderSettings(settings)
+
+  const underlineStyle = computeRecogitoHighlightStyle(
+    { bodies: [{ purpose: "highlighting", value: "yellow" }] },
+    highlightStyleConfig.value,
+  )
+  const combinedStyle = computeRecogitoHighlightStyle(
+    { bodies: [{ purpose: "highlighting", value: "green" }] },
+    highlightStyleConfig.value,
+  )
+
+  expect(underlineStyle.underlineOffset).toBe(1)
+  expect(combinedStyle.underlineOffset).toBe(1)
+})

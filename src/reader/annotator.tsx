@@ -90,7 +90,7 @@ export function AnnotatorPopup({
         textareaRef.current?.focus()
       }, 20)
     }
-  }, [sel?.annotationId, sel?.mode, currentAnno, defaultColor])
+  }, [sel?.annotationId, sel?.mode])
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
@@ -190,6 +190,8 @@ export function AnnotatorPopup({
       }
       onConfirmHighlight(sel.annotationId, c)
       activeSelection.value = null
+    } else if (sel.mode === "editor") {
+      onConfirmHighlight(sel.annotationId, c)
     } else if (sel.mode === "viewer") {
       const noteText = currentAnno ? extractNoteText(currentAnno) : ""
       onSaveNote(sel.annotationId, noteText, c)
@@ -241,6 +243,7 @@ export function AnnotatorPopup({
             aria-label="Annotate"
             onClick={() => {
               setSelectedColor(defaultAnnotationColor)
+              onConfirmHighlight(sel.annotationId, defaultAnnotationColor)
               activeSelection.value = {
                 ...sel,
                 mode: "editor",
@@ -300,7 +303,7 @@ export function AnnotatorPopup({
                   title={readerPalette.value[c].label}
                   aria-label={readerPalette.value[c].label}
                   aria-pressed={selectedColor === c}
-                  onClick={() => setSelectedColor(c)}
+                  onClick={() => handleColorPick(c)}
                 />
               ))}
             </div>
