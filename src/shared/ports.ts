@@ -49,7 +49,12 @@ export interface ProbeOptions {
   fetchFn?: typeof fetch
   gmXhr?: GMXmlHttpRequestFunction
   headers?: Record<string, string>
+  credentials?: RequestCredentials
 }
+
+export type ProbeServerResult =
+  | { ok: true; daemon: DiscoveredDaemon }
+  | { ok: false; unauthorized: boolean; status?: number; error?: string }
 
 /**
  * Checks whether a given port falls inside the well-known daemon scan range.
@@ -156,6 +161,7 @@ export async function probeDaemon(
     const res = await fetchFn(`${url}/api/health`, {
       method: "GET",
       mode: "cors",
+      ...(options?.credentials ? { credentials: options.credentials } : {}),
       ...(options?.headers ? { headers: options.headers } : {}),
       signal: AbortSignal.timeout(timeoutMs),
     })
@@ -164,6 +170,89 @@ export async function probeDaemon(
     return parseDaemonHealth(data, url, urlHost, port)
   } catch {
     return null
+  }
+}
+
+/**
+ * Probes an explicit server base URL (http:// or https://, with optional base path)
+ * at `<baseUrl>/api/health`, distinguishing auth failures (401/403) from offline servers.
+ */
+export async function probeServerUrl(
+  baseUrl: string,
+  options?: ProbeOptions,
+): Promise<ProbeServerResult> {
+  let parsed: URL
+  try {
+    parsed = new URL(baseUrl)
+  } catch {
+    return { ok: false, unauthorized: false, error: "Invalid server URL" }
+  }
+
+  const normalizedUrl = `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`
+  const port = parsed.port
+    ? Number.parseInt(parsed.port, 10)
+    : parsed.protocol === "https:"
+      ? 443
+      : 80
+  const timeoutMs = options?.timeoutMs ?? 2500
+
+  const fetchFn =
+    options?.fetchFn ??
+    (typeof globalThis !== "undefined" && "fetch" in globalThis
+      ? globalThis.fetch.bind(globalThis)
+      : undefined)
+
+  if (!fetchFn) {
+    return { ok: false, unauthorized: false, error: "Fetch API unavailable" }
+  }
+
+  try {
+    const res = await fetchFn(`${normalizedUrl}/api/health`, {
+      method: "GET",
+      mode: "cors",
+      ...(options?.credentials ? { credentials: options.credentials } : {}),
+      ...(options?.headers ? { headers: options.headers } : {}),
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+    if (res.status === 401 || res.status === 403) {
+      return {
+        ok: false,
+        unauthorized: true,
+        status: res.status,
+        error: `Authentication failed (HTTP ${res.status})`,
+      }
+    }
+    if (!res.ok) {
+      return {
+        ok: false,
+        unauthorized: false,
+        status: res.status,
+        error: `Server responded with HTTP ${res.status}`,
+      }
+    }
+    const contentType = res.headers.get("content-type")?.toLowerCase() ?? ""
+    if (res.redirected && !contentType.includes("application/json")) {
+      return {
+        ok: false,
+        unauthorized: true,
+        status: res.status,
+        error: "Server redirected to a login page — sign in first",
+      }
+    }
+    const data = (await res.json()) as unknown
+    const daemon = parseDaemonHealth(data, normalizedUrl, parsed.hostname, port)
+    if (!daemon) {
+      return {
+        ok: false,
+        unauthorized: false,
+        status: res.status,
+        error: "Server did not return a valid htdr health response",
+      }
+    }
+    return { ok: true, daemon }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    return { ok: false, unauthorized: false, error: message }
   }
 }
 

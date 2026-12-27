@@ -1,20 +1,36 @@
 /**
  * htdr WebExtension (MV3) Background Worker / Event Page
  *
- * Tracks local htdr daemon connectivity (green icon when connected, orange when disconnected),
- * triggers on-demand page capture when the toolbar icon is clicked, and proxies privileged
- * cross-origin / localhost HTTP requests for the injected capture script.
+ * Tracks htdr server connectivity (green icon when connected, orange when disconnected,
+ * red on auth/capture error), triggers on-demand page capture when the toolbar icon is clicked,
+ * and proxies privileged cross-origin / localhost HTTP requests for the injected capture script.
  */
 
-import { discoverActiveDaemon, probeDaemon } from "../../shared/ports.ts"
+import { discoverActiveDaemon, probeDaemon, probeServerUrl } from "../../shared/ports.ts"
 import { CONNECTOR_VERSION, CONNECTOR_VERSION_HEADER } from "../../shared/version.ts"
+import {
+  buildAuthHeaders,
+  DEFAULT_EXTENSION_CONFIG,
+  EXTENSION_CONFIG_STORAGE_KEY,
+  getRequiredOriginPattern,
+  loadExtensionConfig,
+  normalizeServerUrl,
+  sanitizeExtensionConfig,
+  type ExtensionConnectionConfig,
+} from "./config.ts"
 import {
   CHUNKED_HTTP_PORT_NAME,
   executeProxiedHttpRequest,
   handleChunkedHttpPort,
+  isLocalLoopbackUrl,
   type CaptureProgressMessage,
+  type ConfigUpdatedMessage,
+  type GetStatusMessage,
   type HttpProxyRequestMessage,
+  type ServerAuthContext,
   type StartCaptureResponse,
+  type TestConnectionMessage,
+  type TestConnectionResponse,
 } from "./protocol.ts"
 import { getWebExtApi, type WebExtApi, type WebExtMessageSender, type WebExtTab } from "./webext.ts"
 
@@ -25,8 +41,7 @@ export const HEALTH_ALARM_PERIOD_MINUTES = 1
 
 export const MENU_ID_LIBRARY = "htdr-open-library"
 export const MENU_ID_SETTINGS = "htdr-open-settings"
-
-const LOCAL_DAEMON_ORIGIN = "http://127.0.0.1/*"
+export const MENU_ID_CONNECTION = "htdr-connection-settings"
 
 export function getIconPaths(state: ExtensionIconState): Record<string, string> {
   return {
@@ -51,6 +66,7 @@ export interface BackgroundControllerOptions {
   api: WebExtApi
   fetchFn?: typeof fetch
   probeTimeoutMs?: number
+  remoteProbeTimeoutMs?: number
   statusResetDelayMs?: number
   focusCheckThrottleMs?: number
 }
@@ -59,7 +75,12 @@ export interface BackgroundController {
   checkDaemonConnection(): Promise<string | null>
   handleActionClick(tab: WebExtTab): Promise<void>
   handleContextMenuClick(menuItemId: string | number, tab?: WebExtTab): Promise<void>
-  getState(): { connected: boolean; daemonUrl: string | null; permissionMissing: boolean }
+  getState(): {
+    connected: boolean
+    daemonUrl: string | null
+    permissionMissing: boolean
+    authFailed: boolean
+  }
 }
 
 function isHttpProxyRequest(msg: unknown): msg is HttpProxyRequestMessage {
@@ -78,28 +99,102 @@ function isCaptureProgress(msg: unknown): msg is CaptureProgressMessage {
   )
 }
 
+function isTestConnectionMessage(msg: unknown): msg is TestConnectionMessage {
+  return (
+    typeof msg === "object" &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === "htdr:test-connection"
+  )
+}
+
+function isConfigUpdatedMessage(msg: unknown): msg is ConfigUpdatedMessage {
+  return (
+    typeof msg === "object" &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === "htdr:config-updated"
+  )
+}
+
+function isGetStatusMessage(msg: unknown): msg is GetStatusMessage {
+  return (
+    typeof msg === "object" &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === "htdr:get-status"
+  )
+}
+
+export function formatServerLabel(url: string): string {
+  try {
+    const parsed = new URL(url)
+    const path = parsed.pathname.replace(/\/+$/, "")
+    return `${parsed.host}${path}`
+  } catch {
+    return url
+  }
+}
+
 export function createBackgroundController(
   options: BackgroundControllerOptions,
 ): BackgroundController {
   const { api } = options
   const fetchFn = options.fetchFn ?? globalThis.fetch.bind(globalThis)
   const probeTimeoutMs = options.probeTimeoutMs ?? 300
+  const remoteProbeTimeoutMs = options.remoteProbeTimeoutMs ?? 2500
   const statusResetDelayMs = options.statusResetDelayMs ?? 4000
   const focusCheckThrottleMs = options.focusCheckThrottleMs ?? 5000
 
+  let config: ExtensionConnectionConfig = { ...DEFAULT_EXTENSION_CONFIG }
+  let configLoaded = false
+  let configGeneration = 0
   let cachedDaemonUrl: string | null = null
   let connected = false
   let permissionMissing = false
+  let authFailed = false
   let lastCheckAt = 0
   let inflightCheck: Promise<string | null> | null = null
+  let inflightGeneration = -1
   const savingTabs = new Set<number>()
   const tabResetTimers = new Map<number, ReturnType<typeof setTimeout>>()
   // Tracks tabs where a per-tab icon/title override was applied so future global status updates propagate to them.
   const overriddenTabs = new Set<number>()
 
+  async function ensureConfigLoaded(): Promise<ExtensionConnectionConfig> {
+    if (!configLoaded) {
+      config = await loadExtensionConfig(api)
+      configLoaded = true
+    }
+    return config
+  }
+
+  function getServerAuthContext(): ServerAuthContext {
+    return {
+      serverBaseUrl: cachedDaemonUrl ?? (config.serverUrl || undefined),
+      authToken: config.authToken || undefined,
+    }
+  }
+
+  function getGlobalIconState(): ExtensionIconState {
+    if (connected) return "connected"
+    if (authFailed) return "error"
+    return "disconnected"
+  }
+
   function getGlobalTitle(): string {
     if (permissionMissing) return "htdr needs site permission — click to grant"
-    return connected ? "Save to htdr" : "htdr daemon not running (click to retry)"
+    if (authFailed) return "htdr authentication failed — check Connection settings"
+    if (connected) return "Save to htdr"
+    return config.serverUrl
+      ? "htdr server unreachable (click to retry)"
+      : "htdr daemon not running (click to retry)"
+  }
+
+  function getConnectionMenuTitle(): string {
+    if (permissionMissing) return "Permission needed — Connection..."
+    if (connected && cachedDaemonUrl) {
+      return `Connected: ${formatServerLabel(cachedDaemonUrl)}`
+    }
+    if (authFailed) return "Auth failed — Connection..."
+    return "Disconnected — Connection..."
   }
 
   function isAuthorizedCaptureSender(sender: WebExtMessageSender | undefined): boolean {
@@ -109,12 +204,22 @@ export function createBackgroundController(
     return tabId !== undefined && savingTabs.has(tabId)
   }
 
-  async function hasLocalHostPermission(): Promise<boolean> {
+  function isExtensionPageSender(sender: WebExtMessageSender | undefined): boolean {
+    if (!sender) return false
+    if (api.runtime.id && sender.id && sender.id !== api.runtime.id) return false
+    if (api.runtime.getURL && typeof sender.url === "string") {
+      return sender.url.startsWith(api.runtime.getURL(""))
+    }
+    return sender.tab === undefined
+  }
+
+  async function hasServerHostPermission(serverUrl: string): Promise<boolean> {
     if (!api.permissions) return true
+    const origin = getRequiredOriginPattern(serverUrl)
     try {
-      return await api.permissions.contains({ origins: [LOCAL_DAEMON_ORIGIN] })
+      return await api.permissions.contains({ origins: [origin] })
     } catch {
-      return true
+      return false
     }
   }
 
@@ -122,17 +227,25 @@ export function createBackgroundController(
     isConnected: boolean,
     daemonUrl: string | null,
     isPermissionMissing = false,
+    isAuthFailed = false,
   ): Promise<void> {
     connected = isConnected
     cachedDaemonUrl = daemonUrl
     permissionMissing = isPermissionMissing
-    const state: ExtensionIconState = isConnected ? "connected" : "disconnected"
+    authFailed = isAuthFailed
+    const state = getGlobalIconState()
     const title = getGlobalTitle()
     try {
       await api.action.setIcon({ path: getIconPaths(state) })
       await api.action.setTitle({ title })
     } catch {
       // Ignore transient action update errors during browser startup/shutdown.
+    }
+
+    try {
+      await api.contextMenus?.update?.(MENU_ID_CONNECTION, { title: getConnectionMenuTitle() })
+    } catch {
+      // Ignore if context menu item is not yet registered.
     }
 
     for (const tabId of Array.from(overriddenTabs)) {
@@ -152,7 +265,7 @@ export function createBackgroundController(
       clearTimeout(existing)
       tabResetTimers.delete(tabId)
     }
-    const state: ExtensionIconState = connected ? "connected" : "disconnected"
+    const state = getGlobalIconState()
     const title = getGlobalTitle()
     try {
       if (resetIcon || overriddenTabs.has(tabId)) {
@@ -192,16 +305,43 @@ export function createBackgroundController(
   }
 
   async function checkDaemonConnection(): Promise<string | null> {
-    if (inflightCheck) return inflightCheck
+    if (inflightCheck && inflightGeneration === configGeneration) return inflightCheck
 
-    inflightCheck = (async () => {
+    const myGeneration = configGeneration
+    const runCheck = (async () => {
       try {
-        if (!(await hasLocalHostPermission())) {
-          await applyGlobalStatus(false, null, true)
+        const currentConfig = await ensureConfigLoaded()
+        if (myGeneration !== configGeneration) return null
+
+        if (!(await hasServerHostPermission(currentConfig.serverUrl))) {
+          if (myGeneration === configGeneration) {
+            await applyGlobalStatus(false, null, true, false)
+          }
           return null
         }
 
-        if (cachedDaemonUrl) {
+        const headers: Record<string, string> = {
+          [CONNECTOR_VERSION_HEADER]: CONNECTOR_VERSION,
+          ...buildAuthHeaders(currentConfig.authToken),
+        }
+
+        if (currentConfig.serverUrl) {
+          const result = await probeServerUrl(currentConfig.serverUrl, {
+            fetchFn,
+            timeoutMs: remoteProbeTimeoutMs,
+            headers,
+            credentials: isLocalLoopbackUrl(currentConfig.serverUrl) ? "omit" : "include",
+          })
+          if (myGeneration !== configGeneration) return null
+          if (result.ok) {
+            await applyGlobalStatus(true, result.daemon.url, false, false)
+            return result.daemon.url
+          }
+          await applyGlobalStatus(false, null, false, result.unauthorized)
+          return null
+        }
+
+        if (cachedDaemonUrl && isLocalLoopbackUrl(cachedDaemonUrl)) {
           try {
             const parsed = new URL(cachedDaemonUrl)
             const port = parsed.port
@@ -212,10 +352,11 @@ export function createBackgroundController(
             const probed = await probeDaemon(parsed.hostname, port, {
               fetchFn,
               timeoutMs: probeTimeoutMs,
-              headers: { [CONNECTOR_VERSION_HEADER]: CONNECTOR_VERSION },
+              headers,
             })
+            if (myGeneration !== configGeneration) return null
             if (probed) {
-              await applyGlobalStatus(true, probed.url, false)
+              await applyGlobalStatus(true, probed.url, false, false)
               return probed.url
             }
           } catch {
@@ -226,22 +367,81 @@ export function createBackgroundController(
         const discovered = await discoverActiveDaemon({
           fetchFn,
           timeoutMs: probeTimeoutMs,
-          headers: { [CONNECTOR_VERSION_HEADER]: CONNECTOR_VERSION },
+          headers,
         })
+        if (myGeneration !== configGeneration) return null
         if (discovered) {
-          await applyGlobalStatus(true, discovered.url, false)
+          await applyGlobalStatus(true, discovered.url, false, false)
           return discovered.url
         }
 
-        await applyGlobalStatus(false, null, false)
+        await applyGlobalStatus(false, null, false, false)
         return null
       } finally {
-        lastCheckAt = Date.now()
-        inflightCheck = null
+        if (inflightGeneration === myGeneration) {
+          lastCheckAt = Date.now()
+          inflightCheck = null
+          inflightGeneration = -1
+        }
       }
     })()
 
-    return inflightCheck
+    inflightCheck = runCheck
+    inflightGeneration = myGeneration
+    return runCheck
+  }
+
+  async function testConnection(
+    rawServerUrl: string,
+    rawAuthToken: string,
+  ): Promise<TestConnectionResponse> {
+    const normalized = normalizeServerUrl(rawServerUrl)
+    if (!normalized.ok) {
+      return { ok: false, error: normalized.error }
+    }
+
+    const headers: Record<string, string> = {
+      [CONNECTOR_VERSION_HEADER]: CONNECTOR_VERSION,
+      ...buildAuthHeaders(rawAuthToken),
+    }
+
+    if (normalized.url) {
+      const result = await probeServerUrl(normalized.url, {
+        fetchFn,
+        timeoutMs: remoteProbeTimeoutMs,
+        headers,
+        credentials: isLocalLoopbackUrl(normalized.url) ? "omit" : "include",
+      })
+      if (result.ok) {
+        return {
+          ok: true,
+          daemonUrl: result.daemon.url,
+          version: result.daemon.version,
+        }
+      }
+      return {
+        ok: false,
+        unauthorized: result.unauthorized,
+        error: result.error ?? "Could not connect to htdr server",
+      }
+    }
+
+    const discovered = await discoverActiveDaemon({
+      fetchFn,
+      timeoutMs: probeTimeoutMs,
+      headers,
+    })
+    if (discovered) {
+      return {
+        ok: true,
+        daemonUrl: discovered.url,
+        version: discovered.version,
+      }
+    }
+    return {
+      ok: false,
+      error: "No local htdr daemon found on 127.0.0.1",
+    }
   }
 
   async function handleActionClick(tab: WebExtTab): Promise<void> {
@@ -251,17 +451,23 @@ export function createBackgroundController(
 
     // Call permissions.request synchronously (before any await) to preserve Firefox's user-gesture requirement.
     if (api.permissions && permissionMissing) {
+      const origins = Array.from(
+        new Set([
+          getRequiredOriginPattern(config.serverUrl),
+          "http://127.0.0.1/*",
+          "http://localhost/*",
+          "<all_urls>",
+        ]),
+      )
       let granted = false
       try {
-        granted = await api.permissions.request({
-          origins: ["http://127.0.0.1/*", "http://localhost/*", "<all_urls>"],
-        })
+        granted = await api.permissions.request({ origins })
       } catch (error) {
         console.warn("[htdr] Could not request host permissions", error)
         granted = false
       }
       if (!granted) {
-        await applyGlobalStatus(false, null, true)
+        await applyGlobalStatus(false, null, true, false)
         await showTabError(tabId, "Site permission is required to connect to htdr", "disconnected")
         return
       }
@@ -269,11 +475,7 @@ export function createBackgroundController(
     }
 
     if (!isCapturableUrl(tab.url)) {
-      await showTabError(
-        tabId,
-        "Cannot save this page to htdr",
-        connected ? "connected" : "disconnected",
-      )
+      await showTabError(tabId, "Cannot save this page to htdr", getGlobalIconState())
       return
     }
 
@@ -283,8 +485,12 @@ export function createBackgroundController(
         tabId,
         permissionMissing
           ? "Site permission is required to connect to htdr"
-          : "htdr daemon is not running — start htdr and click again",
-        "disconnected",
+          : authFailed
+            ? "Authentication failed — check htdr Connection settings"
+            : config.serverUrl
+              ? "htdr server is unreachable — check Connection settings"
+              : "htdr daemon is not running — start htdr and click again",
+        authFailed ? "error" : "disconnected",
       )
       return
     }
@@ -329,6 +535,14 @@ export function createBackgroundController(
     menuItemId: string | number,
     tab?: WebExtTab,
   ): Promise<void> {
+    if (menuItemId === MENU_ID_CONNECTION) {
+      try {
+        await api.runtime.openOptionsPage?.()
+      } catch (error) {
+        console.warn("[htdr] Could not open extension options page", error)
+      }
+      return
+    }
     if (menuItemId !== MENU_ID_LIBRARY && menuItemId !== MENU_ID_SETTINGS) return
     const daemonUrl = await checkDaemonConnection()
     if (!daemonUrl) {
@@ -337,8 +551,12 @@ export function createBackgroundController(
           tab.id,
           permissionMissing
             ? "Site permission is required to connect to htdr"
-            : "htdr daemon is not running — start htdr and try again",
-          "disconnected",
+            : authFailed
+              ? "Authentication failed — check htdr Connection settings"
+              : config.serverUrl
+                ? "htdr server is unreachable — check Connection settings"
+                : "htdr daemon is not running — start htdr and try again",
+          authFailed ? "error" : "disconnected",
         )
       }
       return
@@ -357,6 +575,7 @@ export function createBackgroundController(
     for (const item of [
       { id: MENU_ID_LIBRARY, title: "Library" },
       { id: MENU_ID_SETTINGS, title: "Settings" },
+      { id: MENU_ID_CONNECTION, title: getConnectionMenuTitle() },
     ]) {
       try {
         menus.create({ id: item.id, title: item.title, contexts: ["action"] })
@@ -375,13 +594,24 @@ export function createBackgroundController(
     void handleContextMenuClick(info.menuItemId, tab)
   })
 
+  api.storage?.onChanged?.addListener((changes, areaName) => {
+    if (areaName !== "local") return
+    const change = changes[EXTENSION_CONFIG_STORAGE_KEY]
+    if (!change) return
+    config = sanitizeExtensionConfig(change.newValue)
+    configLoaded = true
+    configGeneration++
+    cachedDaemonUrl = null
+    void checkDaemonConnection()
+  })
+
   api.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (isHttpProxyRequest(message)) {
       if (!isAuthorizedCaptureSender(sender)) {
         sendResponse({ ok: false, error: "Unauthorized HTTP proxy request" })
         return false
       }
-      void executeProxiedHttpRequest(message, fetchFn).then((resp) => {
+      void executeProxiedHttpRequest(message, fetchFn, getServerAuthContext()).then((resp) => {
         if (!resp.ok) {
           console.warn(
             "[htdr] Proxied HTTP request failed:",
@@ -403,6 +633,54 @@ export function createBackgroundController(
       return false
     }
 
+    if (isTestConnectionMessage(message)) {
+      if (!isExtensionPageSender(sender)) {
+        sendResponse({ ok: false, error: "Unauthorized connection test request" })
+        return false
+      }
+      void testConnection(message.serverUrl, message.authToken).then((resp) => {
+        sendResponse(resp)
+      })
+      return true
+    }
+
+    if (isConfigUpdatedMessage(message)) {
+      if (!isExtensionPageSender(sender)) {
+        sendResponse({ ok: false, error: "Unauthorized config update request" })
+        return false
+      }
+      void (async () => {
+        const latest = await loadExtensionConfig(api)
+        const changed =
+          !configLoaded ||
+          latest.serverUrl !== config.serverUrl ||
+          latest.authToken !== config.authToken
+        if (changed) {
+          config = latest
+          configLoaded = true
+          configGeneration++
+          cachedDaemonUrl = null
+        }
+        const daemonUrl = await checkDaemonConnection()
+        sendResponse({ ok: true, connected: Boolean(daemonUrl), daemonUrl, authFailed })
+      })()
+      return true
+    }
+
+    if (isGetStatusMessage(message)) {
+      if (!isExtensionPageSender(sender)) {
+        sendResponse({ ok: false, error: "Unauthorized status request" })
+        return false
+      }
+      void (async () => {
+        if (!connected && !cachedDaemonUrl) {
+          await checkDaemonConnection()
+        }
+        sendResponse({ connected, daemonUrl: cachedDaemonUrl, authFailed })
+      })()
+      return true
+    }
+
     return false
   })
 
@@ -417,7 +695,7 @@ export function createBackgroundController(
       }
       return
     }
-    handleChunkedHttpPort(port, fetchFn)
+    handleChunkedHttpPort(port, fetchFn, getServerAuthContext())
   })
 
   const ensureAlarm = () => {
@@ -469,7 +747,7 @@ export function createBackgroundController(
     checkDaemonConnection,
     handleActionClick,
     handleContextMenuClick,
-    getState: () => ({ connected, daemonUrl: cachedDaemonUrl, permissionMissing }),
+    getState: () => ({ connected, daemonUrl: cachedDaemonUrl, permissionMissing, authFailed }),
   }
 }
 

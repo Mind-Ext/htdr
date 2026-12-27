@@ -19,9 +19,20 @@ import {
   getIconPaths,
   HEALTH_ALARM_NAME,
   isCapturableUrl,
+  MENU_ID_CONNECTION,
   MENU_ID_LIBRARY,
   MENU_ID_SETTINGS,
 } from "../../src/connector/extension/background.ts"
+import {
+  EXTENSION_CONFIG_STORAGE_KEY,
+  getRequiredOriginPattern,
+  isRequestToServer,
+  loadExtensionConfig,
+  normalizeServerUrl,
+  saveExtensionConfig,
+} from "../../src/connector/extension/config.ts"
+import { initOptionsPage } from "../../src/connector/extension/options.ts"
+import { probeServerUrl } from "../../src/shared/ports.ts"
 import {
   isAlreadyArchivedReaderPage,
   registerCaptureListener,
@@ -102,6 +113,7 @@ function createMockWebExtApi(options?: {
   hasPermission?: boolean
   requestPermissionResult?: boolean
   existingAlarm?: WebExtAlarm
+  initialStorage?: Record<string, unknown>
 }) {
   const iconCalls: Array<{ path: Record<string, string>; tabId?: number }> = []
   const titleCalls: Array<{ title: string; tabId?: number }> = []
@@ -111,6 +123,12 @@ function createMockWebExtApi(options?: {
   const createdAlarms: Array<{ name: string; periodInMinutes: number }> = []
   const createdTabs: Array<{ url: string }> = []
   const createdMenus: Array<{ id: string; title: string; contexts: string[] }> = []
+  const updatedMenus: Array<{ id: string | number; title?: string; enabled?: boolean }> = []
+  let openOptionsCalls = 0
+  const storageData: Record<string, unknown> = { ...(options?.initialStorage ?? {}) }
+  const storageListeners: Array<
+    (changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, areaName: string) => void
+  > = []
 
   let hasPermission = options?.hasPermission ?? true
   const requestPermissionResult = options?.requestPermissionResult ?? true
@@ -134,6 +152,12 @@ function createMockWebExtApi(options?: {
   const api: WebExtApi = {
     runtime: {
       id: "test-ext-id",
+      getURL(path: string) {
+        return `chrome-extension://test-ext-id/${path.replace(/^\/+/, "")}`
+      },
+      openOptionsPage() {
+        openOptionsCalls++
+      },
       onInstalled: {
         addListener(cb) {
           installedListener = cb
@@ -147,6 +171,41 @@ function createMockWebExtApi(options?: {
       },
       sendMessage: vi.fn(async () => ({}) as never),
       onConnect: { addListener: vi.fn() },
+    },
+    storage: {
+      local: {
+        async get(keys) {
+          if (keys === undefined || keys === null) return { ...storageData }
+          if (typeof keys === "string") {
+            return keys in storageData ? { [keys]: storageData[keys] } : {}
+          }
+          if (Array.isArray(keys)) {
+            const out: Record<string, unknown> = {}
+            for (const k of keys) {
+              if (k in storageData) out[k] = storageData[k]
+            }
+            return out
+          }
+          const out: Record<string, unknown> = { ...keys }
+          for (const k of Object.keys(keys)) {
+            if (k in storageData) out[k] = storageData[k]
+          }
+          return out
+        },
+        async set(items) {
+          const changes: Record<string, { oldValue?: unknown; newValue?: unknown }> = {}
+          for (const [k, v] of Object.entries(items)) {
+            changes[k] = { oldValue: storageData[k], newValue: v }
+            storageData[k] = v
+          }
+          for (const cb of storageListeners) cb(changes, "local")
+        },
+      },
+      onChanged: {
+        addListener(cb) {
+          storageListeners.push(cb)
+        },
+      },
     },
     action: {
       onClicked: {
@@ -178,6 +237,9 @@ function createMockWebExtApi(options?: {
     contextMenus: {
       create(props) {
         createdMenus.push(props)
+      },
+      update(id, props) {
+        updatedMenus.push({ id, ...props })
       },
       onClicked: { addListener: vi.fn() },
     },
@@ -227,7 +289,10 @@ function createMockWebExtApi(options?: {
     createdAlarms,
     createdTabs,
     createdMenus,
+    updatedMenus,
     permissionRequests,
+    storageData,
+    getOpenOptionsCalls: () => openOptionsCalls,
     setHasPermission(val: boolean) {
       hasPermission = val
     },
@@ -466,6 +531,7 @@ describe("MV3 extension background controller", () => {
       connected: false,
       daemonUrl: null,
       permissionMissing: false,
+      authFailed: false,
     })
     expect(mock.iconCalls.at(-1)?.path).toEqual(getIconPaths("disconnected"))
 
@@ -476,6 +542,7 @@ describe("MV3 extension background controller", () => {
       connected: true,
       daemonUrl: "http://127.0.0.1:23742",
       permissionMissing: false,
+      authFailed: false,
     })
     expect(mock.iconCalls.at(-1)?.path).toEqual(getIconPaths("connected"))
   })
@@ -623,9 +690,17 @@ describe("MV3 extension background controller", () => {
     expect(mock.createdMenus).toEqual([
       { id: MENU_ID_LIBRARY, title: "Library", contexts: ["action"] },
       { id: MENU_ID_SETTINGS, title: "Settings", contexts: ["action"] },
+      { id: MENU_ID_CONNECTION, title: "Disconnected — Connection...", contexts: ["action"] },
     ])
 
+    await controller.handleContextMenuClick(MENU_ID_CONNECTION, { id: 5 })
+    expect(mock.getOpenOptionsCalls()).toBe(1)
+
     await controller.handleContextMenuClick(MENU_ID_LIBRARY, { id: 5 })
+    expect(mock.updatedMenus.at(-1)).toEqual({
+      id: MENU_ID_CONNECTION,
+      title: "Connected: 127.0.0.1:23742",
+    })
     await controller.handleContextMenuClick(MENU_ID_SETTINGS, { id: 5 })
     expect(mock.createdTabs).toEqual([
       { url: "http://127.0.0.1:23742/" },
@@ -775,6 +850,8 @@ describe("MV3 extension build script (manifests & tray-style icons)", () => {
     expect(chrome.manifest_version).toBe(3)
     expect(chrome.name).toBe("htdr connector")
     expect(chrome.permissions).toContain("contextMenus")
+    expect(chrome.permissions).toContain("storage")
+    expect(chrome.options_ui).toEqual({ page: "options.html", open_in_tab: false })
     expect(chrome.background).toEqual({ service_worker: "background.js" })
     expect(chrome.browser_specific_settings).toBeUndefined()
     expect(chrome.host_permissions).toEqual([
@@ -823,5 +900,421 @@ describe("MV3 extension build script (manifests & tray-style icons)", () => {
     expect(zip.readUInt32LE(0)).toBe(0x04034b50)
     expect(zip.readUInt32LE(zip.length - 22)).toBe(0x06054b50)
     expect(zip.readUInt16LE(zip.length - 12)).toBe(2)
+  })
+})
+
+describe("MV3 extension remote server config, scoped auth, and options page", () => {
+  it("normalizes and validates server URLs and origin matching", () => {
+    expect(normalizeServerUrl("")).toEqual({ ok: true, url: "" })
+    expect(normalizeServerUrl("  https://htdr.example.com/  ")).toEqual({
+      ok: true,
+      url: "https://htdr.example.com",
+    })
+    expect(normalizeServerUrl("https://nas.tailnet.ts.net/htdr///")).toEqual({
+      ok: true,
+      url: "https://nas.tailnet.ts.net/htdr",
+    })
+    expect(normalizeServerUrl("ftp://example.com").ok).toBe(false)
+    expect(normalizeServerUrl("https://user:pass@example.com").ok).toBe(false)
+    expect(normalizeServerUrl("https://example.com/?foo=1").ok).toBe(false)
+    expect(normalizeServerUrl("not a url").ok).toBe(false)
+
+    expect(
+      isRequestToServer("https://htdr.example.com/api/ingest", "https://htdr.example.com"),
+    ).toBe(true)
+    expect(
+      isRequestToServer(
+        "https://nas.tailnet.ts.net/htdr/api/ingest",
+        "https://nas.tailnet.ts.net/htdr",
+      ),
+    ).toBe(true)
+    expect(
+      isRequestToServer("https://nas.tailnet.ts.net/other/api", "https://nas.tailnet.ts.net/htdr"),
+    ).toBe(false)
+    expect(
+      isRequestToServer("https://cdn.publisher.com/fig1.png", "https://htdr.example.com"),
+    ).toBe(false)
+
+    expect(getRequiredOriginPattern("")).toBe("http://127.0.0.1/*")
+    expect(getRequiredOriginPattern("https://htdr.example.com/htdr")).toBe(
+      "https://htdr.example.com/*",
+    )
+    expect(getRequiredOriginPattern("http://nas.local:23742/htdr")).toBe("http://nas.local/*")
+  })
+
+  it("saves and loads extension config via storage.local", async () => {
+    const mock = createMockWebExtApi()
+    expect(await loadExtensionConfig(mock.api)).toEqual({ serverUrl: "", authToken: "" })
+
+    const saved = await saveExtensionConfig(mock.api, {
+      serverUrl: "https://htdr.example.com/",
+      authToken: "  secret-token  ",
+    })
+    expect(saved).toEqual({ serverUrl: "https://htdr.example.com", authToken: "secret-token" })
+    expect(await loadExtensionConfig(mock.api)).toEqual(saved)
+  })
+
+  it("attaches Authorization Bearer token ONLY to configured server origin and never to third-party origins", async () => {
+    const seenHeaders: Array<{ url: string; auth: string | null }> = []
+    const mockFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+      const hdrs = new Headers(init?.headers)
+      seenHeaders.push({ url, auth: hdrs.get("authorization") })
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })
+    })
+
+    const serverAuth = {
+      serverBaseUrl: "https://htdr.example.com/app",
+      authToken: "my-secret-token",
+    }
+
+    await executeProxiedHttpRequest(
+      {
+        type: "htdr:http-request",
+        method: "POST",
+        url: "https://htdr.example.com/app/api/ingest",
+        responseType: "json",
+      },
+      mockFetch,
+      serverAuth,
+    )
+    await executeProxiedHttpRequest(
+      {
+        type: "htdr:http-request",
+        method: "GET",
+        url: "https://htdr.example.com/app/img.png",
+        responseType: "text",
+      },
+      mockFetch,
+      serverAuth,
+    )
+    await executeProxiedHttpRequest(
+      {
+        type: "htdr:http-request",
+        method: "GET",
+        url: "https://arxiv.org/html/2401.00001/fig1.png",
+        responseType: "text",
+      },
+      mockFetch,
+      serverAuth,
+    )
+
+    // Also verify chunked port path attaches Bearer token to connector API endpoints
+    const { clientPort, serverPort } = createMockPortPair(CHUNKED_HTTP_PORT_NAME)
+    handleChunkedHttpPort(serverPort, mockFetch, serverAuth)
+    await new Promise<void>((resolve) => {
+      clientPort.onMessage.addListener(() => resolve())
+      clientPort.postMessage({
+        type: "start",
+        method: "POST",
+        url: "https://htdr.example.com/app/api/preflight",
+        responseType: "json",
+      })
+      clientPort.postMessage({ type: "end" })
+    })
+
+    expect(seenHeaders).toEqual([
+      { url: "https://htdr.example.com/app/api/ingest", auth: "Bearer my-secret-token" },
+      { url: "https://htdr.example.com/app/img.png", auth: null },
+      { url: "https://arxiv.org/html/2401.00001/fig1.png", auth: null },
+      { url: "https://htdr.example.com/app/api/preflight", auth: "Bearer my-secret-token" },
+    ])
+  })
+
+  it("probes remote HTTPS server URLs and distinguishes 401 unauthorized from offline", async () => {
+    const okFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+      expect(url).toBe("https://htdr.example.com/sub/api/health")
+      expect(new Headers(init?.headers).get("authorization")).toBe("Bearer tok123")
+      return new Response(JSON.stringify({ status: "ok", service: "htdr", version: "1.2.3" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })
+    })
+    const okRes = await probeServerUrl("https://htdr.example.com/sub/", {
+      fetchFn: okFetch,
+      headers: { Authorization: "Bearer tok123" },
+    })
+    expect(okRes).toEqual({
+      ok: true,
+      daemon: {
+        url: "https://htdr.example.com/sub",
+        host: "htdr.example.com",
+        port: 443,
+        archiveDir: undefined,
+        version: "1.2.3",
+      },
+    })
+
+    const unauthFetch = vi.fn<typeof fetch>(
+      async () => new Response("Unauthorized", { status: 401 }),
+    )
+    const unauthRes = await probeServerUrl("https://htdr.example.com", { fetchFn: unauthFetch })
+    expect(unauthRes.ok).toBe(false)
+    if (!unauthRes.ok) {
+      expect(unauthRes.unauthorized).toBe(true)
+      expect(unauthRes.status).toBe(401)
+    }
+
+    // Redirect to an HTML login page (e.g. Cloudflare Access / Authelia) should report unauthorized
+    const redirectFetch = vi.fn<typeof fetch>(async () => {
+      const resp = new Response("<html><body>Sign in</body></html>", {
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8" },
+      })
+      Object.defineProperty(resp, "redirected", { value: true })
+      return resp
+    })
+    const redirectRes = await probeServerUrl("https://htdr.example.com", { fetchFn: redirectFetch })
+    expect(redirectRes.ok).toBe(false)
+    if (!redirectRes.ok) {
+      expect(redirectRes.unauthorized).toBe(true)
+    }
+  })
+
+  it("connects background controller to configured remote server with Bearer token and flags 401 auth failures", async () => {
+    let validToken = "good-token"
+    const mockFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+      if (url === "https://my-nas.ts.net/api/health") {
+        const auth = new Headers(init?.headers).get("authorization")
+        if (auth !== `Bearer ${validToken}`) {
+          return new Response("Unauthorized", { status: 401 })
+        }
+        return new Response(JSON.stringify({ status: "ok", service: "htdr", version: "0.2.0" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })
+      }
+      throw new Error("unexpected url: " + url)
+    })
+
+    const mock = createMockWebExtApi({
+      initialStorage: {
+        [EXTENSION_CONFIG_STORAGE_KEY]: {
+          serverUrl: "https://my-nas.ts.net",
+          authToken: "good-token",
+        },
+      },
+    })
+
+    const controller = createBackgroundController({
+      api: mock.api,
+      fetchFn: mockFetch,
+      remoteProbeTimeoutMs: 100,
+    })
+
+    const connectedUrl = await controller.checkDaemonConnection()
+    expect(connectedUrl).toBe("https://my-nas.ts.net")
+    expect(controller.getState()).toEqual({
+      connected: true,
+      daemonUrl: "https://my-nas.ts.net",
+      permissionMissing: false,
+      authFailed: false,
+    })
+    expect(mock.iconCalls.at(-1)?.path).toEqual(getIconPaths("connected"))
+    expect(mock.updatedMenus.at(-1)).toEqual({
+      id: MENU_ID_CONNECTION,
+      title: "Connected: my-nas.ts.net",
+    })
+
+    // Rotate server token so extension receives 401
+    validToken = "rotated-token"
+    const failedUrl = await controller.checkDaemonConnection()
+    expect(failedUrl).toBeNull()
+    expect(controller.getState()).toEqual({
+      connected: false,
+      daemonUrl: null,
+      permissionMissing: false,
+      authFailed: true,
+    })
+    expect(mock.iconCalls.at(-1)?.path).toEqual(getIconPaths("error"))
+    expect(mock.updatedMenus.at(-1)).toEqual({
+      id: MENU_ID_CONNECTION,
+      title: "Auth failed — Connection...",
+    })
+
+    // Verify htdr:test-connection is rejected from web tabs but allowed from tab-hosted extension pages
+    const msgListener = mock.getMessageListener()
+    const tabReject = vi.fn()
+    msgListener?.(
+      {
+        type: "htdr:test-connection",
+        serverUrl: "https://my-nas.ts.net",
+        authToken: "rotated-token",
+      },
+      { id: "test-ext-id", tab: { id: 1 }, url: "https://evil.example.com/paper" },
+      tabReject,
+    )
+    expect(tabReject).toHaveBeenCalledWith({
+      ok: false,
+      error: "Unauthorized connection test request",
+    })
+
+    const extResp = await new Promise<unknown>((resolve) => {
+      msgListener?.(
+        {
+          type: "htdr:test-connection",
+          serverUrl: "https://my-nas.ts.net",
+          authToken: "rotated-token",
+        },
+        {
+          id: "test-ext-id",
+          tab: { id: 2 },
+          url: "chrome-extension://test-ext-id/options.html",
+        },
+        resolve,
+      )
+    })
+    expect(extResp).toEqual({
+      ok: true,
+      daemonUrl: "https://my-nas.ts.net",
+      version: "0.2.0",
+    })
+  })
+
+  it("ignores stale in-flight health checks when config changes mid-probe", async () => {
+    let resolveSlowOldProbe: ((res: Response) => void) | undefined
+    const mockFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+      if (url === "https://old.example.com/api/health") {
+        return await new Promise<Response>((resolve) => {
+          resolveSlowOldProbe = resolve
+        })
+      }
+      if (url === "https://new.example.com/api/health") {
+        return new Response(JSON.stringify({ status: "ok", service: "htdr", version: "2.0.0" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })
+      }
+      throw new Error("unexpected url: " + url)
+    })
+
+    const mock = createMockWebExtApi({
+      initialStorage: {
+        [EXTENSION_CONFIG_STORAGE_KEY]: {
+          serverUrl: "https://old.example.com",
+          authToken: "",
+        },
+      },
+    })
+
+    const controller = createBackgroundController({
+      api: mock.api,
+      fetchFn: mockFetch,
+      remoteProbeTimeoutMs: 5000,
+    })
+
+    // Wait for the slow old probe to start
+    await vi.waitFor(() => {
+      expect(resolveSlowOldProbe).toBeDefined()
+    })
+
+    // Save a new server URL while the old probe is still in flight
+    await saveExtensionConfig(mock.api, {
+      serverUrl: "https://new.example.com",
+      authToken: "",
+    })
+
+    const newUrl = await controller.checkDaemonConnection()
+    expect(newUrl).toBe("https://new.example.com")
+    expect(controller.getState().daemonUrl).toBe("https://new.example.com")
+
+    // Now resolve the stale old probe — it must NOT overwrite the newer state
+    resolveSlowOldProbe?.(
+      new Response(JSON.stringify({ status: "ok", service: "htdr", version: "1.0.0" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    )
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(controller.getState().daemonUrl).toBe("https://new.example.com")
+  })
+
+  it("loads, tests, saves, toggles token visibility, and resets in the options page UI", async () => {
+    const optionsHtml = await readFile(
+      join(process.cwd(), "src", "connector", "extension", "options.html"),
+      "utf8",
+    )
+    const win = new Window()
+    const doc = win.document as unknown as Document
+    doc.documentElement.innerHTML = optionsHtml
+
+    const mock = createMockWebExtApi({
+      initialStorage: {
+        [EXTENSION_CONFIG_STORAGE_KEY]: {
+          serverUrl: "https://htdr.example.com",
+          authToken: "tok-initial",
+        },
+      },
+    })
+    mock.api.runtime.sendMessage = vi.fn(async (msg: unknown) => {
+      const m = msg as { type?: string; serverUrl?: string }
+      if (m.type === "htdr:test-connection") {
+        return { ok: true, daemonUrl: m.serverUrl || "http://127.0.0.1:23742", version: "0.9.0" }
+      }
+      if (m.type === "htdr:config-updated") {
+        return {
+          ok: true,
+          connected: true,
+          daemonUrl: "http://127.0.0.1:23743",
+          authFailed: false,
+        }
+      }
+      if (m.type === "htdr:get-status") {
+        return {
+          connected: true,
+          daemonUrl: "http://127.0.0.1:23743",
+          authFailed: false,
+        }
+      }
+      return {}
+    }) as WebExtApi["runtime"]["sendMessage"]
+
+    const ctrl = initOptionsPage(mock.api, doc)
+    await ctrl.load()
+
+    const urlInput = doc.getElementById("server-url") as HTMLInputElement
+    const tokenInput = doc.getElementById("auth-token") as HTMLInputElement
+    const toggleBtn = doc.getElementById("toggle-token") as HTMLButtonElement
+    const statusEl = doc.getElementById("status") as HTMLElement
+
+    expect(urlInput.value).toBe("https://htdr.example.com")
+    expect(tokenInput.value).toBe("tok-initial")
+    expect(tokenInput.type).toBe("password")
+
+    toggleBtn.click()
+    expect(tokenInput.type).toBe("text")
+    expect(toggleBtn.textContent).toBe("Hide")
+
+    // Invalid URL should show error and not save
+    urlInput.value = "ftp://bad.example.com"
+    expect(await ctrl.save()).toBe(false)
+    expect(statusEl.textContent).toContain("http:// or https://")
+
+    // Valid remote URL + test + save
+    urlInput.value = "https://new.example.com/"
+    tokenInput.value = "new-secret"
+    const testResult = await ctrl.test()
+    expect(testResult.ok).toBe(true)
+    expect(statusEl.textContent).toContain("Connected to https://new.example.com (v0.9.0)")
+
+    expect(await ctrl.save()).toBe(true)
+    expect(await loadExtensionConfig(mock.api)).toEqual({
+      serverUrl: "https://new.example.com",
+      authToken: "new-secret",
+    })
+
+    // Reset back to local auto-discovery and verify dynamic placeholder shows detected daemon
+    await ctrl.reset()
+    expect(urlInput.value).toBe("")
+    expect(tokenInput.value).toBe("")
+    expect(urlInput.placeholder).toBe("http://127.0.0.1:23743 (auto-detected)")
+    expect(await loadExtensionConfig(mock.api)).toEqual({ serverUrl: "", authToken: "" })
   })
 })

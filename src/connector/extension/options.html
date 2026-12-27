@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>htdr Connection Settings</title>
+    <style>
+      /* __HTDR_TOKENS_CSS__ */
+
+      body {
+        margin: 0;
+        padding: 20px;
+        min-width: 380px;
+        max-width: 520px;
+        background: var(--htdr-bg-canvas);
+        color: var(--htdr-text-primary);
+        font:
+          13px/1.5 system-ui,
+          sans-serif;
+      }
+
+      button,
+      input {
+        font: inherit;
+      }
+
+      h1 {
+        margin: 0 0 4px;
+        font-size: 16px;
+        font-weight: 600;
+        color: var(--htdr-text-primary);
+      }
+
+      .subtitle {
+        margin: 0 0 16px;
+        color: var(--htdr-text-muted);
+        font-size: 12px;
+      }
+
+      .card {
+        background: var(--htdr-bg-surface);
+        border: 1px solid var(--htdr-border);
+        border-radius: 6px;
+        padding: 18px;
+      }
+
+      .field {
+        display: grid;
+        gap: 5px;
+        margin-bottom: 14px;
+      }
+
+      label {
+        font-weight: 500;
+        color: var(--htdr-text-primary);
+      }
+
+      .input-row {
+        display: flex;
+        gap: 8px;
+      }
+
+      .htdr-input {
+        height: 34px;
+        padding: 7px 8px;
+        background: var(--htdr-bg-canvas);
+        color: var(--htdr-text-primary);
+        border: 1px solid var(--htdr-border);
+        border-radius: 4px;
+        font-family: var(--htdr-font-mono);
+        font-size: 12px;
+      }
+
+      .htdr-btn {
+        height: 34px;
+        padding: 0 12px;
+      }
+
+      .hint {
+        margin: 0;
+        color: var(--htdr-text-muted);
+        font-size: 12px;
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 16px;
+      }
+
+      .actions .htdr-btn-ghost {
+        margin-left: auto;
+      }
+
+      .toggle-btn {
+        flex-shrink: 0;
+      }
+
+      .status {
+        margin-top: 14px;
+        padding: 10px 12px;
+        border: 1px solid var(--htdr-border);
+        border-left: 3px solid var(--htdr-border);
+        border-radius: 4px;
+        background: var(--htdr-bg-subtle);
+        color: var(--htdr-text-muted);
+        font-size: 12px;
+        display: none;
+      }
+
+      .status.visible {
+        display: block;
+      }
+
+      .status.ok {
+        border-left-color: var(--htdr-status-success);
+        color: var(--htdr-status-success);
+      }
+
+      .status.error {
+        border-left-color: var(--htdr-status-danger);
+        color: var(--htdr-status-danger);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>htdr connection</h1>
+      <p class="subtitle">Configure which htdr server the extension saves papers to.</p>
+
+      <form id="connection-form" novalidate>
+        <div class="field">
+          <label for="server-url">Server URL (optional)</label>
+          <input
+            id="server-url"
+            name="serverUrl"
+            type="url"
+            class="htdr-input"
+            placeholder="http://127.0.0.1:23742 (auto-detect)"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <p class="hint">
+            Leave blank to auto-detect the local htdr daemon, or enter a remote server URL.
+          </p>
+        </div>
+
+        <div class="field">
+          <label for="auth-token">Auth Token (optional)</label>
+          <div class="input-row">
+            <input
+              id="auth-token"
+              name="authToken"
+              type="password"
+              class="htdr-input"
+              placeholder="Optional Bearer token"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button
+              id="toggle-token"
+              type="button"
+              class="htdr-btn htdr-btn-secondary toggle-btn"
+              aria-label="Show token"
+            >
+              Show
+            </button>
+          </div>
+          <p class="hint">Leave blank for local daemon or cookie-authenticated servers.</p>
+        </div>
+
+        <div class="actions">
+          <button id="save-btn" type="submit" class="htdr-btn htdr-btn-primary">Save</button>
+          <button id="test-btn" type="button" class="htdr-btn htdr-btn-secondary">
+            Test Connection
+          </button>
+          <button id="reset-btn" type="button" class="htdr-btn htdr-btn-ghost">
+            Reset to Local
+          </button>
+        </div>
+
+        <div id="status" class="status" role="status" aria-live="polite"></div>
+      </form>
+    </div>
+
+    <script src="options.js"></script>
+  </body>
+</html>

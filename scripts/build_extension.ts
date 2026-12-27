@@ -14,6 +14,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { deflateRawSync } from "node:zlib"
 import { CONNECTOR_VERSION } from "../src/shared/version.ts"
+import { A11Y_BASELINE_CSS, DESIGN_TOKENS_CSS } from "../src/ui/tokens.ts"
 
 // Intentionally versioned independently from the daemon so daemon releases do not require store re-reviews.
 export { CONNECTOR_VERSION as EXTENSION_VERSION } from "../src/shared/version.ts"
@@ -126,8 +127,12 @@ export function buildManifest(target: ExtensionTarget): Record<string, unknown> 
     version: CONNECTOR_VERSION,
     description: "High-fidelity 1-click web paper archiver & deduplicator for htdr",
     icons: iconMap("connected"),
-    permissions: ["activeTab", "scripting", "alarms", "contextMenus"],
+    permissions: ["activeTab", "scripting", "alarms", "contextMenus", "storage"],
     host_permissions: ["http://127.0.0.1/*", "http://localhost/*", "<all_urls>"],
+    options_ui: {
+      page: "options.html",
+      open_in_tab: false,
+    },
     action: {
       default_title: "htdr daemon not running (click to retry)",
       default_icon: iconMap("disconnected"),
@@ -173,11 +178,13 @@ export async function buildExtensions(outputRoot?: string): Promise<void> {
     }
   }
 
-  // Bundle background.js and capture.js in memory once
+  // Bundle background.js, capture.js, and options.js in memory once
   const backgroundEntry = join(projectRoot, "src/connector/extension/background.ts")
   const captureEntry = join(projectRoot, "src/connector/extension/capture.ts")
+  const optionsEntry = join(projectRoot, "src/connector/extension/options.ts")
+  const optionsHtmlPath = join(projectRoot, "src/connector/extension/options.html")
 
-  const [bgBuild, captureBuild] = await Promise.all([
+  const [bgBuild, captureBuild, optionsBuild, optionsHtmlRaw] = await Promise.all([
     esbuild.build({
       entryPoints: [backgroundEntry],
       bundle: true,
@@ -194,10 +201,30 @@ export async function buildExtensions(outputRoot?: string): Promise<void> {
       target: "es2022",
       minify: false,
     }),
+    esbuild.build({
+      entryPoints: [optionsEntry],
+      bundle: true,
+      write: false,
+      format: "iife",
+      target: "es2022",
+      minify: false,
+    }),
+    readFile(optionsHtmlPath, "utf8"),
   ])
+
+  const tokensPlaceholder = "/* __HTDR_TOKENS_CSS__ */"
+  if (!optionsHtmlRaw.includes(tokensPlaceholder)) {
+    throw new Error(`Missing ${tokensPlaceholder} placeholder in ${optionsHtmlPath}`)
+  }
+  const tokensCss = `${DESIGN_TOKENS_CSS}\n${A11Y_BASELINE_CSS}`
+  const optionsHtmlBuf = Buffer.from(
+    optionsHtmlRaw.replace(tokensPlaceholder, () => tokensCss),
+    "utf8",
+  )
 
   const backgroundJs = bgBuild.outputFiles[0].contents
   const captureJs = captureBuild.outputFiles[0].contents
+  const optionsJs = optionsBuild.outputFiles[0].contents
 
   const targets: ExtensionTarget[] = ["chrome", "firefox"]
   for (const target of targets) {
@@ -212,6 +239,8 @@ export async function buildExtensions(outputRoot?: string): Promise<void> {
       writeFile(join(targetDir, "manifest.json"), manifestBuf),
       writeFile(join(targetDir, "background.js"), backgroundJs),
       writeFile(join(targetDir, "capture.js"), captureJs),
+      writeFile(join(targetDir, "options.html"), optionsHtmlBuf),
+      writeFile(join(targetDir, "options.js"), optionsJs),
       ...Array.from(iconFiles.entries()).map(([filename, png]) =>
         writeFile(join(iconsDir, filename), png),
       ),
@@ -221,6 +250,8 @@ export async function buildExtensions(outputRoot?: string): Promise<void> {
       { name: "manifest.json", data: manifestBuf },
       { name: "background.js", data: backgroundJs },
       { name: "capture.js", data: captureJs },
+      { name: "options.html", data: optionsHtmlBuf },
+      { name: "options.js", data: optionsJs },
       ...Array.from(iconFiles.entries()).map(([filename, png]) => ({
         name: `icons/${filename}`,
         data: png,

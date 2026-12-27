@@ -8,6 +8,7 @@ import type {
   GMXmlHttpRequestOptions,
   GMXmlHttpRequestResponse,
 } from "../types.ts"
+import { buildAuthHeaders, isRequestToServer } from "./config.ts"
 import type { WebExtPort } from "./webext.ts"
 
 export const CHUNKED_HTTP_PORT_NAME = "htdr:http-chunked"
@@ -74,8 +75,46 @@ export interface StartCaptureResponse {
   error?: string
 }
 
+export interface TestConnectionMessage {
+  type: "htdr:test-connection"
+  serverUrl: string
+  authToken: string
+}
+
+export interface TestConnectionResponse {
+  ok: boolean
+  daemonUrl?: string
+  version?: string
+  unauthorized?: boolean
+  error?: string
+}
+
+export interface ConfigUpdatedMessage {
+  type: "htdr:config-updated"
+}
+
+export interface GetStatusMessage {
+  type: "htdr:get-status"
+}
+
+export interface GetStatusResponse {
+  connected: boolean
+  daemonUrl: string | null
+  authFailed: boolean
+}
+
 export type ExtensionMessage =
-  HttpProxyRequestMessage | CaptureProgressMessage | StartCaptureMessage
+  | HttpProxyRequestMessage
+  | CaptureProgressMessage
+  | StartCaptureMessage
+  | TestConnectionMessage
+  | ConfigUpdatedMessage
+  | GetStatusMessage
+
+export interface ServerAuthContext {
+  serverBaseUrl?: string
+  authToken?: string
+}
 
 export function isLocalLoopbackUrl(url: string): boolean {
   try {
@@ -220,11 +259,20 @@ function estimateSerializedBodyChars(body: SerializedRequestBody | undefined): n
 export async function executeProxiedHttpRequest(
   req: HttpProxyRequestMessage,
   fetchFn: typeof fetch = globalThis.fetch.bind(globalThis),
+  serverAuth?: ServerAuthContext,
 ): Promise<HttpProxyResponseMessage> {
   try {
     const body =
       req.method === "GET" || req.method === "HEAD" ? undefined : deserializeRequestBody(req.body)
     const headers: Record<string, string> = { ...(req.headers ?? {}) }
+    if (
+      serverAuth?.authToken &&
+      serverAuth.serverBaseUrl &&
+      isRequestToServer(req.url, serverAuth.serverBaseUrl) &&
+      !Object.keys(headers).some((k) => k.toLowerCase() === "authorization")
+    ) {
+      Object.assign(headers, buildAuthHeaders(serverAuth.authToken))
+    }
     if (req.body?.kind === "formdata") {
       // Let fetch generate the multipart boundary header.
       delete headers["Content-Type"]
@@ -361,6 +409,7 @@ export function sendChunkedHttpRequest(
 export function handleChunkedHttpPort(
   port: WebExtPort,
   fetchFn: typeof fetch = globalThis.fetch.bind(globalThis),
+  serverAuth?: ServerAuthContext,
 ): void {
   let meta:
     | {
@@ -412,7 +461,7 @@ export function handleChunkedHttpPort(
         ...meta,
         body,
       }
-      void executeProxiedHttpRequest(req, fetchFn).then((response) => {
+      void executeProxiedHttpRequest(req, fetchFn, serverAuth).then((response) => {
         try {
           port.postMessage(response)
         } catch {

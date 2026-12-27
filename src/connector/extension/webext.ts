@@ -12,6 +12,7 @@ export interface WebExtTab {
 export interface WebExtMessageSender {
   tab?: WebExtTab
   id?: string
+  url?: string
 }
 
 export interface WebExtAlarm {
@@ -27,10 +28,22 @@ export interface WebExtPort {
   onDisconnect: { addListener(cb: () => void): void }
 }
 
+export interface WebExtStorageChange {
+  oldValue?: unknown
+  newValue?: unknown
+}
+
+export interface WebExtStorageArea {
+  get(keys?: string | string[] | Record<string, unknown> | null): Promise<Record<string, unknown>>
+  set(items: Record<string, unknown>): Promise<void>
+}
+
 export interface WebExtApi {
   runtime: {
     id?: string
     lastError?: { message?: string }
+    getURL?(path: string): string
+    openOptionsPage?(): Promise<void> | void
     onInstalled?: { addListener(cb: () => void): void }
     onStartup?: { addListener(cb: () => void): void }
     onMessage: {
@@ -46,6 +59,14 @@ export interface WebExtApi {
     connect?(connectInfo?: { name?: string }): WebExtPort
     onConnect?: { addListener(cb: (port: WebExtPort) => void): void }
   }
+  storage?: {
+    local: WebExtStorageArea
+    onChanged?: {
+      addListener(
+        cb: (changes: Record<string, WebExtStorageChange>, areaName: string) => void,
+      ): void
+    }
+  }
   action: {
     onClicked: { addListener(cb: (tab: WebExtTab) => void): void }
     setIcon(details: { path: Record<string, string>; tabId?: number }): Promise<void> | void
@@ -60,6 +81,10 @@ export interface WebExtApi {
   }
   contextMenus?: {
     create(createProperties: { id: string; title: string; contexts: string[] }): void
+    update?(
+      id: string | number,
+      updateProperties: { title?: string; enabled?: boolean },
+    ): Promise<void> | void
     onClicked: {
       addListener(cb: (info: { menuItemId: string | number }, tab?: WebExtTab) => void): void
     }
