@@ -457,6 +457,39 @@ export const HOST_LAYOUT_CSS: Record<string, string> = {
       display: block !important;
     }
   `,
+  "mdpi.com": `
+    #article-layout .grid {
+      display: block !important;
+    }
+    #article-layout .m-container,
+    #article-layout .max-w-content {
+      display: block !important;
+      width: 100% !important;
+      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
+      margin-inline: auto !important;
+    }
+  `,
+  "copernicus.org": `
+    main.one-column {
+      box-sizing: border-box;
+      width: calc(100% - 32px) !important;
+      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
+      margin-inline: auto !important;
+    }
+  `,
+  "peerj.com": `
+    #MainContent.container {
+      width: 100% !important;
+      max-width: none !important;
+    }
+    #article-item-middle {
+      box-sizing: border-box;
+      float: none !important;
+      width: calc(100% - 32px) !important;
+      max-width: var(--htdr-col-width, ${DEFAULT_LAYOUT_WIDTH}) !important;
+      margin-inline: auto !important;
+    }
+  `,
 }
 
 export function builtInStyleCss(ruleHosts: string): string {

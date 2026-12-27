@@ -111,6 +111,9 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
       "#crossmark-widget", // CrossMark popup overlay
       "[id^='div-gpt-ad']", // Google Publisher Tag ad slots
       "#trendmd-suggestions", // TrendMD recommended articles widget
+      ".wi-crossmark-button", // Silverchair "Check for updates" CrossMark icon
+      "[id^='hs-web-interactives-']", // HubSpot interactive overlays/chat
+      "#transcend-consent-manager", // Transcend Airgap cookie/consent popup
       "link[rel='manifest']", // web app manifest link
       "script[src*='__vite-plugin-monkey']", // dev userscript loader
     ],
@@ -264,8 +267,8 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
     isDefault: true,
   },
   {
-    name: "Cell",
-    host: "cell.com",
+    name: "Cell / Lancet",
+    host: "cell.com, thelancet.com",
     selectors: [
       "div.skip", // skip-to-content / skip-to-menu links
       "header.header", // top "Submit | Log in | Register" bar
@@ -278,6 +281,7 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
       ".core-collateral-aside", // right sidebar (Figures, metrics, supplemental, related)
       "article > aside", // right-edge ad rail
       "div.footer", // Cell Press footer
+      "footer.footer", // The Lancet footer
       ".popup.top-drawer", // password reset drawer
     ],
     enabled: true,
@@ -385,7 +389,6 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
       "#CybotCookiebotDialog",
       "iframe.CybotCookiebotHiddenIframe",
       "iframe.CybotCookiebotOffscreenIframe",
-      "[id^='hs-web-interactives-']",
       ".email-cta",
       ".investor-logos",
       "footer.site-footer",
@@ -564,8 +567,8 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
     isDefault: true,
   },
   {
-    name: "Royal Society",
-    host: "royalsocietypublishing.org",
+    name: "Silverchair (Royal Society / AIP / RUP / Biologists / ACS / RSC)",
+    host: "royalsocietypublishing.org, pubs.aip.org, rupress.org, journals.biologists.com, pubs.acs.org, pubs.rsc.org",
     selectors: [
       ".skipnav",
       ".ad-banner",
@@ -579,6 +582,7 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
       "section.vt-site-footer",
       ".widget-SiteWideModals",
       "#gs-casa-r",
+      "#designstudio-button",
       "figshare-overlay",
     ],
     enabled: true,
@@ -647,6 +651,66 @@ export const DEFAULT_PRUNE_RULES: PruneRule[] = [
       ".document-disqus-container",
       "xpl-reference-panel",
       "#popup_overlay",
+    ],
+    enabled: true,
+    isDefault: true,
+  },
+  {
+    name: "MDPI",
+    host: "mdpi.com",
+    selectors: [
+      "header.navbar",
+      "button.scroll-to-top",
+      "#article-layout aside",
+      "#article-layout div.sticky",
+      "div.bg-content-sunken.py-md",
+      "div.translate-y-0.duration-navbar",
+      "#article-layout .gap-sm.flex",
+      "footer",
+      "us-button",
+      ".html-fig_show.mfp-hide",
+      ".html-table_show.mfp-hide",
+    ],
+    enabled: true,
+    isDefault: true,
+  },
+  {
+    name: "Copernicus",
+    host: "copernicus.org",
+    selectors: [
+      "header#has-banner",
+      "header#printheader",
+      "div.row.no-gutters.header-block",
+      "#page_colum_left_container",
+      ".w-sidebar",
+      "footer.d-print-none",
+      "#MathJax_Message",
+    ],
+    enabled: true,
+    isDefault: true,
+  },
+  {
+    name: "PeerJ",
+    host: "peerj.com",
+    selectors: [
+      "a.SkipToMainContent",
+      "header#header-skeleton",
+      ".item-top-navbar",
+      "#alerts",
+      ".vuetify-iso",
+      "#nav-pad",
+      ".article-sidebar",
+      "#annotations-sidebar",
+      ".row.publication-jsondata > .span3.offset1",
+      ".article-section-breadcrumb",
+      "#article-tweets-container",
+      "#related-research",
+      "#article-item-middle > ul.nav.nav-tabs",
+      ".annotation-tab-content",
+      "#mobile-featured-jobs",
+      ".modal.hide",
+      "#flagModal",
+      "#MathJax_Message",
     ],
     enabled: true,
     isDefault: true,

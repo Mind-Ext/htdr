@@ -52,7 +52,7 @@ Use this workflow when adding or updating publisher/preprint site support in `ht
    - Inspect top-level `body` children, `<header>`, `<nav>`, `<aside>`, `<footer>`, fixed/sticky elements, and children inside `<main>`/`<article>`.
    - Verify none of the candidate selectors match `h1` or its ancestors.
 
-4. **Mark Tab A and open a `[PRUNED]` comparison tab (Tab B)**
+4. **Mark Tab A and open a `[PRUNED]` comparison tab (Tab B) next to it**
    - On Tab A, outline every matched element with a red border (`outline: 3px solid red !important; outline-offset: -3px !important; box-shadow: inset 0 0 0 3px red !important;`).
    - Open Tab B to the same URL, wait for full load + async widgets, remove matched elements (`el.remove()`), and inject candidate layout normalization CSS (`max-width: 820px; margin: 0 auto; float: none`, collapsing leftover flex/grid tracks).
    - Verify on Tab B:
