@@ -109,10 +109,15 @@ test("paper actions offer icon-only Read and Reveal, plus 3-dot menu with Copy p
   vi.stubGlobal("fetch", fetch)
   await mount()
   const [betaItem, alphaItem] = Array.from(root.querySelectorAll("li"))
+  const titleLink = alphaItem.querySelector<HTMLAnchorElement>('h2 a[href="/read/alpha/"]')!
+  expect(titleLink.getAttribute("target")).toBe("_blank")
+  expect(titleLink.getAttribute("rel")).toBe("noopener noreferrer")
   const readLink = alphaItem.querySelector<HTMLAnchorElement>('.actions a[href="/read/alpha/"]')!
   expect(readLink.textContent?.trim()).toBe("")
   expect(readLink.getAttribute("aria-label")).toBe("Read Alpha paper")
   expect(readLink.getAttribute("title")).toBe("Read")
+  expect(readLink.getAttribute("target")).toBe("_blank")
+  expect(readLink.getAttribute("rel")).toBe("noopener noreferrer")
   expect(readLink.innerHTML).toContain("M16 12h2")
   expect(alphaItem.querySelector(".actions")?.textContent).not.toContain("Open original")
 

@@ -408,7 +408,13 @@ export function LibraryApp() {
               return (
                 <li class="paper" key={item.id}>
                   <h2>
-                    <a href={`/read/${encodeURIComponent(item.id)}/`}>{item.title}</a>
+                    <a
+                      href={`/read/${encodeURIComponent(item.id)}/`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {item.title}
+                    </a>
                   </h2>
                   {(formattedAuthors?.length || hostLink || textMetaParts.length > 0) && (
                     <div class="meta">
@@ -472,6 +478,8 @@ export function LibraryApp() {
                       <a
                         class="htdr-btn htdr-btn-secondary action-icon-btn"
                         href={`/read/${encodeURIComponent(item.id)}/`}
+                        target="_blank"
+                        rel="noopener noreferrer"
                         title="Read"
                         aria-label={`Read ${item.title}`}
                       >
