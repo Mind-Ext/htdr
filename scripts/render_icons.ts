@@ -1,10 +1,11 @@
 /**
- * Generates Crisp Paper `[h_]` desktop app bundle icons (PNG, ICO, ICNS) and
- * pre-rendered 64x64 tray status PNGs from the single-source-of-truth
- * `getHtdrLogoSvg()` and `HTDR_STATUS_COLORS` in src/ui/icons.ts using ImageMagick (`magick`).
+ * Generates all pre-rendered Crisp Paper `[h_]` icons from the single-source-of-truth
+ * `getHtdrLogoSvg()` and `HTDR_STATUS_COLORS` in src/ui/icons.ts using ImageMagick (`magick`):
+ *   - Extension SVGs + PNGs (16/32/48/128px) in assets/icons/extension/
+ *   - Desktop app bundle icons (PNG, ICO, ICNS) + 64x64 tray PNGs in desktop/icons/
  *
  * Run manually whenever HTDR_LOGO_GEOMETRY or HTDR_STATUS_COLORS change:
- *   pnpm desktop:icons
+ *   pnpm icons
  */
 
 import { execFileSync } from "node:child_process"
@@ -13,6 +14,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { getHtdrLogoSvg, HTDR_STATUS_COLORS } from "../src/ui/icons.ts"
+import { EXTENSION_ICON_SIZES, EXTENSION_ICON_VARIANTS } from "./build_extension.ts"
 
 export const TRAY_ICON_VARIANTS = {
   running: HTDR_STATUS_COLORS.connected,
@@ -86,10 +88,28 @@ export function encodeIcns(entries: Array<{ ostype: string; png: Buffer }>): Buf
   return Buffer.concat([fileHeader, ...chunks])
 }
 
-export async function generateDesktopIcons(outputDir?: string): Promise<string[]> {
+export async function renderExtensionIcons(outputDir?: string): Promise<string[]> {
   const currentDir = dirname(fileURLToPath(import.meta.url))
-  const projectRoot = join(currentDir, "..")
-  const iconsDir = outputDir ?? join(projectRoot, "desktop", "icons")
+  const iconsDir = outputDir ?? join(currentDir, "..", "assets", "icons", "extension")
+  await mkdir(iconsDir, { recursive: true })
+
+  const written: string[] = []
+  for (const variant of EXTENSION_ICON_VARIANTS) {
+    const svgPath = join(iconsDir, `${variant}.svg`)
+    await writeFile(svgPath, getHtdrLogoSvg(HTDR_STATUS_COLORS[variant]) + "\n", "utf8")
+    written.push(svgPath)
+    for (const size of EXTENSION_ICON_SIZES) {
+      const pngPath = join(iconsDir, `${variant}-${size}.png`)
+      renderSvgToPng(svgPath, size, pngPath)
+      written.push(pngPath)
+    }
+  }
+  return written
+}
+
+export async function renderDesktopIcons(outputDir?: string): Promise<string[]> {
+  const currentDir = dirname(fileURLToPath(import.meta.url))
+  const iconsDir = outputDir ?? join(currentDir, "..", "desktop", "icons")
   await mkdir(iconsDir, { recursive: true })
 
   const workDir = await mkdtemp(join(tmpdir(), "htdr-desktop-icons-"))
@@ -155,6 +175,9 @@ export async function generateDesktopIcons(outputDir?: string): Promise<string[]
 }
 
 if (import.meta.main) {
-  const files = await generateDesktopIcons()
-  console.log(`[htdr] Generated ${files.length} desktop icons in desktop/icons/`)
+  const extFiles = await renderExtensionIcons()
+  const desktopFiles = await renderDesktopIcons()
+  console.log(
+    `[htdr] Rendered ${extFiles.length} extension icon files and ${desktopFiles.length} desktop icon files`,
+  )
 }

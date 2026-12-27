@@ -27,7 +27,7 @@
     "build:updater": "node scripts/build_updater.ts",
     "build:settings": "node scripts/build_settings.ts",
     "build:library": "node scripts/build_library.ts",
-    "desktop:icons": "node scripts/generate_desktop_icons.ts",
+    "icons": "node scripts/render_icons.ts",
     "desktop:sidecar": "node scripts/fetch_node_sidecar.ts",
     "desktop:sidecar:fallback": "node scripts/fetch_node_sidecar.ts --fallback",
     "desktop:check": "cargo check --manifest-path desktop/Cargo.toml --all-targets",

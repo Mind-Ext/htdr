@@ -297,10 +297,14 @@ async function extractNodeBinary(
 
     if (spec.archiveExt === "zip") {
       if (process.platform === "win32") {
-        await execFileAsync("powershell", [
-          "-NoProfile",
-          "-Command",
-          `Expand-Archive -LiteralPath '${archivePath.replace(/'/g, "''")}' -DestinationPath '${tempExtractDir.replace(/'/g, "''")}' -Force`,
+        // Windows 10/11 includes bsdtar (`tar.exe`), which extracts a single file from .zip
+        // cleanly and fails with a non-zero exit code on errors (unlike Expand-Archive).
+        await execFileAsync("tar", [
+          "-xf",
+          archivePath,
+          "-C",
+          tempExtractDir,
+          `${baseName}/${spec.innerBinaryRelPath}`,
         ])
       } else {
         await execFileAsync("unzip", ["-q", archivePath, "-d", tempExtractDir])
@@ -316,6 +320,7 @@ async function extractNodeBinary(
       ])
     }
 
+    await mkdir(dirname(destPath), { recursive: true })
     await copyFile(extractedBinary, destPath)
     if (spec.binaryExt === "") {
       await chmod(destPath, 0o755)

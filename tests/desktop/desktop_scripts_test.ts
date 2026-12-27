@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import {
   computeSha256,
@@ -14,12 +15,7 @@ import {
   SUPPORTED_TARGETS,
   verifyFileSha256,
 } from "../../scripts/fetch_node_sidecar.ts"
-import {
-  encodeIcns,
-  encodeIco,
-  generateDesktopIcons,
-  TRAY_ICON_SIZE,
-} from "../../scripts/generate_desktop_icons.ts"
+import { encodeIcns, encodeIco, TRAY_ICON_SIZE } from "../../scripts/render_icons.ts"
 
 describe("fetch_node_sidecar", () => {
   it("maps host platforms and architectures to supported Rust target triples", () => {
@@ -112,7 +108,7 @@ describe("fetch_node_sidecar", () => {
   })
 })
 
-describe("generate_desktop_icons", () => {
+describe("render_icons", () => {
   it("encodes valid ICO and ICNS containers", () => {
     const fakePng = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0])
 
@@ -126,27 +122,30 @@ describe("generate_desktop_icons", () => {
     expect(icns.subarray(8, 12).toString("ascii")).toBe("ic07")
   })
 
-  it("renders all 6 bundle icons and 3 tray PNGs from the unified SVG logo", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "htdr-icons-test-"))
-    try {
-      const files = await generateDesktopIcons(dir)
-      expect(files).toHaveLength(9)
+  it("ships valid pre-rendered desktop bundle and tray icons", async () => {
+    const iconsDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "desktop", "icons")
+    const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10]
+    const expectedPngs: Array<[string, number]> = [
+      ["32x32.png", 32],
+      ["128x128.png", 128],
+      ["128x128@2x.png", 256],
+      ["icon.png", 512],
+      ["tray-running.png", TRAY_ICON_SIZE],
+      ["tray-stopped.png", TRAY_ICON_SIZE],
+      ["tray-error.png", TRAY_ICON_SIZE],
+    ]
 
-      const png32 = await readFile(join(dir, "32x32.png"))
-      expect([...png32.subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10])
-      expect(png32.readUInt32BE(16)).toBe(32)
-      expect(png32.readUInt32BE(20)).toBe(32)
-
-      const trayRunning = await readFile(join(dir, "tray-running.png"))
-      expect(trayRunning.readUInt32BE(16)).toBe(TRAY_ICON_SIZE)
-      expect(trayRunning.readUInt32BE(20)).toBe(TRAY_ICON_SIZE)
-
-      const icnsBytes = await readFile(join(dir, "icon.icns"))
-      expect(icnsBytes.subarray(0, 4).toString("ascii")).toBe("icns")
-      const icoBytes = await readFile(join(dir, "icon.ico"))
-      expect(icoBytes.readUInt16LE(2)).toBe(1)
-    } finally {
-      await rm(dir, { recursive: true, force: true })
+    for (const [name, size] of expectedPngs) {
+      const bytes = await readFile(join(iconsDir, name))
+      expect([...bytes.subarray(0, 8)]).toEqual(pngSignature)
+      expect(bytes.readUInt32BE(16)).toBe(size)
+      expect(bytes.readUInt32BE(20)).toBe(size)
     }
+
+    const icnsBytes = await readFile(join(iconsDir, "icon.icns"))
+    expect(icnsBytes.subarray(0, 4).toString("ascii")).toBe("icns")
+    const icoBytes = await readFile(join(iconsDir, "icon.ico"))
+    expect(icoBytes.readUInt16LE(0)).toBe(0)
+    expect(icoBytes.readUInt16LE(2)).toBe(1)
   })
 })

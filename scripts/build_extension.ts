@@ -5,7 +5,7 @@
  *   - dist/extension/firefox/ + dist/extension/htdr-connector-firefox.zip
  *
  * Copies pre-rendered PNG icons from assets/icons/extension/
- * (regenerate with `node scripts/render_extension_icons.ts` after editing the SVGs).
+ * (regenerate with `pnpm icons` after editing src/ui/icons.ts).
  */
 
 import * as esbuild from "esbuild"

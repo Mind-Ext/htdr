@@ -76,9 +76,24 @@ jobs:
       - name: Fetch Node.js 26 LTS sidecar binary
         run: node scripts/fetch_node_sidecar.ts --target ${{ matrix.target }}
 
-      - name: Package desktop installer
+      - name: Package desktop installer (macOS & Windows)
+        if: runner.os != 'Linux'
         working-directory: desktop
         run: cargo packager --config Packager.toml --target ${{ matrix.target }} --formats ${{ matrix.formats }}
+
+      - name: Package desktop installer (Linux AppImage)
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: |
+          # Work around cargo-packager 0.11.8 writing AppRun with mode 0744, which newer appimagetool rejects.
+          cargo packager --config Packager.toml --target ${{ matrix.target }} --formats ${{ matrix.formats }} || {
+            APPDIR="dist-packages/.cargo-packager/appimage/htdr.AppDir"
+            test -f "$APPDIR/AppRun"
+            chmod a+rx "$APPDIR/AppRun"
+            OUTPUT="$(pwd)/dist-packages/htdr.AppImage" \
+              "$HOME/.cache/.cargo-packager/AppImage/linuxdeploy-x86_64.AppImage" \
+              --appimage-extract-and-run --appdir "$APPDIR" --output appimage
+          }
 
       - name: Prepare canonical release assets and checksums
         run: pnpm desktop:release-assets
