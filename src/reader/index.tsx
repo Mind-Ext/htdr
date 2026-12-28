@@ -29,6 +29,7 @@ import {
   daemonBaseUrl,
   detectDocId,
   detectLiveDaemon,
+  detectPaperSurfaceTheme,
   docMetadata,
   extractAnnotationColor,
   extractQuoteText,
@@ -52,6 +53,7 @@ import {
   outlineExpandedIds,
   outlineSidebarWidth,
   outlineTree,
+  paperSurfaceTheme,
   parseDocumentOutline,
   type PopupRect,
   resolveMinimapScrollbarOffset,
@@ -100,13 +102,13 @@ const LIGHT_DOM_RECOGITO_CSS = `
   -webkit-user-select: none;
   z-index: 1;
 }
-:root[data-theme="dark"] .r6o-annotatable .r6o-span-highlight-layer,
-:root:has(#htdr-root[data-theme="dark"]) .r6o-annotatable .r6o-span-highlight-layer {
-  mix-blend-mode: normal;
+:root[data-theme="dark"] .r6o-annotatable:not([data-htdr-surface="light"]) .r6o-span-highlight-layer,
+.r6o-annotatable[data-htdr-surface="dark"] .r6o-span-highlight-layer {
+  mix-blend-mode: screen;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]):not(:has(#htdr-root[data-theme="light"])) .r6o-annotatable .r6o-span-highlight-layer {
-    mix-blend-mode: normal;
+  :root:not([data-theme="light"]) .r6o-annotatable:not([data-htdr-surface="light"]) .r6o-span-highlight-layer {
+    mix-blend-mode: screen;
   }
 }
 .r6o-annotatable .r6o-span-highlight-layer.hidden {
@@ -1052,6 +1054,17 @@ export async function initReader(): Promise<void> {
   mountNode.id = "htdr-mount"
   shadowRoot.appendChild(mountNode)
 
+  const syncPaperSurfaceTheme = () => {
+    const detected = detectPaperSurfaceTheme(container, document)
+    paperSurfaceTheme.value = detected
+    if (detected) {
+      container.setAttribute("data-htdr-surface", detected)
+    } else {
+      container.removeAttribute("data-htdr-surface")
+    }
+  }
+  syncPaperSurfaceTheme()
+
   // 5. Initialize Recogito TextAnnotator with annotatingEnabled: false
   // so selecting text does NOT auto-create a highlight until the user clicks Highlight or Save Note.
   let anno: TextAnnotator<TextAnnotation, TextAnnotation> | null = null
@@ -1594,11 +1607,24 @@ export async function initReader(): Promise<void> {
   }
 
   onLayoutChange = () => {
+    syncPaperSurfaceTheme()
+    applyUpdatedHighlightStyles()
     outlineTree.value = parseDocumentOutline(container, { pageTitle: docMetadata.value.title })
     window.requestAnimationFrame(() => {
       anno?.state?.store?.recalculatePositions()
       recomputeMinimap()
     })
+  }
+
+  if (typeof window.matchMedia === "function") {
+    const colorSchemeMedia = window.matchMedia("(prefers-color-scheme: dark)")
+    const handleColorSchemeChange = () => {
+      syncPaperSurfaceTheme()
+      applyUpdatedHighlightStyles()
+    }
+    if (typeof colorSchemeMedia.addEventListener === "function") {
+      colorSchemeMedia.addEventListener("change", handleColorSchemeChange)
+    }
   }
 
   // 8. Mount Preact UI inside Shadow DOM

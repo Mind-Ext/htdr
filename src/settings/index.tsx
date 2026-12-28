@@ -36,6 +36,14 @@ const STYLE_MODE_LABELS: Record<HighlightMode, string> = {
   "fill-and-underline": "Fill & Underline",
 }
 
+const PREVIEW_PASSAGES: ReadonlyArray<{ light: string; dark: string }> = [
+  { light: "It was the best of times,", dark: "it was the worst of times," },
+  { light: "it was the age of wisdom,", dark: "it was the age of foolishness," },
+  { light: "it was the epoch of belief,", dark: "it was the epoch of incredulity," },
+  { light: "it was the season of Light,", dark: "it was the season of Darkness," },
+  { light: "it was the spring of hope,", dark: "it was the winter of despair." },
+]
+
 const lines = (text: string) =>
   text
     .split("\n")
@@ -501,6 +509,7 @@ export function SettingsApp() {
                     change("styles", { ...draft.styles, [key]: { ...style, ...patch } })
                   const lightColors = resolveHighlightColors(style.color, style.opacity, "light")
                   const darkColors = resolveHighlightColors(style.color, style.opacity, "dark")
+                  const passage = PREVIEW_PASSAGES[index % PREVIEW_PASSAGES.length]
                   return (
                     <div
                       class="style"
@@ -606,36 +615,40 @@ export function SettingsApp() {
                       <div class="preview">
                         <div class="preview-sample preview-light">
                           <span class="preview-badge">Light</span>
-                          <span
-                            class="preview-text"
-                            style={{
-                              backgroundColor: style.mode.includes("fill")
-                                ? lightColors.rgba
-                                : "transparent",
-                              borderBottom:
-                                style.mode === "fill"
-                                  ? "2px solid transparent"
-                                  : `2px solid ${lightColors.underline}`,
-                            }}
-                          >
-                            A passage worth remembering.
+                          <span class="preview-text">
+                            {passage.light}
+                            <span
+                              class="preview-highlight-layer"
+                              aria-hidden="true"
+                              style={{
+                                backgroundColor: style.mode.includes("fill")
+                                  ? lightColors.rgba
+                                  : "transparent",
+                                borderBottom:
+                                  style.mode === "fill"
+                                    ? "2px solid transparent"
+                                    : `2px solid ${lightColors.underline}`,
+                              }}
+                            />
                           </span>
                         </div>
                         <div class="preview-sample preview-dark">
                           <span class="preview-badge">Dark</span>
-                          <span
-                            class="preview-text"
-                            style={{
-                              backgroundColor: style.mode.includes("fill")
-                                ? darkColors.rgba
-                                : "transparent",
-                              borderBottom:
-                                style.mode === "fill"
-                                  ? "2px solid transparent"
-                                  : `2px solid ${darkColors.underline}`,
-                            }}
-                          >
-                            A passage worth remembering.
+                          <span class="preview-text">
+                            {passage.dark}
+                            <span
+                              class="preview-highlight-layer"
+                              aria-hidden="true"
+                              style={{
+                                backgroundColor: style.mode.includes("fill")
+                                  ? darkColors.rgba
+                                  : "transparent",
+                                borderBottom:
+                                  style.mode === "fill"
+                                    ? "2px solid transparent"
+                                    : `2px solid ${darkColors.underline}`,
+                              }}
+                            />
                           </span>
                         </div>
                       </div>

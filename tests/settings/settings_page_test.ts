@@ -271,6 +271,13 @@ test("reordering highlight styles via switch-order handle persists the new key o
   )
   expect(Object.keys(savedSettings!.styles)[0]).toBe("green")
   expect(Object.keys(savedSettings!.styles)[1]).toBe("yellow")
+  const reorderedTexts = [
+    ...root.querySelectorAll<HTMLSpanElement>(".style .preview-light .preview-text"),
+  ].map((el) => el.textContent)
+  expect(reorderedTexts.slice(0, 2)).toEqual([
+    "It was the best of times,",
+    "it was the age of wisdom,",
+  ])
 })
 
 test("light and dark mode highlight previews render and switching between modes preserves styled underline color", async () => {
@@ -284,19 +291,23 @@ test("light and dark mode highlight previews render and switching between modes 
 
   const lightText = lightPreview.querySelector<HTMLSpanElement>(".preview-text")!
   const darkText = darkPreview.querySelector<HTMLSpanElement>(".preview-text")!
-  expect(lightText.textContent).toBe("A passage worth remembering.")
-  expect(darkText.textContent).toBe("A passage worth remembering.")
+  const lightOverlay = lightText.querySelector<HTMLSpanElement>(".preview-highlight-layer")!
+  const darkOverlay = darkText.querySelector<HTMLSpanElement>(".preview-highlight-layer")!
+  expect(lightText.textContent).toBe("It was the best of times,")
+  expect(darkText.textContent).toBe("it was the worst of times,")
+  expect(lightOverlay).not.toBeNull()
+  expect(darkOverlay).not.toBeNull()
 
   // Inspect combined mode before verifying all preview modes.
   const initialMode = firstStyle.querySelector<HTMLSelectElement>('[aria-label="Style 1 mode"]')!
   expect(initialMode.value).toBe("fill")
   initialMode.value = "fill-and-underline"
   initialMode.dispatchEvent(new Event("change", { bubbles: true }))
-  await vi.waitFor(() => expect(lightText.style.borderBottom).toContain("2px solid"))
-  expect(lightText.style.borderBottom).toContain("2px solid")
-  expect(darkText.style.borderBottom).toContain("2px solid")
-  const initialLightUnderline = lightText.style.borderBottom
-  const initialDarkUnderline = darkText.style.borderBottom
+  await vi.waitFor(() => expect(lightOverlay.style.borderBottom).toContain("2px solid"))
+  expect(lightOverlay.style.borderBottom).toContain("2px solid")
+  expect(darkOverlay.style.borderBottom).toContain("2px solid")
+  const initialLightUnderline = lightOverlay.style.borderBottom
+  const initialDarkUnderline = darkOverlay.style.borderBottom
 
   // Switch to fill
   const modeSelect = firstStyle.querySelector<HTMLSelectElement>('[aria-label="Style 1 mode"]')!
@@ -304,8 +315,8 @@ test("light and dark mode highlight previews render and switching between modes 
   modeSelect.dispatchEvent(new Event("change", { bubbles: true }))
 
   await vi.waitFor(() => {
-    expect(lightText.style.borderBottom).toBe("2px solid transparent")
-    expect(darkText.style.borderBottom).toBe("2px solid transparent")
+    expect(lightOverlay.style.borderBottom).toBe("2px solid transparent")
+    expect(darkOverlay.style.borderBottom).toBe("2px solid transparent")
   })
 
   // Switch to underline
@@ -313,10 +324,10 @@ test("light and dark mode highlight previews render and switching between modes 
   modeSelect.dispatchEvent(new Event("change", { bubbles: true }))
 
   await vi.waitFor(() => {
-    expect(lightText.style.borderBottom).toBe(initialLightUnderline)
-    expect(darkText.style.borderBottom).toBe(initialDarkUnderline)
-    expect(lightText.style.backgroundColor).toBe("transparent")
-    expect(darkText.style.backgroundColor).toBe("transparent")
+    expect(lightOverlay.style.borderBottom).toBe(initialLightUnderline)
+    expect(darkOverlay.style.borderBottom).toBe(initialDarkUnderline)
+    expect(lightOverlay.style.backgroundColor).toBe("transparent")
+    expect(darkOverlay.style.backgroundColor).toBe("transparent")
   })
 
   // Switch back to fill-and-underline
@@ -324,10 +335,10 @@ test("light and dark mode highlight previews render and switching between modes 
   modeSelect.dispatchEvent(new Event("change", { bubbles: true }))
 
   await vi.waitFor(() => {
-    expect(lightText.style.borderBottom).toBe(initialLightUnderline)
-    expect(darkText.style.borderBottom).toBe(initialDarkUnderline)
-    expect(lightText.style.backgroundColor).not.toBe("transparent")
-    expect(darkText.style.backgroundColor).not.toBe("transparent")
+    expect(lightOverlay.style.borderBottom).toBe(initialLightUnderline)
+    expect(darkOverlay.style.borderBottom).toBe(initialDarkUnderline)
+    expect(lightOverlay.style.backgroundColor).not.toBe("transparent")
+    expect(darkOverlay.style.backgroundColor).not.toBe("transparent")
   })
 })
 

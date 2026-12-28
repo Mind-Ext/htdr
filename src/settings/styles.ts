@@ -236,6 +236,7 @@ input[type="color"] {
   border-radius: 4px;
   font-size: 13px;
   line-height: 1.5;
+  isolation: isolate;
 }
 .preview-light {
   background: #faf9f8;
@@ -245,6 +246,9 @@ input[type="color"] {
 .preview-light .preview-text {
   color: #24201e;
 }
+.preview-light .preview-highlight-layer {
+  mix-blend-mode: multiply;
+}
 .preview-dark {
   background: #161413;
   color: #f3f0ee;
@@ -252,6 +256,9 @@ input[type="color"] {
 }
 .preview-dark .preview-text {
   color: #f3f0ee;
+}
+.preview-dark .preview-highlight-layer {
+  mix-blend-mode: screen;
 }
 .preview-badge {
   font-size: 10px;
@@ -264,10 +271,17 @@ input[type="color"] {
   user-select: none;
 }
 .preview-text {
+  position: relative;
+  display: inline-block;
   padding: 1px 3px;
+}
+.preview-highlight-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
   border-radius: 2px;
-  border-bottom: 2px solid transparent;
-  background-clip: padding-box;
+  padding-bottom: 1px;
+  box-sizing: content-box;
 }
 .hint {
   font-size: 12px;

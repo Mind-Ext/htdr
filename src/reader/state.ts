@@ -506,6 +506,108 @@ export const highlightStyleConfig = signal<HighlightStyleConfig>({
 })
 export const readerSettings = signal<Settings | null>(null)
 export const settingsWarning = signal<string | null>(null)
+export const paperSurfaceTheme = signal<"light" | "dark" | null>(null)
+
+function parseCssRgba(value: string): { r: number; g: number; b: number; a: number } | null {
+  const trimmed = value.trim().toLowerCase()
+  if (!trimmed || trimmed === "transparent") return null
+  const match = trimmed.match(/^rgba?\(\s*([^)]+)\s*\)$/)
+  if (!match) return null
+  const body = match[1].trim()
+  let rgbPart = body
+  let alphaStr: string | undefined
+  if (body.includes("/")) {
+    const parts = body.split("/")
+    if (parts.length !== 2) return null
+    rgbPart = parts[0].trim()
+    alphaStr = parts[1].trim()
+  }
+  const channels = rgbPart.includes(",")
+    ? rgbPart.split(",").map((s) => s.trim())
+    : rgbPart.split(/\s+/).filter(Boolean)
+  if (channels.length === 4 && alphaStr === undefined) {
+    alphaStr = channels.pop()
+  }
+  if (channels.length !== 3) return null
+  const nums = channels.map((c) => Number.parseFloat(c))
+  if (nums.some((n) => !Number.isFinite(n))) return null
+  let a = 1
+  if (alphaStr !== undefined) {
+    a = alphaStr.endsWith("%") ? Number.parseFloat(alphaStr) / 100 : Number.parseFloat(alphaStr)
+    if (!Number.isFinite(a)) return null
+    a = Math.max(0, Math.min(1, a))
+  }
+  return { r: nums[0], g: nums[1], b: nums[2], a }
+}
+
+/**
+ * Detects whether the rendered paper surface behind `container` is dark or light
+ * by inspecting computed background colors up to `document.documentElement`.
+ * Returns `null` when computed styles are unavailable or indeterminate (e.g. unstyled test DOM).
+ */
+export function detectPaperSurfaceTheme(
+  container: Element | null | undefined,
+  doc: Document,
+): "light" | "dark" | null {
+  const win = doc.defaultView
+  if (!win || typeof win.getComputedStyle !== "function") return null
+
+  const ancestors: Element[] = []
+  let cur: Element | null = container ?? doc.body ?? doc.documentElement
+  while (cur) {
+    ancestors.push(cur)
+    cur = cur.parentElement
+  }
+  if (doc.body && !ancestors.includes(doc.body)) ancestors.push(doc.body)
+  if (doc.documentElement && !ancestors.includes(doc.documentElement)) {
+    ancestors.push(doc.documentElement)
+  }
+
+  const layers: Array<{ r: number; g: number; b: number; a: number }> = []
+  let sawOpaque = false
+  let sawAnyBgValue = false
+  for (const el of ancestors) {
+    const bg = win.getComputedStyle(el).backgroundColor
+    if (bg && bg.trim().length > 0) sawAnyBgValue = true
+    const parsed = parseCssRgba(bg)
+    if (!parsed || parsed.a <= 0) continue
+    layers.push(parsed)
+    if (parsed.a >= 0.99) {
+      sawOpaque = true
+      break
+    }
+  }
+
+  const rootScheme = (
+    win.getComputedStyle(doc.documentElement).colorScheme ||
+    (doc.body ? win.getComputedStyle(doc.body).colorScheme : "") ||
+    ""
+  )
+    .trim()
+    .toLowerCase()
+
+  if (!sawOpaque && layers.length === 0 && !sawAnyBgValue && !rootScheme) {
+    return null
+  }
+
+  const prefersDark =
+    typeof win.matchMedia === "function" && win.matchMedia("(prefers-color-scheme: dark)").matches
+  const tokens = rootScheme.split(/\s+/).filter(Boolean)
+  const canvasIsDark = tokens.includes("dark") && (!tokens.includes("light") || prefersDark)
+
+  let r = canvasIsDark ? 20 : 255
+  let g = canvasIsDark ? 21 : 255
+  let b = canvasIsDark ? 23 : 255
+  for (let i = layers.length - 1; i >= 0; i--) {
+    const layer = layers[i]
+    r = layer.r * layer.a + r * (1 - layer.a)
+    g = layer.g * layer.a + g * (1 - layer.a)
+    b = layer.b * layer.a + b * (1 - layer.a)
+  }
+
+  const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
+  return luminance < 0.5 ? "dark" : "light"
+}
 export function isDarkModeActive(): boolean {
   if (themeMode.value === "dark") return true
   if (
@@ -967,28 +1069,26 @@ export function computeRecogitoHighlightStyle(
   config: HighlightStyleConfig = highlightStyleConfig.value,
 ): HighlightStyle {
   const colorKey = extractAnnotationColor(annotation, config.color)
-  const isDark = isDarkModeActive()
+  const isDark =
+    paperSurfaceTheme.value !== null ? paperSurfaceTheme.value === "dark" : isDarkModeActive()
   const settings = readerSettings.value
   const style = settings?.styles[colorKey]
   const mode = style?.mode ?? config.mode
 
-  let fill: string
-  let fillOpacity: number
-  let underlineColor: string
-
-  if (isDark) {
-    const rawColor = style?.color ?? HIGHLIGHT_PALETTE[colorKey].fill
-    const rawOpacity = style?.opacity ?? HIGHLIGHT_PALETTE[colorKey].fillOpacity
-    const resolved = resolveHighlightColors(rawColor, rawOpacity, "dark")
-    fill = resolved.fill
-    fillOpacity = resolved.fillOpacity
-    underlineColor = resolved.underline
-  } else {
-    const palette = readerPalette.value[colorKey] ?? readerPalette.value.yellow
-    fill = palette.fill
-    fillOpacity = palette.fillOpacity
-    underlineColor = palette.hex
-  }
+  const rawColor = style?.color ?? HIGHLIGHT_PALETTE[colorKey].fill
+  const rawOpacity = style?.opacity ?? HIGHLIGHT_PALETTE[colorKey].fillOpacity
+  const resolved = isDark
+    ? resolveHighlightColors(rawColor, rawOpacity, "dark")
+    : style
+      ? resolveHighlightColors(style.color, style.opacity, "light")
+      : {
+          fill: HIGHLIGHT_PALETTE[colorKey].fill,
+          fillOpacity: HIGHLIGHT_PALETTE[colorKey].fillOpacity,
+          underline: HIGHLIGHT_PALETTE[colorKey].hex,
+        }
+  const fill = resolved.fill
+  const fillOpacity = resolved.fillOpacity
+  const underlineColor = resolved.underline
 
   if (mode === "fill") {
     return {

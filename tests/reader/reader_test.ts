@@ -18,6 +18,7 @@ import {
   daemonBaseUrl,
   detectDocId,
   detectLiveDaemon,
+  detectPaperSurfaceTheme,
   docMetadata,
   extractAnnotationColor,
   extractNoteText,
@@ -44,7 +45,9 @@ import {
   outlineTotalCount,
   outlineTree,
   OVERLAY_SCROLLBAR_SAFE_OFFSET,
+  paperSurfaceTheme,
   parseDocumentOutline,
+  readerSettings,
   resolveMinimapScrollbarOffset,
   searchQuery,
   setOutlineExpandedIds,
@@ -96,6 +99,7 @@ beforeEach(() => {
   daemonBaseUrl.value = "http://127.0.0.1:23742"
   searchQuery.value = ""
   highlightStyleConfig.value = { color: "yellow", mode: "fill-and-underline" }
+  paperSurfaceTheme.value = null
   minimapTicks.value = []
   minimapRightOffset.value = 0
   window.__HTDR_READER_ACTIVE__ = false
@@ -1510,4 +1514,69 @@ test("reader - offline read-only mode displays free notes without edit controls"
   expect(cards[0].textContent).toContain("Archived page note")
   expect(cards[0].querySelector(".htdr-edit-btn")).toBeNull()
   expect(cards[0].querySelector(".htdr-danger-btn")).toBeNull()
+})
+
+test("detectPaperSurfaceTheme detects dark and light paper backgrounds", () => {
+  document.body.innerHTML = "<article><p>Sample</p></article>"
+  const article = document.querySelector("article")!
+
+  document.body.style.backgroundColor = "rgb(22, 20, 19)"
+  expect(detectPaperSurfaceTheme(article, document)).toStrictEqual("dark")
+
+  document.body.style.backgroundColor = "rgb(250, 249, 248)"
+  expect(detectPaperSurfaceTheme(article, document)).toStrictEqual("light")
+
+  // Semi-transparent light overlay over dark body stays dark
+  document.body.style.backgroundColor = "rgb(20, 20, 20)"
+  article.style.backgroundColor = "rgba(255, 255, 255, 0.08)"
+  expect(detectPaperSurfaceTheme(article, document)).toStrictEqual("dark")
+
+  document.body.style.backgroundColor = ""
+  article.style.backgroundColor = ""
+})
+
+test("initReader marks dark paper surface independently of light htdr UI theme", async () => {
+  document.body.style.backgroundColor = "rgb(22, 20, 19)"
+  document.body.innerHTML = "<article><p>Dark welcome page</p></article>"
+  Object.defineProperty(window, "localStorage", {
+    value: {
+      getItem: (key: string) => (key === "htdr_theme" ? "light" : null),
+      setItem: () => {},
+      removeItem: () => {},
+    },
+    configurable: true,
+    writable: true,
+  })
+
+  await initReader()
+
+  const article = document.querySelector("article")!
+  const hostEl = document.getElementById("htdr-root")!
+  const lightDomStyle = document.getElementById("htdr-recogito-styles")!
+  expect(hostEl.getAttribute("data-theme")).toStrictEqual("light")
+  expect(article.getAttribute("data-htdr-surface")).toStrictEqual("dark")
+  expect(paperSurfaceTheme.value).toStrictEqual("dark")
+  expect(lightDomStyle.textContent).toContain(
+    '.r6o-annotatable[data-htdr-surface="dark"] .r6o-span-highlight-layer',
+  )
+  expect(lightDomStyle.textContent).toContain("mix-blend-mode: screen;")
+  expect(lightDomStyle.textContent).not.toContain("#htdr-root[data-theme=")
+
+  // Highlight underline color uses dark-surface resolution even when UI theme is light
+  readerSettings.value = null
+  themeMode.value = "light"
+  const darkSurfaceStyle = computeRecogitoHighlightStyle(
+    { body: [{ purpose: "highlighting", value: "blue" }] },
+    { color: "blue", mode: "fill-and-underline" },
+  )
+  paperSurfaceTheme.value = "light"
+  const lightSurfaceStyle = computeRecogitoHighlightStyle(
+    { body: [{ purpose: "highlighting", value: "blue" }] },
+    { color: "blue", mode: "fill-and-underline" },
+  )
+  expect(darkSurfaceStyle.underlineColor).toBeDefined()
+  expect(lightSurfaceStyle.underlineColor).toBeDefined()
+  expect(darkSurfaceStyle.underlineColor).not.toStrictEqual(lightSurfaceStyle.underlineColor)
+
+  document.body.style.backgroundColor = ""
 })
