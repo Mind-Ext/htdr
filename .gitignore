@@ -18,9 +18,9 @@ node_modules/
 .DS_Store
 Thumbs.db
 
-# Markdown notes (keep only README.md and skills tracked)
+# Markdown notes (keep root-level *.md and skills tracked)
 *.md
-!README.md
+!/*.md
 !.agents/**/*.md
 
 # Desktop Rust shell & packaging
