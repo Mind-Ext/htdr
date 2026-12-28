@@ -123,8 +123,9 @@ afterEach(() => {
 })
 
 afterAll(async () => {
-  // Drain any debounced @recogito/text-annotator render timers before Happy DOM tears down requestAnimationFrame.
-  await new Promise((resolve) => setTimeout(resolve, 150))
+  // Drain @recogito/text-annotator's debounced MutationObserver (150ms) + redraw (10ms) chain
+  // before Happy DOM tears down requestAnimationFrame (with margin for Windows timer granularity).
+  await new Promise((resolve) => setTimeout(resolve, 300))
 })
 
 test("reader - exports version and init function", () => {
