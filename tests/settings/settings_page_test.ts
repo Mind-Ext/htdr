@@ -101,7 +101,8 @@ test("the Reader style override mode auto-saves", async () => {
   )
   await mount()
   const select = root.querySelector<HTMLSelectElement>("#appearance select")!
-  expect(select.closest("label")?.firstChild?.textContent?.trim()).toBe(
+  const selectLabelId = select.getAttribute("aria-labelledby")!
+  expect(root.querySelector(`#${selectLabelId}`)?.textContent?.trim()).toBe(
     "Apply style overrides automatically",
   )
   expect(select.value).toBe("automatic-fallback")
@@ -898,4 +899,21 @@ test("Saving isolates rule cards from auto-save and validates CSS before writing
   expect(writes[2].scriptWhitelist).toEqual(["example\\.org"])
   expect(writes[2].pruneRules).toEqual(writes[1].pruneRules)
   expect(css.value).toBe(".ads\n")
+})
+
+test("clicking the minimap row text does not toggle the switch, only clicking the switch does", async () => {
+  await mount()
+  const label = root.querySelector<HTMLSpanElement>("#minimap-visible-label")!
+  const toggle = root.querySelector<HTMLInputElement>(
+    'input[role="switch"][aria-labelledby="minimap-visible-label"]',
+  )!
+  expect(label.textContent).toBe("Show annotation markers beside the scrollbar")
+  expect(toggle.checked).toBe(true)
+
+  label.click()
+  label.parentElement!.click()
+  expect(toggle.checked).toBe(true)
+
+  toggle.click()
+  expect(toggle.checked).toBe(false)
 })

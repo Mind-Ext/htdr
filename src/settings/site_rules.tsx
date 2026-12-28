@@ -129,16 +129,17 @@ export function SiteRules({
                         />
                       </label>
                     </div>
-                    <label class="row">
-                      Pruning selectors
+                    <div class="row">
+                      <span id={`prune-selectors-label-${row.id}`}>Pruning selectors</span>
                       <input
                         type="checkbox"
                         role="switch"
+                        aria-labelledby={`prune-selectors-label-${row.id}`}
                         class="settings-switch"
                         checked={row.enabled}
                         onChange={(e) => update({ enabled: e.currentTarget.checked })}
                       />
-                    </label>
+                    </div>
                     <textarea
                       aria-label={`Pruning selectors ${i + 1}`}
                       spellcheck={false}
@@ -150,16 +151,17 @@ export function SiteRules({
                     <span class="hint">One CSS selector per line. Applies to future captures.</span>
                     {(row.host.trim() !== "*" || hasCss) && (
                       <>
-                        <label class="row">
-                          Style override
+                        <div class="row">
+                          <span id={`style-override-label-${row.id}`}>Style override</span>
                           <input
                             type="checkbox"
                             role="switch"
+                            aria-labelledby={`style-override-label-${row.id}`}
                             class="settings-switch"
                             checked={row.styleEnabled}
                             onChange={(e) => update({ styleEnabled: e.currentTarget.checked })}
                           />
-                        </label>
+                        </div>
                         <textarea
                           aria-label={`Style override CSS ${i + 1}`}
                           spellcheck={false}

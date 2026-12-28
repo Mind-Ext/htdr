@@ -473,19 +473,23 @@ export function SettingsApp() {
                     onChange={(theme) => change("theme", theme)}
                   />
                 </div>
-                <label class="row">
-                  Show annotation markers beside the scrollbar
+                <div class="row">
+                  <span id="minimap-visible-label">
+                    Show annotation markers beside the scrollbar
+                  </span>
                   <input
                     type="checkbox"
                     role="switch"
+                    aria-labelledby="minimap-visible-label"
                     class="settings-switch"
                     checked={draft.minimapVisible}
                     onChange={(e) => change("minimapVisible", e.currentTarget.checked)}
                   />
-                </label>
-                <label class="row style-override-mode">
-                  Apply style overrides automatically
+                </div>
+                <div class="row style-override-mode">
+                  <span id="style-override-mode-label">Apply style overrides automatically</span>
                   <select
+                    aria-labelledby="style-override-mode-label"
                     value={draft.styleOverrideMode}
                     onChange={(e) =>
                       change("styleOverrideMode", e.currentTarget.value as StyleOverrideMode)
@@ -495,7 +499,7 @@ export function SettingsApp() {
                     <option value="site-rules">Site rules only</option>
                     <option value="automatic-fallback">Site rules with global fallback</option>
                   </select>
-                </label>
+                </div>
               </div>
               <div class="card" id="styles">
                 <h3>Highlight styles</h3>
