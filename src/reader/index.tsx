@@ -1642,6 +1642,17 @@ export async function initReader(): Promise<void> {
     mountNode,
   )
 
+  window.addEventListener(
+    "pagehide",
+    (event) => {
+      if (!event.persisted) {
+        anno?.destroy()
+        anno = null
+      }
+    },
+    { once: true },
+  )
+
   if (!isReadOnlyMode.value) {
     let loadedSettings = initialLayoutSettings !== null
     const stopSettings = connectSettings(

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, expect, test, vi } from "vitest"
+import { afterAll, afterEach, beforeEach, expect, test, vi } from "vitest"
 
 vi.hoisted(() => {
   if (typeof window !== "undefined") {
@@ -111,6 +111,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  window.dispatchEvent(new Event("pagehide"))
   if (originalLocationDesc) {
     Object.defineProperty(window, "location", originalLocationDesc)
   }
@@ -119,6 +120,11 @@ afterEach(() => {
   }
   globalThis.fetch = originalFetch
   vi.restoreAllMocks()
+})
+
+afterAll(async () => {
+  // Drain any debounced @recogito/text-annotator render timers before Happy DOM tears down requestAnimationFrame.
+  await new Promise((resolve) => setTimeout(resolve, 150))
 })
 
 test("reader - exports version and init function", () => {
