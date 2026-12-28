@@ -21,6 +21,7 @@ import {
   isCapturableUrl,
   MENU_ID_CONNECTION,
   MENU_ID_LIBRARY,
+  MENU_ID_SAVE_PAGE,
   MENU_ID_SETTINGS,
 } from "../../src/connector/extension/background.ts"
 import {
@@ -124,6 +125,7 @@ function createMockWebExtApi(options?: {
   const createdTabs: Array<{ url: string }> = []
   const createdMenus: Array<{ id: string; title: string; contexts: string[] }> = []
   const updatedMenus: Array<{ id: string | number; title?: string; enabled?: boolean }> = []
+  let removedAllMenusCount = 0
   let openOptionsCalls = 0
   const storageData: Record<string, unknown> = { ...(options?.initialStorage ?? {}) }
   const storageListeners: Array<
@@ -241,6 +243,10 @@ function createMockWebExtApi(options?: {
       update(id, props) {
         updatedMenus.push({ id, ...props })
       },
+      removeAll() {
+        removedAllMenusCount++
+        createdMenus.length = 0
+      },
       onClicked: { addListener: vi.fn() },
     },
     scripting: {
@@ -290,6 +296,7 @@ function createMockWebExtApi(options?: {
     createdTabs,
     createdMenus,
     updatedMenus,
+    getRemovedAllMenusCount: () => removedAllMenusCount,
     permissionRequests,
     storageData,
     getOpenOptionsCalls: () => openOptionsCalls,
@@ -687,11 +694,20 @@ describe("MV3 extension background controller", () => {
     })
 
     mock.getInstalledListener()?.()
+    await Promise.resolve()
+    expect(mock.getRemovedAllMenusCount()).toBe(1)
     expect(mock.createdMenus).toEqual([
       { id: MENU_ID_LIBRARY, title: "Library", contexts: ["action"] },
       { id: MENU_ID_SETTINGS, title: "Settings", contexts: ["action"] },
       { id: MENU_ID_CONNECTION, title: "Disconnected — Connection...", contexts: ["action"] },
+      { id: MENU_ID_SAVE_PAGE, title: "Save to htdr", contexts: ["page"] },
     ])
+
+    await controller.handleContextMenuClick(MENU_ID_SAVE_PAGE, {
+      id: 17,
+      url: "https://arxiv.org/html/2401.00001",
+    })
+    expect(mock.executedScripts).toEqual([{ target: { tabId: 17 }, files: ["capture.js"] }])
 
     await controller.handleContextMenuClick(MENU_ID_CONNECTION, { id: 5 })
     expect(mock.getOpenOptionsCalls()).toBe(1)
@@ -849,9 +865,13 @@ describe("MV3 extension build script (manifests & tray-style icons)", () => {
 
     expect(chrome.manifest_version).toBe(3)
     expect(chrome.name).toBe("htdr connector")
+    expect(chrome.homepage_url).toBe("https://github.com/Mind-Ext/htdr")
     expect(chrome.permissions).toContain("contextMenus")
     expect(chrome.permissions).toContain("storage")
     expect(chrome.options_ui).toEqual({ page: "options.html", open_in_tab: false })
+    expect(chrome.commands).toEqual({
+      _execute_action: { description: "Save to htdr" },
+    })
     expect(chrome.background).toEqual({ service_worker: "background.js" })
     expect(chrome.browser_specific_settings).toBeUndefined()
     expect(chrome.host_permissions).toEqual([
@@ -871,6 +891,9 @@ describe("MV3 extension build script (manifests & tray-style icons)", () => {
       gecko: {
         id: "connector@htdr.app",
         strict_min_version: "127.0",
+        data_collection_permissions: {
+          required: ["none"],
+        },
       },
     })
   })

@@ -42,6 +42,7 @@ export const HEALTH_ALARM_PERIOD_MINUTES = 1
 export const MENU_ID_LIBRARY = "htdr-open-library"
 export const MENU_ID_SETTINGS = "htdr-open-settings"
 export const MENU_ID_CONNECTION = "htdr-connection-settings"
+export const MENU_ID_SAVE_PAGE = "htdr-save-page"
 
 export function getIconPaths(state: ExtensionIconState): Record<string, string> {
   return {
@@ -535,6 +536,12 @@ export function createBackgroundController(
     menuItemId: string | number,
     tab?: WebExtTab,
   ): Promise<void> {
+    if (menuItemId === MENU_ID_SAVE_PAGE) {
+      if (tab) {
+        await handleActionClick(tab)
+      }
+      return
+    }
     if (menuItemId === MENU_ID_CONNECTION) {
       try {
         await api.runtime.openOptionsPage?.()
@@ -569,16 +576,22 @@ export function createBackgroundController(
     }
   }
 
-  function registerContextMenus(): void {
+  async function registerContextMenus(): Promise<void> {
     const menus = api.contextMenus
     if (!menus) return
+    try {
+      await menus.removeAll?.()
+    } catch {
+      // Ignore cleanup errors and proceed with menu registration.
+    }
     for (const item of [
-      { id: MENU_ID_LIBRARY, title: "Library" },
-      { id: MENU_ID_SETTINGS, title: "Settings" },
-      { id: MENU_ID_CONNECTION, title: getConnectionMenuTitle() },
+      { id: MENU_ID_LIBRARY, title: "Library", contexts: ["action"] },
+      { id: MENU_ID_SETTINGS, title: "Settings", contexts: ["action"] },
+      { id: MENU_ID_CONNECTION, title: getConnectionMenuTitle(), contexts: ["action"] },
+      { id: MENU_ID_SAVE_PAGE, title: "Save to htdr", contexts: ["page"] },
     ]) {
       try {
-        menus.create({ id: item.id, title: item.title, contexts: ["action"] })
+        menus.create(item)
       } catch {
         // Ignore duplicate ID if menu item was already registered.
       }
@@ -716,7 +729,7 @@ export function createBackgroundController(
   }
 
   api.runtime.onInstalled?.addListener(() => {
-    registerContextMenus()
+    void registerContextMenus()
     ensureAlarm()
     void checkDaemonConnection()
   })

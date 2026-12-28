@@ -125,13 +125,19 @@ export function buildManifest(target: ExtensionTarget): Record<string, unknown> 
     manifest_version: 3,
     name: "htdr connector",
     version: CONNECTOR_VERSION,
-    description: "High-fidelity 1-click web paper archiver & deduplicator for htdr",
+    description: "Web connector for htdr — a local-first HTML paper archiver and reader",
+    homepage_url: "https://github.com/Mind-Ext/htdr",
     icons: iconMap("connected"),
     permissions: ["activeTab", "scripting", "alarms", "contextMenus", "storage"],
     host_permissions: ["http://127.0.0.1/*", "http://localhost/*", "<all_urls>"],
     options_ui: {
       page: "options.html",
       open_in_tab: false,
+    },
+    commands: {
+      _execute_action: {
+        description: "Save to htdr",
+      },
     },
     action: {
       default_title: "htdr daemon not running (click to retry)",
@@ -150,6 +156,9 @@ export function buildManifest(target: ExtensionTarget): Record<string, unknown> 
         gecko: {
           id: "connector@htdr.app",
           strict_min_version: "127.0",
+          data_collection_permissions: {
+            required: ["none"],
+          },
         },
       },
     }

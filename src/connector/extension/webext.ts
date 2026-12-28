@@ -85,6 +85,7 @@ export interface WebExtApi {
       id: string | number,
       updateProperties: { title?: string; enabled?: boolean },
     ): Promise<void> | void
+    removeAll?(): Promise<void> | void
     onClicked: {
       addListener(cb: (info: { menuItemId: string | number }, tab?: WebExtTab) => void): void
     }

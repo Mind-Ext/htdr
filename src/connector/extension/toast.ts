@@ -8,6 +8,19 @@ import { A11Y_BASELINE_CSS, DESIGN_TOKENS_CSS } from "../../ui/tokens.ts"
 
 export const CAPTURE_TOAST_ID = "htdr-extension-toast"
 
+function setSvgIcon(container: HTMLElement, doc: Document, svgMarkup: string): void {
+  const parserCtor = doc.defaultView?.DOMParser ?? globalThis.DOMParser
+  if (typeof parserCtor === "function") {
+    const parsed = new parserCtor().parseFromString(svgMarkup, "image/svg+xml")
+    const root = parsed.documentElement
+    if (root && root.nodeName.toLowerCase() === "svg") {
+      container.replaceChildren(doc.importNode(root, true))
+      return
+    }
+  }
+  container.replaceChildren()
+}
+
 export interface CaptureToastHandle {
   host: HTMLElement
   update(message: string, percent?: number): void
@@ -129,7 +142,9 @@ export function mountCaptureToast(
   const iconSpan = doc.createElement("span")
   iconSpan.className = "htdr-icon"
   iconSpan.setAttribute("aria-hidden", "true")
-  iconSpan.innerHTML = '<span class="htdr-spinner"></span>'
+  const spinner = doc.createElement("span")
+  spinner.className = "htdr-spinner"
+  iconSpan.appendChild(spinner)
 
   const textSpan = doc.createElement("span")
   textSpan.className = "htdr-text"
@@ -176,7 +191,7 @@ export function mountCaptureToast(
     showSuccess(message: string, autoRemoveMs = 2500) {
       clearTimer()
       toast.setAttribute("data-state", "success")
-      iconSpan.innerHTML = CHECK_ICON_SVG
+      setSvgIcon(iconSpan, doc, CHECK_ICON_SVG)
       textSpan.textContent = message
       progressBar.style.width = "100%"
       removeTimer = setTimeout(remove, autoRemoveMs)
@@ -184,7 +199,7 @@ export function mountCaptureToast(
     showError(message: string, autoRemoveMs = 4000) {
       clearTimer()
       toast.setAttribute("data-state", "error")
-      iconSpan.innerHTML = ALERT_TRIANGLE_ICON_SVG
+      setSvgIcon(iconSpan, doc, ALERT_TRIANGLE_ICON_SVG)
       textSpan.textContent = message
       removeTimer = setTimeout(remove, autoRemoveMs)
     },

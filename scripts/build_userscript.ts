@@ -13,7 +13,7 @@ const USERSCRIPT_BANNER = `// ==UserScript==
 // @name         htdr Connector
 // @namespace    https://github.com/htdr/htdr
 // @version      ${CONNECTOR_VERSION}
-// @description  High-fidelity 1-click web paper archiver & deduplicator for htdr
+// @description  Web connector for htdr — a local-first HTML paper archiver and reader
 // @match        *://*/*
 // @noframes
 // @grant        GM_xmlhttpRequest
