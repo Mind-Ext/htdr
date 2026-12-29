@@ -890,10 +890,13 @@ describe("MV3 extension build script (manifests & tray-style icons)", () => {
     expect(firefox.browser_specific_settings).toEqual({
       gecko: {
         id: "connector@htdr.app",
-        strict_min_version: "127.0",
+        strict_min_version: "140.0",
         data_collection_permissions: {
           required: ["none"],
         },
+      },
+      gecko_android: {
+        strict_min_version: "142.0",
       },
     })
   })

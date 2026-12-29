@@ -57,7 +57,9 @@ export function serializeShadowRoots(liveElement: Element, clonedElement: Elemen
     if (shadowRoot.mode === "open") {
       const template = clonedElement.ownerDocument.createElement("template")
       template.setAttribute("shadowrootmode", "open")
-      template.innerHTML = shadowRoot.innerHTML
+      for (const child of Array.from(shadowRoot.childNodes)) {
+        template.content.appendChild(clonedElement.ownerDocument.importNode(child, true))
+      }
       clonedElement.prepend(template)
     }
   }
