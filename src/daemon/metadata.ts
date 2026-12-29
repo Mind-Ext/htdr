@@ -236,7 +236,7 @@ export async function fetchArxivAbsMetadata(
     const resp = await fetch(absUrl, {
       signal: AbortSignal.timeout(timeoutMs),
       headers: {
-        "User-Agent": `htdr/${DAEMON_VERSION} (academic document archiver; https://github.com/htdr)`,
+        "User-Agent": `htdr/${DAEMON_VERSION} (HTML paper archiver; https://github.com/Mind-Ext/htdr)`,
       },
     })
     if (!resp.ok) {
