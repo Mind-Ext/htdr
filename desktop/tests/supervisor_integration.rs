@@ -209,19 +209,26 @@ if (fs.existsSync(marker)) {{
 }}
 fs.writeFileSync(marker, "1");
 
+let exiting = false;
 const server = http.createServer((req, res) => {{
   if (req.url === "/api/health") {{
     res.writeHead(200, {{ "Content-Type": "application/json" }});
-    res.end(JSON.stringify({{ status: "ok", service: "htdr", version: "0.1.0", libraryDir, archiveDir: libraryDir }}));
+    res.end(
+      JSON.stringify({{ status: "ok", service: "htdr", version: "0.1.0", libraryDir, archiveDir: libraryDir }}),
+      () => {{
+        if (!exiting) {{
+          exiting = true;
+          setTimeout(() => process.exit(1), 100);
+        }}
+      }},
+    );
     return;
   }}
   res.writeHead(404);
   res.end();
 }});
 
-server.listen(port, "127.0.0.1", () => {{
-  setTimeout(() => process.exit(1), 350);
-}});
+server.listen(port, "127.0.0.1");
 "#,
         marker = marker.to_string_lossy()
     );
@@ -252,8 +259,12 @@ server.listen(port, "127.0.0.1", () => {{
         "expected initial RunningManaged, got {initial:?}"
     );
 
-    // Wait for flaky daemon to crash
-    thread::sleep(Duration::from_millis(550));
+    // Wait for flaky daemon to crash after serving initial /api/health
+    assert!(
+        wait_for_down(port_base, Duration::from_secs(3)),
+        "flaky daemon should exit after serving initial /api/health"
+    );
+    thread::sleep(Duration::from_millis(150));
 
     let mut intermediate_states = Vec::new();
     let changed = supervisor.tick_with_notify(|state| {
@@ -293,18 +304,25 @@ if (fs.existsSync(marker)) {{
   setTimeout(() => process.exit(1), 4000);
 }} else {{
   fs.writeFileSync(marker, "1");
+  let exiting = false;
   const server = http.createServer((req, res) => {{
     if (req.url === "/api/health") {{
       res.writeHead(200, {{ "Content-Type": "application/json" }});
-      res.end(JSON.stringify({{ status: "ok", service: "htdr", version: "0.1.0", libraryDir, archiveDir: libraryDir }}));
+      res.end(
+        JSON.stringify({{ status: "ok", service: "htdr", version: "0.1.0", libraryDir, archiveDir: libraryDir }}),
+        () => {{
+          if (!exiting) {{
+            exiting = true;
+            setTimeout(() => process.exit(1), 100);
+          }}
+        }},
+      );
       return;
     }}
     res.writeHead(404);
     res.end();
   }});
-  server.listen(port, "127.0.0.1", () => {{
-    setTimeout(() => process.exit(1), 250);
-  }});
+  server.listen(port, "127.0.0.1");
 }}
 "#,
         marker = marker.to_string_lossy()
@@ -330,12 +348,17 @@ if (fs.existsSync(marker)) {{
 
     let mut supervisor = DaemonSupervisor::new(config);
     let abort = supervisor.abort_handle();
-    assert!(matches!(
-        supervisor.start(),
-        DaemonState::RunningManaged { .. }
-    ));
+    let initial = supervisor.start();
+    assert!(
+        matches!(initial, DaemonState::RunningManaged { .. }),
+        "expected initial RunningManaged, got {initial:?}"
+    );
 
-    thread::sleep(Duration::from_millis(400));
+    assert!(
+        wait_for_down(24295, Duration::from_secs(3)),
+        "flaky daemon should exit after serving initial /api/health"
+    );
+    thread::sleep(Duration::from_millis(150));
 
     let killer = thread::spawn(move || {
         thread::sleep(Duration::from_millis(100));
