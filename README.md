@@ -10,7 +10,7 @@ HTML is becoming an increasingly popular alternative to PDF in academic publishi
 `htdr` aims to make HTML viable as a primary format for academic reading by providing a complete offline reading workflow consisting of three components:
 -  *Capture*: 1-click saving of papers via a browser extension *connector*
 -  *Store*: automatic local library management via a background *daemon*
--  *Read & Annotate*: a simple in-browser *reader* for saved papers
+-  *Read & Annotate*: a purpose-built in-browser *reader* for saved papers
 
 Papers are saved as local HTML files with deduplicated assets. Annotations are stored alongside in JS(ON) files following the W3C Web Annotation Data Model. Both are text-based, easily accessible by programs and agents, and can be opened in any modern web browser (even without `htdr`).
 
@@ -54,6 +54,10 @@ Install **htdr connector** to save papers from your browser:
 
 - `htdr` prioritizes academic reading with special support for major preprint and publisher websites. It can work on general web articles (e.g. blogs, news) but the experience may vary.
 - `htdr` focuses on the reading experience and will not include reference management features. It can work as an external reader integrated with reference managers like Zotero.
+
+### License
+
+Licensed under the [GNU AGPL v3.0](LICENSE).
 
 ### References
 
