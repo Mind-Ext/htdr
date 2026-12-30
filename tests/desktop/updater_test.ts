@@ -48,7 +48,13 @@ test("metadata must name our exact platform asset, GitHub URL, digest, and bound
   bad.assets[0].size = 1024 ** 3
   expect(() => parseRelease(bad, "0.1.0")).toThrow("size")
   expect(parseRelease({ ...release(), assets: [] }, "0.1.0")).toBeNull()
-  expect(() => releaseAssetName("0.2.0", "linux", "arm64")).toThrow("not supported")
+  expect(releaseAssetName("0.2.0", "linux", "arm64")).toBe(
+    "htdr-0.2.0-aarch64-unknown-linux-gnu.AppImage",
+  )
+  expect(releaseAssetName("0.2.0", "win32", "arm64")).toBe(
+    "htdr-0.2.0-aarch64-pc-windows-msvc-setup.exe",
+  )
+  expect(() => releaseAssetName("0.2.0", "freebsd", "x64")).toThrow("not supported")
 })
 
 test("GitHub no-release and rate-limit responses are handled without installing anything", async () => {

@@ -40,9 +40,11 @@ export function releaseAssetName(version: string, platform: string, arch: string
   versionParts(version)
   const targets: Record<string, string> = {
     "linux/x64": "x86_64-unknown-linux-gnu.AppImage",
+    "linux/arm64": "aarch64-unknown-linux-gnu.AppImage",
     "darwin/arm64": "aarch64-apple-darwin.app.tar.gz",
     "darwin/x64": "x86_64-apple-darwin.app.tar.gz",
     "win32/x64": "x86_64-pc-windows-msvc-setup.exe",
+    "win32/arm64": "aarch64-pc-windows-msvc-setup.exe",
   }
   const target = targets[`${platform}/${arch}`]
   if (!target) throw new Error(`Updates are not supported on ${platform}/${arch}`)

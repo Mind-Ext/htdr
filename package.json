@@ -24,7 +24,8 @@
     "build:extension": "node scripts/build_extension.ts",
     "build:reader": "node scripts/build_reader.ts",
     "build:daemon": "node scripts/build_daemon.ts",
-    "build": "pnpm build:userscript && pnpm build:extension && pnpm build:reader && pnpm build:settings && pnpm build:library && pnpm build:daemon && pnpm build:updater",
+    "build:desktop": "pnpm build:reader && pnpm build:settings && pnpm build:library && pnpm build:daemon && pnpm build:updater",
+    "build": "pnpm build:desktop && pnpm build:extension && pnpm build:userscript",
     "build:updater": "node scripts/build_updater.ts",
     "build:settings": "node scripts/build_settings.ts",
     "build:library": "node scripts/build_library.ts",
@@ -33,8 +34,8 @@
     "desktop:sidecar:fallback": "node scripts/fetch_node_sidecar.ts --fallback",
     "desktop:check": "cargo check --manifest-path desktop/Cargo.toml --all-targets",
     "desktop:test": "cargo test --manifest-path desktop/Cargo.toml",
-    "desktop:build": "pnpm build && pnpm desktop:sidecar:fallback && cargo build --manifest-path desktop/Cargo.toml",
-    "desktop:package": "pnpm build && pnpm desktop:sidecar && cd desktop && cargo packager --config Packager.toml",
+    "desktop:build": "pnpm build:desktop && pnpm desktop:sidecar:fallback && cargo build --manifest-path desktop/Cargo.toml",
+    "desktop:package": "pnpm build:desktop && pnpm desktop:sidecar && cargo build --manifest-path desktop/Cargo.toml --release && cd desktop && cargo packager --config Packager.toml",
     "desktop:release-assets": "node scripts/prepare_desktop_release.ts"
   },
   "dependencies": {

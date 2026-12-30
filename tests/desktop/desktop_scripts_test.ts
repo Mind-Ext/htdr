@@ -24,11 +24,12 @@ describe("fetch_node_sidecar", () => {
     expect(detectHostTargetTriple("darwin", "arm64")).toBe("aarch64-apple-darwin")
     expect(detectHostTargetTriple("darwin", "x64")).toBe("x86_64-apple-darwin")
     expect(detectHostTargetTriple("win32", "x64")).toBe("x86_64-pc-windows-msvc")
+    expect(detectHostTargetTriple("win32", "arm64")).toBe("aarch64-pc-windows-msvc")
     expect(() => detectHostTargetTriple("freebsd", "x64")).toThrow(/Unsupported host/)
   })
 
   it("computes official archive filenames and sidecar binary paths for all targets", () => {
-    expect(SUPPORTED_TARGETS).toHaveLength(5)
+    expect(SUPPORTED_TARGETS).toHaveLength(6)
     expect(getArchiveFilename("26.1.0", "x86_64-unknown-linux-gnu")).toBe(
       "node-v26.1.0-linux-x64.tar.xz",
     )
@@ -36,11 +37,17 @@ describe("fetch_node_sidecar", () => {
       "node-v26.1.0-darwin-arm64.tar.gz",
     )
     expect(getArchiveFilename("v26.1.0", "x86_64-pc-windows-msvc")).toBe("node-v26.1.0-win-x64.zip")
+    expect(getArchiveFilename("v26.1.0", "aarch64-pc-windows-msvc")).toBe(
+      "node-v26.1.0-win-arm64.zip",
+    )
     expect(getSidecarBinaryPath("/tmp/bin", "x86_64-unknown-linux-gnu")).toBe(
       join("/tmp/bin", "node-x86_64-unknown-linux-gnu"),
     )
     expect(getSidecarBinaryPath("/tmp/bin", "x86_64-pc-windows-msvc")).toBe(
       join("/tmp/bin", "node-x86_64-pc-windows-msvc.exe"),
+    )
+    expect(getSidecarBinaryPath("/tmp/bin", "aarch64-pc-windows-msvc")).toBe(
+      join("/tmp/bin", "node-aarch64-pc-windows-msvc.exe"),
     )
   })
 

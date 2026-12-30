@@ -13,8 +13,11 @@ param(
 $ErrorActionPreference = 'Stop'
 $downloadDir = $null
 try {
-    if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64' -and $env:PROCESSOR_ARCHITEW6432 -ne 'AMD64') {
-        throw 'Only Windows x86_64 is supported.'
+    $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+    switch ($arch) {
+        'AMD64' { $triple = 'x86_64-pc-windows-msvc' }
+        'ARM64' { $triple = 'aarch64-pc-windows-msvc' }
+        default { throw "Unsupported Windows architecture: $arch. Only x86_64 and ARM64 are supported." }
     }
     if (-not [IO.Path]::IsPathRooted($Target) -or $Target.Contains('"') -or $Target -match "[`r`n]") {
         throw 'Target must be an absolute directory path without quotes or newlines.'
@@ -34,7 +37,7 @@ try {
         }
         if ($Release -notmatch '^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') { throw 'Invalid release tag.' }
         $version = $Release -replace '^v', ''
-        $asset = "htdr-$version-x86_64-pc-windows-msvc-setup.exe"
+        $asset = "htdr-$version-$triple-setup.exe"
         $downloadDir = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())
         New-Item -ItemType Directory -Path $downloadDir | Out-Null
         $Source = Join-Path $downloadDir $asset

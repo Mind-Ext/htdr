@@ -5,11 +5,16 @@ identifier = "org.htdr.desktop"
 out-dir = "dist-packages"
 binaries-dir = "target/release"
 binaries = [{ path = "htdr", main = true }]
-before-packaging-command = "cargo build --release"
 formats = ["dmg", "app", "nsis", "appimage"]
 external-binaries = ["binaries/node"]
 resources = [
-  { src = "../dist", target = "dist" },
+  { src = "../dist/daemon.mjs", target = "dist/daemon.mjs" },
+  { src = "../dist/updater.mjs", target = "dist/updater.mjs" },
+  { src = "../dist/install.sh", target = "dist/install.sh" },
+  { src = "../dist/install.ps1", target = "dist/install.ps1" },
+  { src = "../dist/htdr-reader.js", target = "dist/htdr-reader.js" },
+  { src = "../dist/htdr-settings.js", target = "dist/htdr-settings.js" },
+  { src = "../dist/htdr-library.js", target = "dist/htdr-library.js" },
   { src = "resources/htdr-cli.cmd", target = "htdr-cli.cmd" },
 ]
 icons = [

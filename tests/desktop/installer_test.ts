@@ -119,3 +119,18 @@ linuxTest("macOS branch installs an app archive with the same helper", async () 
     "// daemon",
   )
 })
+
+linuxTest("Linux aarch64 branch is accepted by install.sh", async () => {
+  const f = await fixture()
+  const tools = join(f.dir, "tools")
+  await writeFile(
+    join(tools, "uname"),
+    '#!/bin/sh\ncase "$1" in -s) echo Linux;; -m) echo aarch64;; esac\n',
+    { mode: 0o755 },
+  )
+  const bytes = await readFile(f.source)
+  await run("sh", [script, "--source", f.source, "--sha256", hash(bytes), "--target", f.target], {
+    env: f.env,
+  })
+  expect(await readFile(f.target)).toEqual(bytes)
+})

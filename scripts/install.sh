@@ -23,6 +23,7 @@ done
 
 case "$(uname -s)/$(uname -m)" in
   Linux/x86_64) platform=linux; triple=x86_64-unknown-linux-gnu; suffix=.AppImage;;
+  Linux/aarch64|Linux/arm64) platform=linux; triple=aarch64-unknown-linux-gnu; suffix=.AppImage;;
   Darwin/arm64) platform=macos; triple=aarch64-apple-darwin; suffix=.app.tar.gz;;
   Darwin/x86_64) platform=macos; triple=x86_64-apple-darwin; suffix=.app.tar.gz;;
   *) fail 'Unsupported platform or architecture';;

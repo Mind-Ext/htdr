@@ -32,6 +32,7 @@ export type SupportedTargetTriple =
   | "aarch64-apple-darwin"
   | "x86_64-apple-darwin"
   | "x86_64-pc-windows-msvc"
+  | "aarch64-pc-windows-msvc"
 
 export interface NodeDistSpec {
   targetTriple: SupportedTargetTriple
@@ -83,6 +84,14 @@ export const NODE_DIST_SPECS: Record<SupportedTargetTriple, NodeDistSpec> = {
     binaryExt: ".exe",
     innerBinaryRelPath: "node.exe",
   },
+  "aarch64-pc-windows-msvc": {
+    targetTriple: "aarch64-pc-windows-msvc",
+    distPlatform: "win",
+    distArch: "arm64",
+    archiveExt: "zip",
+    binaryExt: ".exe",
+    innerBinaryRelPath: "node.exe",
+  },
 }
 
 export const SUPPORTED_TARGETS = Object.keys(NODE_DIST_SPECS) as SupportedTargetTriple[]
@@ -103,6 +112,7 @@ export function detectHostTargetTriple(
   if (platform === "darwin" && arch === "arm64") return "aarch64-apple-darwin"
   if (platform === "darwin" && arch === "x64") return "x86_64-apple-darwin"
   if (platform === "win32" && arch === "x64") return "x86_64-pc-windows-msvc"
+  if (platform === "win32" && arch === "arm64") return "aarch64-pc-windows-msvc"
   throw new Error(`Unsupported host platform/arch combination: ${platform}/${arch}`)
 }
 
